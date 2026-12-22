@@ -27,6 +27,7 @@ export interface ManualPrefill {
   isin: string;
   ticker: string;
   price: string;
+  account?: { id: number; pan: string };
   fixedDeposit?: { instrumentId: number; accountId: number; pan: string };
 }
 
@@ -124,6 +125,9 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
           ...(prefill.fixedDeposit ? {
             account_id: String(prefill.fixedDeposit.accountId),
             pan: prefill.fixedDeposit.pan,
+          } : prefill.account ? {
+            account_id: String(prefill.account.id),
+            pan: prefill.account.pan,
           } : {}),
         }));
       }

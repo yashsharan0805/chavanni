@@ -7,6 +7,8 @@ import { HoldingsPositionsTab, type PosFilter } from "../components/holdings/Hol
 import { useHoldingsEvents } from "../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../components/common/ShortfallNotice";
 import type { EventEditPayload } from "../lib/eventEdit";
+import type { HoldingsSubTab } from "../lib/holdingsPanel";
+import { BankAccountsTab } from "../components/holdings/BankAccountsTab";
 import NpsPanel from "../components/nps/NpsPanel";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
@@ -24,11 +26,14 @@ export interface HoldingsPageProps {
   selectedPan?: string;
   selectedInstrumentId?: number | null;
   bucket?: string;
+  subTab: HoldingsSubTab;
+  onSelectSubTab: (tab: HoldingsSubTab) => void;
   privacy: boolean;
   sampleMode?: boolean;
   onSelectInstrument: (id: number | null) => void;
   onOpenManualPanel: () => void;
-  onOpenInbox: () => void;
+  onOpenInbox: (sourceKind?: string) => void;
+  onAddSavings: (account?: components["schemas"]["BankAccountDto"]) => void;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
   onBulkDeleteEvents: (eventIds: number[], confirmShortfall?: boolean) => Promise<void>;
@@ -47,11 +52,14 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   selectedPan,
   selectedInstrumentId = null,
   bucket = "all",
+  subTab,
+  onSelectSubTab,
   privacy,
   sampleMode = false,
   onSelectInstrument,
   onOpenManualPanel,
   onOpenInbox,
+  onAddSavings,
   onEditEvent,
   onDeleteEvent,
   onBulkDeleteEvents,
@@ -64,7 +72,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     () => new Map(accounts.map((a) => [a.id, a.owner_pan])),
     [accounts]
   );
-  const [subTab, setSubTab] = useState<"positions" | "lots" | "events">("positions");
   // Kept here so the chosen filter is still set after a visit to another tab.
   const [posFilter, setPosFilter] = useState<PosFilter>("all");
   const ev = useHoldingsEvents({
@@ -91,13 +98,13 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     <div className="space-y-4">
       <h1 className="sr-only">Holdings</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
-          {(["positions", "lots", "events"] as const).map((t) => (
+        <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
+          {(["positions", "lots", "events", "bank"] as const).map((t) => (
             <button
               key={t}
               type="button"
               aria-pressed={subTab === t}
-              onClick={() => setSubTab(t)}
+              onClick={() => onSelectSubTab(t)}
               className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
                 subTab === t
                   ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
@@ -108,7 +115,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
                 ? `Positions (${holdings.length})`
                 : t === "lots"
                 ? `Open lots (${lots.length})`
-                : `Ledger events (${events.length})`}
+                : t === "events" ? `Ledger events (${events.length})` : "Bank accounts"}
             </button>
           ))}
         </div>
@@ -124,7 +131,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           </button>
           <button
             type="button"
-            onClick={onOpenInbox}
+            onClick={() => onOpenInbox()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
           >
             <Upload className="w-3.5 h-3.5" />
@@ -163,7 +170,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           {notice}
         </div>
       )}
-      {(bucket === "all" || bucket === "nps") && (
+      {subTab !== "bank" && (bucket === "all" || bucket === "nps") && (
         <NpsPanel privacy={privacy} selectedPan={selectedPan} onChanged={onDataChanged} />
       )}
 
@@ -218,6 +225,17 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             }
           }}
           onCancel={() => setDeleteShortfall(null)}
+        />
+      )}
+
+      {subTab === "bank" && (
+        <BankAccountsTab
+          selectedPan={selectedPan}
+          privacy={privacy}
+          refreshKey={events}
+          onUpload={() => onOpenInbox("fd_summary_csv")}
+          onAddSavings={onAddSavings}
+          onSelectInstrument={onSelectInstrument}
         />
       )}
 

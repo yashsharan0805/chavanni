@@ -169,7 +169,7 @@ export const InboxUploadTab: React.FC<{
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
-              <label className="block">
+              {sourceKind !== "fd_summary_csv" && <label className="block">
                 <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
                   CAS PDF password (if any)
                 </span>
@@ -180,7 +180,7 @@ export const InboxUploadTab: React.FC<{
                   placeholder="Leave blank to try saved CAS passwords from Settings"
                   className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
-              </label>
+              </label>}
 
               <label className="block">
                 <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
@@ -198,6 +198,7 @@ export const InboxUploadTab: React.FC<{
                   <option value={CDSL_TILDE_SOURCE_KIND}>CDSL Easi transaction file (tilde-delimited)</option>
                   <option value={CDSL_CSV_SOURCE_KIND}>CDSL Easi Transaction-cum-Holding CSV</option>
                   <option value="chavanni_csv">Chavanni Universal CSV</option>
+                  <option value="fd_summary_csv">Fixed deposit summary CSV</option>
                 </select>
               </label>
             </div>

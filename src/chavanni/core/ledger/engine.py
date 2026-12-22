@@ -30,7 +30,7 @@ from chavanni.core.ledger.account_links import (
 )
 from chavanni.core.ledger.account_links import account_role as _account_role
 from chavanni.core.ledger.action_rows import ACTION_WORDS_RE, settle_replaced_share_rows
-from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, CASH_LEDGER_KINDS, is_summary_deposit
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import link_resolution
 from chavanni.core.ledger.models import (
@@ -5383,6 +5383,7 @@ def _replay_core(
             instrument_id=instrument_id,
             owner_pan=owner_pan,
         )
+        summary_deposit = is_summary_deposit(inst.kind, inst.metadata)
         exempt_corpus = ZERO
         taxable_corpus = ZERO
         unknown_corpus = ZERO
@@ -5464,7 +5465,7 @@ def _replay_core(
                 if state.invested_known and balance_before > ZERO and ev.amount > ZERO:
                     taken = state.invested * ev.amount / balance_before
                     state.invested = max(ZERO, state.invested - taken)
-                if inst.kind == FIXED_DEPOSIT_KIND and state.balance <= ZERO:
+                if inst.kind in BANK_LEDGER_KINDS and state.balance <= ZERO:
                     has_base = False
                 if inst.kind == "epf":
                     # Unverified reading chosen so tax is not understated: withdrawals reduce the
@@ -5524,7 +5525,7 @@ def _replay_core(
                         state.fy_interest[fy] = FyInterestSplit(
                             taxable=prev.taxable + tax_int, exempt=prev.exempt + ex_int
                         )
-                elif inst.kind == FIXED_DEPOSIT_KIND:
+                elif inst.kind in BANK_LEDGER_KINDS:
                     state.unknown_interest += ev.amount
                     if not has_base:
                         state.invested_known = False
@@ -5543,7 +5544,11 @@ def _replay_core(
                 state.valuation_date = ev.trade_date
                 # A stated balance is known for invested only when the rows before it add up exactly
                 # to it; a difference (higher or lower) is money of unknown origin (or missing).
-                if state.valuation_offset != ZERO:
+                if summary_deposit:
+                    state.invested_known = False
+                    state.returns_unknown = True
+                    state.fd_summary_terms.update(ev.detail.get("fd_summary_terms", {}))
+                elif state.valuation_offset != ZERO:
                     state.invested_known = False
                     state.returns_unknown = True
                     state.valuation_mismatch = True
@@ -9232,7 +9237,8 @@ def compute_holdings(
                 if own_left
                 else xirr_for_instrument(ledger, inst_id, pan=pan, current_value=total_val)
             )
-            missing_deposit_principal = inst.kind == FIXED_DEPOSIT_KIND and any(
+            summary_deposit = is_summary_deposit(inst.kind, inst.metadata)
+            missing_deposit_principal = inst.kind in BANK_LEDGER_KINDS and not summary_deposit and any(
                 not s.invested_known and not s.over_withdrawn_event_ids for s in states
             )
             results.append(
@@ -9256,7 +9262,8 @@ def compute_holdings(
                     cost_basis=cost,
                     tax_cost_basis=cost,
                     latest_price=total_val,
-                    price_date=ledger.as_of,
+                    price_date=max((s.valuation_date for s in states if s.valuation_date), default=None)
+                    if summary_deposit else ledger.as_of,
                     price_source="ledger",
                     prev_close=None,
                     market_value=total_val,
@@ -9288,15 +9295,17 @@ def compute_holdings(
                                     else "A withdrawal is more than the balance on its date, so invested and gain are unknown. Enter the missing interest or correct the balance."
                                 )
                             )
-                            if not cost_known and not missing_deposit_principal
+                            if not cost_known and not missing_deposit_principal and not summary_deposit
                             else None
                         ),
                         (
-                            "A fixed-deposit interest credit has no recorded principal. "
+                            "An interest credit has no recorded principal. "
                             "The displayed balance may be incomplete. Enter the original deposit."
                             if missing_deposit_principal
                             else None
                         ),
+                        "Bank-reported balance as of the statement date. Historical cash movements are unavailable."
+                        if summary_deposit else None,
                         *(s.valuation_note for s in states if s.valuation_note),
                     ),
                     unmatched_sales=tuple(unmatched_by_inst.get(inst_id, ())),

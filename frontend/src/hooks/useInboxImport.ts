@@ -195,12 +195,13 @@ export function useInboxImport({
   onBatchComplete,
   onRereadImport,
   pans,
-}: Pick<InboxPageProps, "onPreview" | "onCommit" | "onBatchComplete" | "onRereadImport" | "pans">) {
+  initialSourceKind = "",
+}: Pick<InboxPageProps, "onPreview" | "onCommit" | "onBatchComplete" | "onRereadImport" | "pans" | "initialSourceKind">) {
   const [files, setFiles] = useState<File[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [password, setPassword] = useState("");
-  const [sourceKind, setSourceKind] = useState("");
+  const [sourceKind, setSourceKind] = useState(initialSourceKind);
   const [stepText, setStepText] = useState<string | null>(null);
   const [batchItems, setBatchItems] = useState<BatchItem[]>([]);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -1167,9 +1168,11 @@ export function useInboxImport({
               : "";
           setCommitResult(
             `Committed ${succeededFiles} file${succeededFiles === 1 ? "" : "s"}: ` +
-              `${totalInserted} transaction${totalInserted === 1 ? "" : "s"} inserted, ` +
-              `${totalSettled} depository row${totalSettled === 1 ? "" : "s"} settled broker trades, ` +
-              `${totalSkipped} duplicates skipped, ${totalSnapshots} snapshots saved.` +
+              (sourceKind === "fd_summary_csv"
+                ? `${totalInserted} FD snapshot${totalInserted === 1 ? "" : "s"} saved, ${totalSkipped} duplicates skipped.`
+                : `${totalInserted} transaction${totalInserted === 1 ? "" : "s"} inserted, ` +
+                  `${totalSettled} depository row${totalSettled === 1 ? "" : "s"} settled broker trades, ` +
+                  `${totalSkipped} duplicates skipped, ${totalSnapshots} snapshots saved.`) +
               alreadyText +
               waitText +
               unreadableText
@@ -1212,18 +1215,23 @@ export function useInboxImport({
   };
 
   const downloadCsvTemplate = () => {
-    const sample = [
+    const fdSummary = sourceKind === "fd_summary_csv";
+    const sample = (fdSummary ? [
+      "account,pan,name,as_of,balance,fd_reference,institution,annual_rate_pct,opening_date,maturity_date,principal,projected_maturity_value",
+      "Bank account,ABCDE1234F,Example FD,2026-04-10,10100.00,FD-0001,Example Bank,7.25,2026-03-01,2027-03-01,10000.00,10725.00",
+    ] : [
       "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees,scheme_code,pension_fund_manager,asset_class,nps_tier,employee_amount,employer_amount,voluntary_amount,fd_reference",
       "ZERODHA,ABCDE1234F,equity,INE040A01034,HDFCBANK,HDFC Bank Ltd,BUY,2026-04-10,10,1750.00,17500.00,18.00,,,,,,,,",
       "PPF-SBI,ABCDE1234F,ppf,,,Public Provident Fund,CONTRIBUTION,2026-04-05,1,1,150000.00,0,,,,,,,,",
       "110000000041,ABCDE1234F,nps,,SM001003,SBI NPS Scheme E Tier I,BUY,2026-04-10,10,20.00,200.00,0,SM001003,SBI Pension Funds,E,I,120,60,20,",
       "Example Bank,ABCDE1234F,fixed_deposit,,,Example FD,CONTRIBUTION,2026-04-10,1,1,10000.00,0,,,,,,,,FD-0001",
-    ].join("\n");
+      "Savings account,ABCDE1234F,savings_account,,,Example Savings,CONTRIBUTION,2026-04-10,1,1,5000.00,0,,,,,,,,",
+    ]).join("\n");
     const blob = new Blob([sample], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "chavanni_import_template.csv";
+    a.download = fdSummary ? "chavanni_fd_summary_template.csv" : "chavanni_import_template.csv";
     a.click();
     URL.revokeObjectURL(url);
   };

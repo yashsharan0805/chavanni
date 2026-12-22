@@ -84,8 +84,9 @@ from chavanni.core.ingest.pipeline.common import (
     number_repeated_rows,
 )
 from chavanni.core.ledger.action_notes import share_action_statement_notes
-from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fixed_deposits import (
+    bank_event_basis,
     deposit_dedup_key,
     deposit_identity,
     deposit_terms,
@@ -609,7 +610,7 @@ def preview_statement(
         else:
             terms = deposit_terms(inst.metadata)
             scope = account_id or (account_identities.get(account_key), effective_pan_by_key.get(account_key))
-            key = (scope, *deposit_identity(inst.name, terms.get("reference", "")))
+            key = (scope, inst.kind, *deposit_identity(inst.name, terms.get("reference", "")))
             if key not in pending_fd_bases:
                 pending_fd_bases[key] = new_deposit_basis()
             basis = pending_fd_bases[key]
@@ -623,7 +624,8 @@ def preview_statement(
             instruments={**parsed.instruments, **new_fd_instruments},
             events=[
                 dataclasses.replace(ev, dedup_key=compute_dedup_key(
-                    event_type=ev.event_type, instrument_key=fd_bases[ev.instrument_key],
+                    event_type=ev.event_type,
+                    instrument_key=bank_event_basis(fd_bases[ev.instrument_key], ev.detail),
                     trade_date=ev.trade_date, quantity=ev.quantity, amount=ev.amount,
                 )) if ev.instrument_key in fd_bases else ev
                 for ev in parsed.events
@@ -722,6 +724,8 @@ def preview_statement(
             row_detail = json.loads(str(row["detail"] or "{}"))
         except (TypeError, ValueError):
             row_detail = {}
+        if ev_detail.get("fd_summary_terms") != row_detail.get("fd_summary_terms"):
+            return False
         ev_tid = str(ev_detail.get("trade_id") or "").strip().upper()
         row_tid = str((row_detail or {}).get("trade_id") or "").strip().upper()
         if ev_tid and row_tid and ev_tid != row_tid:
@@ -888,7 +892,7 @@ def preview_statement(
                 same_day_conflict_cache[same_key] = own_rows
         else:
             own_rows = []
-        if inst.kind == FIXED_DEPOSIT_KIND:
+        if inst.kind in BANK_LEDGER_KINDS:
             # A prior manual row or a row reassigned from a legacy deposit can have a
             # different dedup key. Exact movements still count once in this deposit.
             exact = next((

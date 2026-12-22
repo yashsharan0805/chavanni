@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 type AccountDto = components["schemas"]["AccountDto"];
 
 export function isBalanceAsset(kind: string): boolean {
-  return kind === "epf" || kind === "ppf" || kind === "fixed_deposit";
+  return kind === "epf" || kind === "ppf" || kind === "fixed_deposit" || kind === "savings_account";
 }
 
 /** The kinds of account each asset can be entered in by hand; the server checks the same. */
@@ -51,6 +51,7 @@ const EVENT_TYPES_BY_KIND: Record<string, string[]> = {
   epf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
   ppf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
   fixed_deposit: ["CONTRIBUTION", "INTEREST", "WITHDRAWAL"],
+  savings_account: ["CONTRIBUTION", "INTEREST", "WITHDRAWAL"],
   nps: ["BUY"],
 };
 
@@ -100,7 +101,7 @@ export function editEventTypesForKind(
 ): string[] {
   if (statementBalance) return ["OPENING_LOT"];
   const k = (kind ?? "").toLowerCase();
-  if (k === "fixed_deposit") return eventTypesForKind(k);
+  if (k === "fixed_deposit" || k === "savings_account") return eventTypesForKind(k);
   const usesValuation = ["epf", "ppf", "custom"].includes(k);
   const cash = ["epf", "ppf", "custom"].includes(k);
   const provident = k === "epf" || k === "ppf";

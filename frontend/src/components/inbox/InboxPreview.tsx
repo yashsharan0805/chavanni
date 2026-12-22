@@ -15,6 +15,8 @@ export const InboxPreview: React.FC<{
 }> = ({ s, pans, accounts, privacy }) => {
   const { accountErrors = {}, accountOverrides, batchItems, choosePan, choosePanForAccounts, committableItems, committing, commitBlockedReason = "", confirmLostEdits, customPanAccounts, diffFilter, expandedIds, failedPreviewCount, handleCommit, linkAccount, lostEditMessages, mergedAccounts, missingPoints, needsLostEditConfirmation, panIdFor, panMap, previewFocusTick, previewing, previewReady, rereadHasChanges, rereadNothingChanges, repreviewWithPanMap, revealedPanInputs, setAnswers, setConfirmLostEdits, setCustomPanAccounts, setDiffFilter, setExpandedIds, setRevealedPanInputs, totalCommitCount, totalConflicts, totalSkippedBefore, totalDups, totalNew, totalQuestions, totalSettles, totalSnaps } = s;
   const previewNotReady = previewReady === false;
+  const summaryUpload = s.sourceKind === "fd_summary_csv";
+  const commitLabel = summaryUpload ? "FD snapshot" : "transaction";
   const previewHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const firstMissingRef = useRef<HTMLLIElement | null>(null);
   const missingCountRef = useRef(missingPoints.length);
@@ -198,8 +200,8 @@ export const InboxPreview: React.FC<{
                       : rereadHasChanges && totalCommitCount === 0
                       ? "Commit changes"
                       : committableItems.length > 1
-                      ? `Commit ${committableItems.length} files (${totalCommitCount} txns)`
-                      : `Commit ${totalCommitCount} transaction${totalCommitCount === 1 ? "" : "s"}`}
+                      ? `Commit ${committableItems.length} files (${totalCommitCount} ${summaryUpload ? "FD snapshots" : "txns"})`
+                      : `Commit ${totalCommitCount} ${commitLabel}${totalCommitCount === 1 ? "" : "s"}`}
                   </button>
                 </div>
               </div>

@@ -69,7 +69,7 @@ export const HoldingEventEditForm: React.FC<{
   onEditEvent,
   setEditingEvId,
 }) => {
-  const unitFieldClass = detail.holding.kind === "fixed_deposit" ? "hidden" : "block space-y-0.5";
+  const unitFieldClass = ["fixed_deposit", "savings_account"].includes(detail.holding.kind ?? "") ? "hidden" : "block space-y-0.5";
   const [saveKey, setSaveKey] = useState(() => makeSaveKey());
   const [baseline, setBaseline] = useState<EventFormValues | null>(null);
   useEffect(() => {

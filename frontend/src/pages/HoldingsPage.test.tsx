@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
+import type { HoldingsSubTab } from "../lib/holdingsPanel";
 import { HoldingsPage } from "./HoldingsPage";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
@@ -35,24 +37,31 @@ const page = (
   } = {}
 ) => {
   const done = vi.fn().mockResolvedValue(undefined);
-  return render(
-    <HoldingsPage
-      holdings={holdings}
-      lots={lots}
-      events={events}
-      unmatchedSales={[]}
-      accounts={accounts}
-      bucket={bucket}
-      privacy={false}
-      onSelectInstrument={vi.fn()}
-      onOpenManualPanel={vi.fn()}
-      onOpenInbox={vi.fn()}
-      onEditEvent={done}
-      onDeleteEvent={done}
-      onBulkDeleteEvents={done}
-      onRemoveInstrument={done}
-    />
-  );
+  function TestPage() {
+    const [subTab, setSubTab] = useState<HoldingsSubTab>("positions");
+    return (
+      <HoldingsPage
+        holdings={holdings}
+        lots={lots}
+        events={events}
+        unmatchedSales={[]}
+        accounts={accounts}
+        bucket={bucket}
+        subTab={subTab}
+        onSelectSubTab={setSubTab}
+        privacy={false}
+        onSelectInstrument={vi.fn()}
+        onOpenManualPanel={vi.fn()}
+        onOpenInbox={vi.fn()}
+        onAddSavings={vi.fn()}
+        onEditEvent={done}
+        onDeleteEvent={done}
+        onBulkDeleteEvents={done}
+        onRemoveInstrument={done}
+      />
+    );
+  }
+  return render(<TestPage />);
 };
 
 describe("HoldingsPage positions", () => {

@@ -1,5 +1,7 @@
 import type { components } from "../api/schema";
 
+export type HoldingsSubTab = "positions" | "lots" | "events" | "bank";
+
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 
 /** Events whose purchase date can differ from the date the statement recorded them. */

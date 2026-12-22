@@ -247,6 +247,7 @@ export interface InboxPageProps {
   scheduledJobs?: ScheduledJobDto[];
   staleChips?: FreshnessChipDto[];
   activeSubTab?: InboxSubTab;
+  initialSourceKind?: string;
   focusJob?: string | null;
   onChangeSubTab?: (tab: InboxSubTab) => void;
   privacy: boolean;
