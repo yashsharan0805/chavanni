@@ -192,7 +192,7 @@ export function useHoldingsEvents({
         id: "quantity",
         accessorFn: (r) => Number(r.quantity),
         header: "Units",
-        cell: ({ row }) => (
+        cell: ({ row }) => row.original.instrument_kind === "fixed_deposit" ? "—" : (
           <span className="inline-flex flex-col items-end">
             <span>{Number(row.original.quantity).toFixed(4)}</span>
             {row.original.statement_note && (
@@ -207,7 +207,9 @@ export function useHoldingsEvents({
         id: "price",
         accessorFn: (r) => Number(r.price),
         header: "Price",
-        cell: ({ row }) => <Money value={row.original.price} privacy={privacy} decimals={2} />,
+        cell: ({ row }) => row.original.instrument_kind === "fixed_deposit" ? "—" : (
+          <Money value={row.original.price} privacy={privacy} decimals={2} />
+        ),
       },
       {
         id: "amount",
@@ -298,7 +300,7 @@ export function useHoldingsEvents({
   );
 
   const editHint = editingEv
-    ? eventEditHint(eventFormValues(editingEv), editDraft)
+    ? eventEditHint(eventFormValues(editingEv), editDraft, editingEv.instrument_kind)
     : null;
 
   return {

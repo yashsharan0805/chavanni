@@ -54,11 +54,13 @@ from chavanni.core.ingest.models import (
     ImportPreview,
     IngestionError,
     ParsedEvent,
+    ParsedInstrument,
     ParsedSnapshot,
     ParsedStatement,
     PasswordRequiredError,
     SettledDepositoryRow,
     UnconfirmedAccount,
+    compute_dedup_key,
 )
 from chavanni.core.ingest.parsers import mapped
 from chavanni.core.ingest.pipeline.commit import (
@@ -82,6 +84,14 @@ from chavanni.core.ingest.pipeline.common import (
     number_repeated_rows,
 )
 from chavanni.core.ledger.action_notes import share_action_statement_notes
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.fixed_deposits import (
+    deposit_dedup_key,
+    deposit_identity,
+    deposit_terms,
+    new_deposit_basis,
+    saved_deposit_assignments,
+)
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import link_resolution
 from chavanni.core.ledger.models import is_etf_instrument
@@ -354,6 +364,7 @@ _KIND_LABELS = {
     "sgb": "an SGB",
     "epf": "EPF",
     "ppf": "PPF",
+    FIXED_DEPOSIT_KIND: "Fixed Deposit",
     "nps": "NPS",
     "benchmark": "a benchmark",
 }
@@ -553,6 +564,71 @@ def preview_statement(
         for idx, ev in enumerate(parsed.events):
             if "_row_index" not in ev.detail:
                 ev.detail["_row_index"] = idx
+    if any(inst.fd_account_key and inst.fd_instrument_id is None for inst in parsed.instruments.values()):
+        assignments = saved_deposit_assignments(conn, file_sha)
+        if assignments:
+            instruments = dict(parsed.instruments)
+            events = []
+            for index, ev in enumerate(parsed.events):
+                inst = parsed.instruments[ev.instrument_key]
+                account_id = existing_acc_ids.get(ev.account_key)
+                prior = assignments.get((account_id, index)) if account_id is not None else None
+                if prior is not None and inst.fd_account_key and inst.fd_instrument_id is None:
+                    instrument_id = int(prior["id"])
+                    key = f"{ev.instrument_key}:assigned:{instrument_id}"
+                    instruments[key] = dataclasses.replace(
+                        inst, instrument_key=key, name=prior["name"], fd_instrument_id=instrument_id,
+                        fd_assigned_account_id=account_id, metadata=json.loads(prior["metadata"]),
+                    )
+                    basis = deposit_terms(prior["metadata"]).get("dedup_basis") or deposit_dedup_key(prior["name"], "")
+                    ev = dataclasses.replace(
+                        ev, instrument_key=key, detail={**ev.detail, "fd_assignment": True},
+                        dedup_key=compute_dedup_key(
+                            event_type=ev.event_type, instrument_key=basis, trade_date=ev.trade_date,
+                            quantity=ev.quantity, amount=ev.amount,
+                        ),
+                    )
+                events.append(ev)
+            used = {ev.instrument_key for ev in events} | {snap.instrument_key for snap in parsed.snapshots}
+            parsed = dataclasses.replace(
+                parsed, events=events, instruments={key: inst for key, inst in instruments.items() if key in used},
+            )
+    fd_matches: dict[str, int | None] = {}
+    fd_bases: dict[str, str] = {}
+    pending_fd_bases: dict[tuple[object, ...], str] = {}
+    new_fd_instruments: dict[str, ParsedInstrument] = {}
+    for inst in parsed.instruments.values():
+        account_key = inst.fd_account_key
+        if account_key is None or inst.fd_instrument_id is not None:
+            continue
+        account_id = existing_acc_ids.get(account_key)
+        found = _find_existing_instrument(conn, inst, account_id)
+        fd_matches[inst.instrument_key] = int(found["id"]) if found is not None else None
+        if found is not None:
+            basis = deposit_terms(found["metadata"]).get("dedup_basis") or deposit_dedup_key(found["name"], "")
+        else:
+            terms = deposit_terms(inst.metadata)
+            scope = account_id or (account_identities.get(account_key), effective_pan_by_key.get(account_key))
+            key = (scope, *deposit_identity(inst.name, terms.get("reference", "")))
+            if key not in pending_fd_bases:
+                pending_fd_bases[key] = new_deposit_basis()
+            basis = pending_fd_bases[key]
+            new_fd_instruments[inst.instrument_key] = dataclasses.replace(
+                inst, metadata={"fixed_deposit": {**terms, "dedup_basis": basis}},
+            )
+        fd_bases[inst.instrument_key] = basis
+    if fd_bases:
+        parsed = dataclasses.replace(
+            parsed,
+            instruments={**parsed.instruments, **new_fd_instruments},
+            events=[
+                dataclasses.replace(ev, dedup_key=compute_dedup_key(
+                    event_type=ev.event_type, instrument_key=fd_bases[ev.instrument_key],
+                    trade_date=ev.trade_date, quantity=ev.quantity, amount=ev.amount,
+                )) if ev.instrument_key in fd_bases else ev
+                for ev in parsed.events
+            ],
+        )
     if parsed.source_kind in (CHAVANNI_CSV_SOURCE, MAPPED_SOURCE):
         parsed = dataclasses.replace(
             parsed,
@@ -606,7 +682,14 @@ def preview_statement(
 
     inst_row_cache: dict[tuple[object, ...], sqlite3.Row | None] = {}
 
-    def _cached_inst_row(inst: object) -> sqlite3.Row | None:
+    def _cached_inst_row(inst: ParsedInstrument) -> sqlite3.Row | None:
+        if inst.fd_account_key is not None:
+            key = (inst.instrument_key,)
+            if key not in inst_row_cache:
+                inst_row_cache[key] = _find_existing_instrument(
+                    conn, inst, existing_acc_ids.get(inst.fd_account_key),
+                )
+            return inst_row_cache[key]
         key = (
             getattr(inst, "isin", None),
             getattr(inst, "amfi_code", None),
@@ -805,6 +888,17 @@ def preview_statement(
                 same_day_conflict_cache[same_key] = own_rows
         else:
             own_rows = []
+        if inst.kind == FIXED_DEPOSIT_KIND:
+            # A prior manual row or a row reassigned from a legacy deposit can have a
+            # different dedup key. Exact movements still count once in this deposit.
+            exact = next((
+                row for row in own_rows
+                if int(row["id"]) not in used_conflict_ids and _same_trade_row(ev, row)
+            ), None)
+            if exact is not None:
+                linked_duplicate_rows[row_idx] = int(exact["id"])
+                used_conflict_ids.add(int(exact["id"]))
+                continue
         if eff_pan:
             cross_key = (
                 eff_pan,
@@ -1054,7 +1148,9 @@ def preview_statement(
                     [conflicting_id, *(int(row["id"]) for row in [*own_rows, *other_rows])]
                 )
             )
-            if from_own_account:
+            if from_own_account and inst.kind == FIXED_DEPOSIT_KIND:
+                reason = f"Same-day {ev.event_type} exists for this deposit (#{named['id']}: ₹{named['amount']})."
+            elif from_own_account:
                 reason = (
                     f"Same-day {ev.event_type} exists (#{named['id']}: "
                     f"{named['quantity']} units, ₹{named['amount']})"
@@ -1210,6 +1306,7 @@ def preview_statement(
     ]
     return ImportPreview(
         last_event_id=last_event_id,
+        fd_matches=fd_matches,
         file_sha256=file_sha,
         filename=filename,
         source_kind=parsed.source_kind,
@@ -1277,11 +1374,8 @@ def _dry_run_import(
         return outcome
 
 
-_CASH_KINDS = frozenset({"epf", "ppf"})
-
-
 def _delta_words(change: Decimal, kind: str | None = None) -> str:
-    if kind in _CASH_KINDS:
+    if kind in CASH_LEDGER_KINDS:
         def money(v: Decimal) -> str:
             places = 0 if v == v.to_integral_value() else 2
             return format_inr_text(v, places)
@@ -1433,6 +1527,11 @@ def _preview_depository_groups(
         def _capture_after(kind: str) -> Callable[[_RunOutcome], None]:
             def capture(out: _RunOutcome) -> None:
                 ids = set(existing_ids)
+                if any(inst.fd_account_key for inst in parsed.instruments.values()):
+                    ids.update(int(row[0]) for row in conn.execute(
+                        "SELECT DISTINCT instrument_id FROM ledger_events WHERE import_file_id = ?",
+                        (out.result.import_file_id,),
+                    ))
                 for inst in parsed.instruments.values():
                     row = _find_existing_instrument(conn, inst)
                     if row is not None:

@@ -56,6 +56,7 @@ export const HoldingsEventEditForm: React.FC<{
     setSaveKey(makeSaveKey());
   }, [editingEv?.id]);
   if (!editingEv) return null;
+  const unitFieldClass = editingEv.instrument_kind === "fixed_deposit" ? "hidden" : "block space-y-0.5";
   return (
             <form
               noValidate
@@ -137,7 +138,7 @@ export const HoldingsEventEditForm: React.FC<{
                     className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
-                <label className="block space-y-0.5">
+                <label className={unitFieldClass}>
                   <span className="block text-[11px] text-[var(--cv-ink-muted)]">Units</span>
                   <input
                     type="text"
@@ -148,7 +149,7 @@ export const HoldingsEventEditForm: React.FC<{
                     className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
-                <label className="block space-y-0.5">
+                <label className={unitFieldClass}>
                   <span className="block text-[11px] text-[var(--cv-ink-muted)]">Price</span>
                   <input
                     type="text"
@@ -170,7 +171,7 @@ export const HoldingsEventEditForm: React.FC<{
                     className="w-full px-2 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
                   />
                 </label>
-                <label className="block space-y-0.5">
+                <label className={unitFieldClass}>
                   <span className="block text-[11px] text-[var(--cv-ink-muted)]">Fees</span>
                   <input
                     type="text"

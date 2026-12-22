@@ -19,6 +19,7 @@ from chavanni.core.ingest.models import (
     SharedFolioConfirmationRequired,
     UnconfirmedAccount,
 )
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
 from chavanni.core.ledger.quality import (
     folio_parts,
     normalize_dashes,
@@ -248,7 +249,7 @@ def manual_account_identity(
     ext_acc = account or ("MANUAL" if not pan else f"MANUAL-{pan[-4:]}")
     kind_low = inst_kind.strip().lower()
     custom_no_isin = kind_low == "custom" and not str(inst_isin or "").strip()
-    fixed_income_kind = kind_low in ("epf", "ppf") or custom_no_isin
+    fixed_income_kind = kind_low in CASH_LEDGER_KINDS or custom_no_isin
     # A custom asset WITH an ISIN is a demat security: it lives in the same kind of account as
     # a share, so broker trades and depository statements are matched for it.
     inst = institution or ("Manual" if fixed_income_kind else "Broker")
@@ -290,7 +291,7 @@ def _manual_account_kinds(inst_kind: str, inst_isin: str | None = None) -> tuple
     kind = inst_kind.strip().lower()
     if kind == "nps":
         return ("nps",)
-    if kind in ("epf", "ppf"):
+    if kind in CASH_LEDGER_KINDS:
         return ("fixed_income",)
     if kind == "custom":
         return ("demat", "broker") if str(inst_isin or "").strip() else ("fixed_income",)

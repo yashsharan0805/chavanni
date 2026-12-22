@@ -7,6 +7,7 @@ import json
 import re
 import secrets
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal, DecimalException, InvalidOperation, localcontext
@@ -15,6 +16,7 @@ from typing import Any
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
 from chavanni.core.ledger.engine import ACQUISITION_EVENTS as ACQUISITION_EVENT_TYPES
 from chavanni.core.ledger.engine import DISPOSAL_EVENTS as DISPOSAL_EVENT_TYPES
 from chavanni.core.ledger.engine import (
@@ -116,6 +118,50 @@ def _append_user_reversal(
             dkey,
             json.dumps(detail),
             now,
+        ),
+    )
+    return int(cur.lastrowid)
+
+
+_OWN_FILE = object()  # `append_event_copy`: keep the file the row has
+
+
+def append_event_copy(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row | Mapping[str, Any],
+    *,
+    related_event_id: int | None,
+    detail: Mapping[str, object],
+    created_at: str | None = None,
+    import_file_id: int | None | object = _OWN_FILE,
+) -> int:
+    """Append a copy of a ledger row, on the next free `occurrence_index` of its identity."""
+    file_id = row["import_file_id"] if import_file_id is _OWN_FILE else import_file_id
+    dedup_key = row["dedup_key"]
+    if row["event_type"] == "REVERSAL":
+        # A reversal's key is made from the id of the row it reverses, which is another row here.
+        dedup_key = hashlib.sha256(f"REVERSAL|{related_event_id}".encode()).hexdigest()[:32]
+    occurrence = int(row["occurrence_index"])
+    while conn.execute(
+        "SELECT 1 FROM ledger_events WHERE source_kind = ? AND account_id = ? "
+        "AND dedup_key = ? AND occurrence_index = ?",
+        (row["source_kind"], row["account_id"], dedup_key, occurrence),
+    ).fetchone():
+        occurrence += 1
+    cur = conn.execute(
+        """
+        INSERT INTO ledger_events (
+            event_type, account_id, instrument_id, trade_date, settle_date, quantity, price,
+            amount, fees, currency, related_event_id, source_kind, import_file_id, dedup_key,
+            occurrence_index, detail, created_at, origin
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            row["event_type"], row["account_id"], row["instrument_id"], row["trade_date"],
+            row["settle_date"], row["quantity"], row["price"], row["amount"], row["fees"],
+            row["currency"], related_event_id, row["source_kind"], file_id,
+            dedup_key, occurrence, json.dumps(detail), created_at or row["created_at"],
+            row["origin"],
         ),
     )
     return int(cur.lastrowid)
@@ -1251,7 +1297,11 @@ def edit_event(
     price_derived = False
     amount_derived = False
     try:
-        if ev_type in _BUY_SELL_EVENT_TYPES:
+        if instrument_kind == FIXED_DEPOSIT_KIND:
+            validate_fixed_deposit_event(
+                ev_type, amount=amt_d, fees=fees_d, quantity=qty_d, price=px_d
+            )
+        elif ev_type in _BUY_SELL_EVENT_TYPES:
             if px_changed and amt_changed:
                 # Both final values are supplied: the invariant check below decides consistency.
                 pass

@@ -23,7 +23,7 @@ from typing import Any
 
 from chavanni.core.ledger.settlement import _VOLATILE_DETAIL_KEYS
 
-ACTION_KINDS = ("edit", "delete", "remove", "add", "link")
+ACTION_KINDS = ("edit", "delete", "remove", "add", "link", "fd_assign")
 
 # The values of a row that make it the row it is (apart from where it came from).
 _VALUE_FIELDS = (

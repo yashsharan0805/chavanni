@@ -30,6 +30,7 @@ from chavanni.core.ledger.account_links import (
 )
 from chavanni.core.ledger.account_links import account_role as _account_role
 from chavanni.core.ledger.action_rows import ACTION_WORDS_RE, settle_replaced_share_rows
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import link_resolution
 from chavanni.core.ledger.models import (
@@ -241,8 +242,8 @@ def _epf_fund_year_has_no_employer(evs: Sequence[LedgerEvent]) -> dict[str, bool
         out[fy] = out.get(fy, True) and zero
     return out
 
-def _epf_phase(ev: LedgerEvent) -> int:
-    """Same-day EPF order: opening, contribution, interest credit, withdrawal, valuation."""
+def _cash_phase(ev: LedgerEvent) -> int:
+    """Same-day cash order: opening, contribution, interest credit, withdrawal, valuation."""
     if ev.event_type == "OPENING_LOT":
         return 0
     if ev.event_type in ("CONTRIBUTION", "BUY"):
@@ -256,15 +257,15 @@ def _epf_phase(ev: LedgerEvent) -> int:
     return 5
 
 
-def _epf_local_order_key(ledger: Ledger, ev: LedgerEvent) -> tuple[object, ...]:
-    """Same-day order for one EPF/PPF account.
+def _cash_local_order_key(ledger: Ledger, ev: LedgerEvent) -> tuple[object, ...]:
+    """Same-day order for a balance-based holding.
 
     Contributions, interest and withdrawals keep their content order. Two stated balances
     (`VALUATION`) on one day count in the order they were entered or imported: the last one is
     the balance on that day (issue #138).
     """
     acc = ledger.accounts.get(ev.account_id)
-    phase = _epf_phase(ev)
+    phase = _cash_phase(ev)
     if phase == 4:
         return (ev.trade_date, phase, 0, ev.id, "")
     return (ev.trade_date, phase, 1, 0, event_content_hash(ev, acc))
@@ -351,7 +352,7 @@ def _epf_precompute(
         items.sort(
             key=lambda item: (
                 item[0].trade_date,
-                _epf_phase(item[0]),
+                _cash_phase(item[0]),
                 _epf_account_content(ledger, item[1]),
                 event_content_hash(item[0], ledger.accounts.get(item[0].account_id)),
             )
@@ -424,7 +425,6 @@ MARKET_PRICE_EVENTS = frozenset(
         "RSU_VEST",
     }
 )
-CASH_LEDGER_KINDS = frozenset({"epf", "ppf"})
 # A custom asset is counted in units and valued from the newest price the person or a statement
 # gave (a buy or sale price, a stated value or a statement price), never from money left over.
 _CUSTOM_PRICE_EVENTS = frozenset({"BUY", "SELL", "REDEMPTION", "OPENING_LOT", "VALUATION"})
@@ -5367,23 +5367,16 @@ def _replay_core(
         for v in raw_evs:
             if v.event_type == "VALUATION":
                 val_by_day[v.trade_date].append(v)
-        if inst.kind in CASH_LEDGER_KINDS:
-            winner_by_day = {
-                day: max(rows, key=lambda e: e.id) for day, rows in val_by_day.items()
-            }
-            evs = [
-                ev
-                for ev in raw_evs
-                if ev.event_type != "VALUATION"
-                or winner_by_day[ev.trade_date].id == ev.id
-            ]
-        else:
-            evs = list(raw_evs)
-        if inst.kind in ("epf", "ppf"):
-            # Interest credited on the day of a withdrawal was in the balance that was withdrawn.
-            evs.sort(key=lambda ev: _epf_local_order_key(ledger, ev))
-        else:
-            evs = _sort_events_unified(ledger, evs)
+        winner_by_day = {
+            day: max(rows, key=lambda e: e.id) for day, rows in val_by_day.items()
+        }
+        evs = [
+            ev
+            for ev in raw_evs
+            if ev.event_type != "VALUATION" or winner_by_day[ev.trade_date].id == ev.id
+        ]
+        # Interest credited on the day of a withdrawal was in the balance that was withdrawn.
+        evs.sort(key=lambda ev: _cash_local_order_key(ledger, ev))
 
         state = CashBalanceState(
             account_id=account_id,
@@ -5458,22 +5451,21 @@ def _replay_core(
             elif ev.event_type in ("WITHDRAWAL", "SELL", "REDEMPTION"):
                 balance_before = state.balance
                 over_withdrawn = ev.amount > balance_before
-                if over_withdrawn and inst.kind in ("epf", "ppf"):
+                if over_withdrawn:
                     state.over_withdrawn_event_ids.add(ev.id)
+                    state.invested_known = False
+                    state.returns_unknown = True
                 # A withdrawal can't take out more than the balance on its day: the excess does not
                 # make a later deposit smaller (issue #138). It is still flagged as over-withdrawn.
                 effective_withdrawal = (
                     max(ZERO, balance_before) if over_withdrawn else ev.amount
                 )
                 state.total_withdrawals += effective_withdrawal
-                if ev.amount > ZERO:
-                    if over_withdrawn:
-                        state.invested_known = False
-                        if inst.kind in ("epf", "ppf"):
-                            state.returns_unknown = True
-                    elif state.invested_known and balance_before > ZERO:
-                        taken = state.invested * ev.amount / balance_before
-                        state.invested = max(ZERO, state.invested - taken)
+                if state.invested_known and balance_before > ZERO and ev.amount > ZERO:
+                    taken = state.invested * ev.amount / balance_before
+                    state.invested = max(ZERO, state.invested - taken)
+                if inst.kind == FIXED_DEPOSIT_KIND and state.balance <= ZERO:
+                    has_base = False
                 if inst.kind == "epf":
                     # Unverified reading chosen so tax is not understated: withdrawals reduce the
                     # non-taxable account first, then unknown composition, then taxable
@@ -5532,6 +5524,11 @@ def _replay_core(
                         state.fy_interest[fy] = FyInterestSplit(
                             taxable=prev.taxable + tax_int, exempt=prev.exempt + ex_int
                         )
+                elif inst.kind == FIXED_DEPOSIT_KIND:
+                    state.unknown_interest += ev.amount
+                    if not has_base:
+                        state.invested_known = False
+                        state.returns_unknown = True
                 else:
                     state.exempt_interest += ev.amount
                     fy = indian_fy(ev.trade_date)
@@ -9235,6 +9232,9 @@ def compute_holdings(
                 if own_left
                 else xirr_for_instrument(ledger, inst_id, pan=pan, current_value=total_val)
             )
+            missing_deposit_principal = inst.kind == FIXED_DEPOSIT_KIND and any(
+                not s.invested_known and not s.over_withdrawn_event_ids for s in states
+            )
             results.append(
                 HoldingSummary(
                     instrument_id=inst_id,
@@ -9288,7 +9288,13 @@ def compute_holdings(
                                     else "A withdrawal is more than the balance on its date, so invested and gain are unknown. Enter the missing interest or correct the balance."
                                 )
                             )
-                            if not cost_known
+                            if not cost_known and not missing_deposit_principal
+                            else None
+                        ),
+                        (
+                            "A fixed-deposit interest credit has no recorded principal. "
+                            "The displayed balance may be incomplete. Enter the original deposit."
+                            if missing_deposit_principal
                             else None
                         ),
                         *(s.valuation_note for s in states if s.valuation_note),

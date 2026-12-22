@@ -49,6 +49,7 @@ from chavanni.core.ingest.pipeline.common import (
     pan_confirmation_required,
     pan_required_message,
 )
+from chavanni.core.ledger.fixed_deposits import deposit_terms, masked_reference
 from chavanni.core.ledger.quality import (
     plain_units,
 )
@@ -324,6 +325,11 @@ def _cache_preview_response(
 ) -> ImportPreviewResponse:
     known = known_pans or []
     public_by_internal, _internal_by_public = _public_depository_group_keys(prev.depository_groups)
+    fd_previews = {
+        key: (f"fixed_deposit:{index}", masked_reference(deposit_terms(inst.metadata).get("reference", "")))
+        for index, (key, inst) in enumerate(prev.instruments.items())
+        if inst.fd_account_key is not None
+    }
     public_accounts, _internal_accounts = _public_account_keys(list(prev.accounts))
     account_keys = set(public_accounts)
     account_keys.update(u.account_key for u in prev.unconfirmed_accounts)
@@ -401,7 +407,8 @@ def _cache_preview_response(
                 reason=redact_text(d.reason),
                 account_key=public_accounts[d.account_key],
                 account_label=d.account_label,
-                instrument_key=d.instrument_key,
+                instrument_key=fd_previews.get(d.instrument_key, (d.instrument_key, None))[0],
+                fd_reference_masked=fd_previews.get(d.instrument_key, (d.instrument_key, None))[1],
                 instrument_name=d.instrument_name,
                 isin=d.isin,
                 event_type=d.event_type,

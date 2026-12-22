@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterable
 from typing import Any
 
 SAVE_KEY_FIELD = "save_key"
@@ -57,10 +58,10 @@ def save_fingerprint(payload: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def fingerprint_request_body(body: object) -> str:
+def fingerprint_request_body(body: object, *, omit: Iterable[str] = ()) -> str:
     """Fingerprint one request without its key or confirmation-only flags."""
     dump = body.model_dump
-    return save_fingerprint(dump(exclude={"save_key", *SAVE_CONFIRMATION_FIELDS}))
+    return save_fingerprint(dump(exclude={"save_key", *SAVE_CONFIRMATION_FIELDS, *omit}))
 
 
 def with_save_meta(

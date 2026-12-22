@@ -31,9 +31,13 @@ from fastapi.testclient import TestClient
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
+from chavanni.core.ingest.models import IngestionError
+from chavanni.core.ingest.parsers.chavanni_csv import parse_chavanni_csv
 from chavanni.core.ingest.pipeline import (
     commit_import,
+    commit_reread_import,
     preview_import,
+    reread_import_preview,
     reverse_import,
 )
 from chavanni.core.ledger.engine import compute_holdings, load_ledger, replay_lots
@@ -1091,6 +1095,112 @@ def test_manual_folio_at_another_unnamed_fund_house_gets_own_folio(tmp_path: Pat
 # --------------------------------------------------------------------------------------
 
 
+def test_fixed_deposit_manual_and_csv_movements_share_one_balance(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    fd = {
+        "kind": "fixed_deposit",
+        "account_external_id": "Example Bank",
+        "ticker": None,
+        "isin": None,
+        "name": "Example Bank FD 1",
+        "quantity": "1",
+        "price": "1",
+    }
+    raw = chavanni(
+        (
+            "Example Bank", PAN, "fixed_deposit", "", "", "Example Bank FD 1",
+            "INTEREST", "2026-07-10", "", "", "1750", "",
+        )
+    )
+    with conn, client_for(cfg, conn) as client:
+        principal = manual(client, **fd, event_type="CONTRIBUTION", amount="100000")
+        assert principal.status_code == 200, principal.text
+        assert principal.json()["account_kind"] == "fixed_income"
+        instrument_id = principal.json()["instrument_id"]
+        _, interest_import = import_file(conn, cfg, raw, "interest.csv", pan=PAN)
+        assert interest_import.inserted_events == 1
+
+        holding, = client.get("/api/holdings?bucket=fixed_gold").json()
+        assert holding["instrument_id"] == instrument_id
+        assert holding["kind"] == "fixed_deposit"
+        assert Decimal(holding["market_value"]) == Decimal("101750")
+        assert Decimal(holding["cost_basis"]) == Decimal("100000")
+        assert holding["price_source"] == "ledger"
+
+        income = client.get("/api/income?fy=2026-27").json()
+        assert Decimal(income["gross_interest"]) == Decimal("1750")
+        assert Decimal(income["exempt_interest"]) == Decimal(0)
+        interest_id = conn.execute(
+            "SELECT id FROM ledger_events WHERE event_type = 'INTEREST'"
+        ).fetchone()[0]
+        bad_edit = client.patch(f"/api/events/{interest_id}", json={"event_type": "SELL"}, headers=ORIGIN)
+        assert bad_edit.status_code == 400
+        corrected = client.patch(f"/api/events/{interest_id}", json={"amount": "1800"}, headers=ORIGIN)
+        assert corrected.status_code == 200, corrected.text
+
+        withdrawal = manual(
+            client, **fd, event_type="WITHDRAWAL", trade_date="2026-07-10", amount="101800"
+        )
+        assert withdrawal.status_code == 200, withdrawal.text
+        assert client.get("/api/holdings").json() == []
+        state = replay_lots(load_ledger(conn)).cash_balances[
+            (principal.json()["account_id"], instrument_id)
+        ]
+        assert state.balance == Decimal(0)
+        assert state.over_withdrawn_event_ids == set()
+        assert state.returns_unknown is False
+        assert len(active_accounts(conn)) == 1
+
+        archive = export_ledger_archive(conn)
+    conn.close()
+
+    dst, dst_conn = setup(tmp_path / "restore")
+    with dst_conn:
+        preview = preview_import(dst_conn, archive, "chavanni_ledger.zip")
+        commit_import(dst_conn, dst, preview, archive)
+        restored, = replay_lots(load_ledger(dst_conn)).cash_balances.values()
+        assert restored.total_contributions == Decimal("100000")
+        assert restored.total_withdrawals == Decimal("101800")
+        assert restored.balance == Decimal(0)
+    dst_conn.close()
+
+
+@pytest.mark.parametrize(
+    ("event_type", "isin", "amount", "fees", "error"),
+    [
+        ("BUY", "", "1000", "0", "Fixed deposits support"),
+        ("CONTRIBUTION", HDFC, "1000", "0", "leave ISIN and ticker blank"),
+        ("CONTRIBUTION", "", "", "0", "recorded amount"),
+        ("WITHDRAWAL", "", "0", "0", "greater than zero"),
+        ("INTEREST", "", "1000", "1", "separate fee"),
+    ],
+)
+def test_fixed_deposit_csv_requires_supported_recorded_movements(
+    event_type: str, isin: str, amount: str, fees: str, error: str,
+) -> None:
+    raw = chavanni(
+        ("Example Bank", PAN, "fixed_deposit", isin, "", "Example Bank FD 1",
+         event_type, "2026-04-10", "", "", amount, fees)
+    )
+    with pytest.raises(IngestionError, match=error):
+        parse_chavanni_csv(raw)
+
+
+def test_fixed_deposit_interest_alone_does_not_imply_known_principal(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    raw = chavanni(
+        ("Example Bank", PAN, "fixed_deposit", "", "", "Example Bank FD 2",
+         "INTEREST", "2026-07-10", "", "", "1750", "")
+    )
+    with conn:
+        import_file(conn, cfg, raw, "interest.csv", pan=PAN)
+        holding, = compute_holdings(load_ledger(conn))
+        assert holding.cost_basis is None
+        assert holding.xirr_pct is None
+        assert "no recorded principal" in holding.quality_note
+    conn.close()
+
+
 def test_archive_round_trip_keeps_same_named_manual_accounts(tmp_path: Path) -> None:
     src, src_conn = setup(tmp_path / "src")
     with client_for(src, src_conn) as client:
@@ -1190,3 +1300,212 @@ def test_random_manual_entries_mixed_with_files_add_up_per_person(tmp_path: Path
         ).fetchone()[0]
         assert bad == 0
         conn.close()
+
+
+def _fd_row(event_type: str, day: str, amount: str, reference: str = "", *, name: str = "Term deposit"):
+    return ("Example Bank", PAN, "fixed_deposit", "", "", name, event_type, day, "", "", amount, "", reference)
+
+
+_FD_HEADER = CHAVANNI_HEADER.strip() + ",fd_reference\n"
+
+
+def _fd_manual(client, amount: str, **kwargs):
+    return manual(client, **{
+        "kind": "fixed_deposit", "account_external_id": "Example Bank", "name": "Term deposit",
+        "isin": None, "ticker": None, "quantity": "1", "price": "1",
+        "amount": amount, "event_type": "CONTRIBUTION", **kwargs,
+    })
+
+
+def test_fd_rolling_csv_imports_only_new_movements_and_flags_a_corrected_amount(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    with conn, client_for(cfg, conn) as client:
+        first = _fd_manual(client, "10000", fd_reference="001234-AB").json()
+        second = _fd_manual(client, "10000", fd_reference="005678-CD").json()
+        assert first["instrument_id"] != second["instrument_id"]
+        assert first["account_id"] == second["account_id"]
+
+        principal = _fd_row("CONTRIBUTION", "2026-04-10", "10000", "00 1234-ab", name="Bank label")
+        interest = _fd_row("INTEREST", "2026-05-10", "100", "001234-AB")
+        other = _fd_row("INTEREST", "2026-05-10", "100", "005678-CD")
+        raw = chavanni(principal, interest, other, header=_FD_HEADER)
+        preview, result = import_file(conn, cfg, raw, "may.csv", pan=PAN)
+        assert (preview.duplicate_count, result.inserted_events) == (1, 2)
+
+        new_interest = _fd_row("INTEREST", "2026-06-10", "110", "001234-ab")
+        update = chavanni(principal, interest, other, new_interest, header=_FD_HEADER)
+        preview, result = import_file(conn, cfg, update, "june.csv", pan=PAN)
+        assert (preview.duplicate_count, preview.conflict_count, result.inserted_events) == (3, 0, 1)
+
+        corrected = _fd_row("INTEREST", "2026-06-10", "115", "001234-ab")
+        revision = chavanni(principal, interest, other, corrected, header=_FD_HEADER)
+        preview = preview_import(conn, revision, "june-corrected.csv")
+        assert (preview.duplicate_count, preview.conflict_count, preview.new_count) == (3, 1, 0)
+        assert preview.diff_events[3].status == "conflict"
+        commit_import(conn, cfg, preview, revision, conflict_resolutions={3: "replace_existing"})
+        holdings = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
+        assert Decimal(holdings[first["instrument_id"]]["market_value"]) == Decimal("10215")
+        assert Decimal(holdings[second["instrument_id"]]["market_value"]) == Decimal("10100")
+        assert "001234-AB" not in str(holdings)
+    conn.close()
+
+
+def test_fd_attach_reference_and_terms_keeps_manual_and_csv_history(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    old_row = _fd_row("CONTRIBUTION", "2026-04-10", "75000")
+    with conn, client_for(cfg, conn) as client:
+        import_file(conn, cfg, chavanni(old_row, header=_FD_HEADER), "principal.csv", pan=PAN)
+        principal = conn.execute("SELECT id, account_id, instrument_id FROM ledger_events").fetchone()
+        instrument_id = principal["instrument_id"]
+        url = f"/api/fixed-deposits/{instrument_id}"
+        response = client.patch(url, json={
+            "account_id": principal["account_id"], "reference": "0002349-RX",
+            "rate_pct": "7.250", "maturity_date": "2029-04-10",
+        }, headers=ORIGIN)
+        assert response.status_code == 200, response.text
+        assert response.json()["instrument_id"] == instrument_id
+        new_row = _fd_row("CONTRIBUTION", "2026-04-10", "75000", "0002349-RX", name="New label")
+        interest = _fd_row("INTEREST", "2026-05-10", "500", "0002349-rx")
+        p, result = import_file(conn, cfg, chavanni(new_row, interest, header=_FD_HEADER), "with-reference.csv", pan=PAN)
+        assert (p.duplicate_count, result.inserted_events) == (1, 1)
+        target = _fd_manual(client, "100", event_type="WITHDRAWAL", trade_date="2026-06-10",
+                            fd_instrument_id=instrument_id, account_id=principal["account_id"])
+        assert target.status_code == 200, target.text
+        detail = client.get(f"/api/holdings/{instrument_id}").json()
+        fd, = detail["fixed_deposits"]
+        assert set(fd["event_ids"]) >= {principal["id"]}
+        assert fd["reference_masked"] == "••••9-RX"
+        assert (fd["rate_pct"], fd["maturity_date"]) == ("7.25", "2029-04-10")
+        assert [Decimal(fd[name]) for name in ("principal", "interest_credited", "withdrawals", "balance")] == [
+            Decimal("75000"), Decimal("500"), Decimal("100"), Decimal("75400"),
+        ]
+        assert "0002349-RX" not in str(detail)
+        archive = export_ledger_archive(conn)
+    conn.close()
+
+    dst, restored = setup(tmp_path / "restored")
+    with restored, client_for(dst, restored) as client:
+        preview = preview_import(restored, archive, "ledger.zip")
+        commit_import(restored, dst, preview, archive)
+        fd, = client.get(f"/api/holdings/{instrument_id}").json()["fixed_deposits"]
+        assert fd["reference_masked"] == "••••9-RX"
+        assert Decimal(fd["balance"]) == Decimal("75400")
+    restored.close()
+
+
+def test_fd_split_requires_review_and_keeps_import_assignments_on_undo(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    one = chavanni(_fd_row("CONTRIBUTION", "2026-04-10", "10000"), header=_FD_HEADER)
+    other = chavanni(
+        _fd_row("CONTRIBUTION", "2026-05-10", "20000"),
+        _fd_row("INTEREST", "2026-06-10", "200"),
+        header=_FD_HEADER,
+    )
+    with conn, client_for(cfg, conn) as client:
+        _, old = import_file(conn, cfg, one, "first.csv", pan=PAN)
+        _, imported = import_file(conn, cfg, other, "other.csv", pan=PAN)
+        moved = conn.execute(
+            "SELECT id, origin, instrument_id, account_id FROM ledger_events WHERE import_file_id = ? ORDER BY id",
+            (imported.import_file_id,),
+        ).fetchall()
+        source_id, account_id = moved[0]["instrument_id"], moved[0]["account_id"]
+        event_ids = [row["id"] for row in moved]
+        all_ids = [row[0] for row in conn.execute("SELECT id FROM ledger_events ORDER BY id")]
+        url = f"/api/fixed-deposits/{source_id}/split"
+        payload = {
+            "account_id": account_id, "name": "Term deposit", "reference": "FD-SECOND",
+            "event_ids": event_ids, "reviewed_event_ids": all_ids,
+        }
+        stale = client.post(url, json={**payload, "reviewed_event_ids": event_ids}, headers=ORIGIN)
+        assert stale.status_code == 409, stale.text
+        response = client.post(url, json=payload, headers=ORIGIN)
+        assert response.status_code == 200, response.text
+        target_id = response.json()["instrument_id"]
+        assert target_id != source_id
+        original_rows = conn.execute(
+            "SELECT instrument_id FROM ledger_events WHERE id IN (?, ?) ORDER BY id", event_ids,
+        ).fetchall()
+        assert [row["instrument_id"] for row in original_rows] == [source_id, source_id]
+        moved_now = conn.execute(
+            "SELECT origin FROM ledger_events WHERE import_file_id = ? AND instrument_id = ? ORDER BY id",
+            (imported.import_file_id, target_id),
+        ).fetchall()
+        assert [row["origin"] for row in moved_now] == [row["origin"] for row in moved]
+        balances = replay_lots(load_ledger(conn)).cash_balances
+        assert balances[(account_id, source_id)].balance == Decimal("10000")
+        assert balances[(account_id, target_id)].balance == Decimal("20200")
+        repeating = chavanni(
+            _fd_row("CONTRIBUTION", "2026-05-10", "20000", "FD-SECOND"),
+            _fd_row("INTEREST", "2026-06-10", "200", "FD-SECOND"), header=_FD_HEADER,
+        )
+        preview = preview_import(conn, repeating, "numbered.csv")
+        assert (preview.duplicate_count, preview.new_count, preview.conflict_count) == (2, 0, 0)
+        archive = export_ledger_archive(conn)
+        reverse_import(conn, old.import_file_id)
+        balances = replay_lots(load_ledger(conn)).cash_balances
+        assert balances[(account_id, target_id)].balance == Decimal("20200")
+        assert (account_id, source_id) not in balances
+
+        reread, raw, context = reread_import_preview(conn, cfg, imported.import_file_id)
+        commit_reread_import(conn, cfg, reread, raw, context)
+        balances = replay_lots(load_ledger(conn)).cash_balances
+        assert balances[(account_id, target_id)].balance == Decimal("20200")
+        assert (account_id, source_id) not in balances
+    conn.close()
+
+    dst, restored = setup(tmp_path / "restored")
+    with restored:
+        preview = preview_import(restored, archive, "ledger.zip")
+        commit_import(restored, dst, preview, archive)
+        reverse_import(restored, old.import_file_id)
+        balances = replay_lots(load_ledger(restored)).cash_balances
+        assert balances[(account_id, target_id)].balance == Decimal("20200")
+        assert (account_id, source_id) not in balances
+    restored.close()
+
+
+def test_fd_csv_rechecks_reference_matching_after_preview(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    with conn, client_for(cfg, conn) as client:
+        old = _fd_manual(client, "10000", fd_reference="FD-ORIGINAL").json()
+        row = _fd_row("INTEREST", "2026-07-10", "180", "FD-ORIGINAL")
+        raw = chavanni(row, header=_FD_HEADER)
+        preview = preview_import(conn, raw, "credit.csv")
+        response = client.patch(f"/api/fixed-deposits/{old['instrument_id']}", json={
+            "account_id": old["account_id"], "reference": "FD-CORRECTED",
+        }, headers=ORIGIN)
+        assert response.status_code == 200, response.text
+        with pytest.raises(IngestionError, match="matching fixed deposit changed"):
+            commit_import(conn, cfg, preview, raw)
+        assert counts(conn) == (1, 1, 0)
+
+        # The corrected receipt keeps its history, and the freed receipt can identify its own FD.
+        corrected_row = _fd_row("INTEREST", "2026-07-10", "180", "FD-CORRECTED")
+        import_file(conn, cfg, chavanni(corrected_row, header=_FD_HEADER), "corrected.csv", pan=PAN)
+        _fd_manual(client, "7500", fd_reference="FD-ORIGINAL")
+        p, result = import_file(conn, cfg, raw, "credit.csv", pan=PAN)
+        assert (p.new_count, result.inserted_events) == (1, 1)
+        assert sorted(h.market_value for h in compute_holdings(load_ledger(conn))) == [
+            Decimal("7680"), Decimal("10180"),
+        ]
+    conn.close()
+
+
+def test_fd_split_rejects_an_assignment_that_overdraws_a_deposit(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    with conn, client_for(cfg, conn) as client:
+        first = _fd_manual(client, "10000").json()
+        second = _fd_manual(client, "20000", trade_date="2026-05-10").json()
+        withdrawal = _fd_manual(client, "22000", event_type="WITHDRAWAL", trade_date="2026-06-10").json()
+        response = client.post(f"/api/fixed-deposits/{first['instrument_id']}/split", json={
+            "account_id": first["account_id"], "name": "Second deposit", "reference": "FD-0002",
+            "event_ids": [second["event_id"], withdrawal["event_id"]],
+            "reviewed_event_ids": [first["event_id"], second["event_id"], withdrawal["event_id"]],
+        }, headers=ORIGIN)
+        assert response.status_code == 400, response.text
+        assert "withdrawal exceeds" in response.json()["detail"]
+        assert conn.execute("SELECT count(*) FROM ledger_events").fetchone()[0] == 3
+        assert conn.execute("SELECT count(*) FROM instruments").fetchone()[0] == 1
+        holding, = compute_holdings(load_ledger(conn))
+        assert holding.market_value == Decimal("8000")
+    conn.close()

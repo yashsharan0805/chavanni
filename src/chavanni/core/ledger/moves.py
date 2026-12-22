@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_DOWN, Decimal, localcontext
 
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS
 from chavanni.core.ledger.models import (
     ZERO,
     Account,
@@ -35,8 +36,6 @@ from chavanni.core.ledger.settlement import (
     is_depository_row,
     is_market_sale,
 )
-
-_CASH_KINDS = frozenset({"epf", "ppf"})
 
 
 def _join_notes_local(*notes: str | None) -> str | None:
@@ -249,7 +248,7 @@ def match_own_transfers(ledger: Ledger, cutoff: date | None = None) -> EventPair
     ins: list[tuple[LedgerEvent, Account]] = []
     for ev, acc in _matching_events(ledger, cut):
         inst = ledger.instruments.get(ev.instrument_id)
-        if inst is None or inst.kind in _CASH_KINDS or inst.kind == "nps":
+        if inst is None or inst.kind in CASH_LEDGER_KINDS or inst.kind == "nps":
             continue
         if _match_quantity(ev) <= ZERO:
             continue

@@ -7,6 +7,7 @@ import { QualityUiContext } from "../common/QualityBadge";
 import { RightPanel } from "../shell/RightPanel";
 import { CorporateActions } from "./CorporateActions";
 import { CostEntryForm } from "./CostEntryForm";
+import { FixedDepositDetails } from "./FixedDepositDetails";
 import { HoldingDetailDangerZone } from "./HoldingDetailDangerZone";
 import { HoldingDetailLots } from "./HoldingDetailLots";
 import { HoldingDetailPriceChart } from "./HoldingDetailPriceChart";
@@ -26,7 +27,8 @@ export interface HoldingDetailPanelProps {
   allotmentLeadDays: number;
   themeKey: string;
   onClose: () => void;
-  onQuickAddTransaction: (holding: HoldingDto) => void;
+  onQuickAddTransaction: (holding: HoldingDto, fdAccountId?: number) => void;
+  onFixedDepositChanged: (instrumentId: number) => Promise<void>;
   onCorporateActionsChanged: () => Promise<void>;
   onEditEvent: (eventId: number, payload: EventEditPayload) => Promise<void>;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
@@ -60,6 +62,7 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
   themeKey,
   onClose,
   onQuickAddTransaction,
+  onFixedDepositChanged,
   onCorporateActionsChanged,
   onEditEvent,
   onDeleteEvent,
@@ -309,6 +312,20 @@ export const HoldingDetailPanel: React.FC<HoldingDetailPanelProps> = ({
             onQuickAddTransaction={onQuickAddTransaction}
             ownerByAccount={ownerByAccount}
           />
+
+          {detail.fixed_deposits?.map((deposit) => (
+            <FixedDepositDetails
+              key={`${detail.holding.instrument_id}:${deposit.account_id}`}
+              deposit={deposit}
+              instrumentId={detail.holding.instrument_id}
+              name={detail.holding.name}
+              events={detail.events}
+              privacy={privacy}
+              canAdd={!!ownerByAccount.get(deposit.account_id)}
+              onAdd={() => onQuickAddTransaction(detail.holding, deposit.account_id)}
+              onChanged={onFixedDepositChanged}
+            />
+          ))}
 
           <HoldingDetailPriceChart detail={detail} privacy={privacy} themeKey={themeKey} />
 

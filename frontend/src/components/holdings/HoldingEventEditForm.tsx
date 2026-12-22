@@ -69,6 +69,7 @@ export const HoldingEventEditForm: React.FC<{
   onEditEvent,
   setEditingEvId,
 }) => {
+  const unitFieldClass = detail.holding.kind === "fixed_deposit" ? "hidden" : "block space-y-0.5";
   const [saveKey, setSaveKey] = useState(() => makeSaveKey());
   const [baseline, setBaseline] = useState<EventFormValues | null>(null);
   useEffect(() => {
@@ -86,7 +87,7 @@ export const HoldingEventEditForm: React.FC<{
   if (editingEvId === null) return null;
   const original = detail.events.find((e) => e.id === editingEvId);
   const baseValues = baseline ?? (original ? eventFormValues(original) : null);
-  const hint = baseValues ? eventEditHint(baseValues, evDraft) : null;
+  const hint = baseValues ? eventEditHint(baseValues, evDraft, detail.holding.kind) : null;
   return (
                   <form
                     noValidate
@@ -160,7 +161,7 @@ export const HoldingEventEditForm: React.FC<{
                           className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
                       </label>
-                      <label className="block space-y-0.5">
+                      <label className={unitFieldClass}>
                         <span className="block text-[11px] text-[var(--cv-ink-muted)]">Units</span>
                         <input
                           type="text"
@@ -171,7 +172,7 @@ export const HoldingEventEditForm: React.FC<{
                           className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
                       </label>
-                      <label className="block space-y-0.5">
+                      <label className={unitFieldClass}>
                         <span className="block text-[11px] text-[var(--cv-ink-muted)]">Price</span>
                         <input
                           type="text"
@@ -193,7 +194,7 @@ export const HoldingEventEditForm: React.FC<{
                           className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
                       </label>
-                      <label className="block space-y-0.5">
+                      <label className={unitFieldClass}>
                         <span className="block text-[11px] text-[var(--cv-ink-muted)]">Fees</span>
                         <input
                           type="text"

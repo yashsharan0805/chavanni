@@ -51,6 +51,24 @@ test("manual entry says which account the entry went to", async ({ page }) => {
   await expect(status).toContainText("Saved in Zerodha · ZRD-AARAV-01");
 });
 
+test("adds a fixed deposit from Holdings using a recorded principal amount", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await openApp(page, "/holdings");
+  await page.getByRole("button", { name: "Add transaction / asset" }).click();
+  const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  await panel.getByLabel("Asset kind").selectOption("fixed_deposit");
+  await expect(panel.getByLabel("Event type")).toHaveValue("CONTRIBUTION");
+  await expect(panel.getByLabel("Price / NAV")).toHaveCount(0);
+  await panel.getByLabel("Instrument name").fill("Example Bank FD Browser Test");
+  await panel.getByLabel("Account name (optional)").fill("Example Bank");
+  await panel.getByLabel("Trade date").fill("2026-04-10");
+  await panel.getByLabel("Principal deposited (₹)").fill("75000");
+  await panel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(panel).toHaveCount(0);
+  const holding = page.getByRole("row", { name: /Example Bank FD Browser Test/ });
+  await expect(holding).toContainText("₹75,000");
+});
+
 test("NPS charge form asks which account when two hold the scheme", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await openApp(page, "/holdings");
@@ -298,4 +316,73 @@ test("phone holdings card keeps long names whole beside Locked and shows one sea
   await expect(page.getByText(/of \d+ holdings/)).toHaveCount(1);
   await expect(cards.getByText(/^1 of \d+ holdings$/)).toBeVisible();
   await expect(page.getByText(/^Showing \d+ of \d+$/)).toBeHidden();
+});
+
+test("records interest, reviews a split, and imports an updated fixed deposit CSV", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openApp(page, "/holdings");
+  const name = "Example Bank FD Split";
+  let owner = "";
+  const manualPanel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  for (const [date, amount] of [["2026-04-10", "10000"], ["2026-05-10", "20000"]]) {
+    await page.getByRole("button", { name: "Add transaction / asset" }).click();
+    await manualPanel.getByLabel("Asset kind").selectOption("fixed_deposit");
+    await manualPanel.getByLabel("Instrument name").fill(name);
+    owner = await manualPanel.getByLabel("Owner PAN").inputValue();
+    await manualPanel.getByLabel("Account name (optional)").fill("Example Split Bank");
+    await manualPanel.getByLabel("Trade date").fill(date);
+    await manualPanel.getByLabel("Principal deposited").fill(amount);
+    await manualPanel.getByRole("button", { name: "Save transaction" }).click();
+    await expect(manualPanel).toHaveCount(0);
+  }
+
+  await page.getByRole("row", { name: new RegExp(name) }).click();
+  const fd = page.getByRole("region", { name: /Fixed deposit details.*Example Split Bank/ });
+  await fd.getByRole("button", { name: "Edit FD details" }).click();
+  await fd.getByLabel(/FD account or receipt reference/).fill("FD-0001");
+  await fd.getByLabel(/Annual rate/).fill("7.25");
+  await fd.getByLabel(/Maturity/).fill("2029-04-10");
+  await fd.getByRole("button", { name: "Save FD details" }).click();
+  await expect(fd).toContainText("••••0001");
+  await expect(fd).toContainText("7.25%");
+
+  await fd.getByRole("button", { name: "Record FD transaction" }).click();
+  await manualPanel.getByLabel("Event type").selectOption("INTEREST");
+  await manualPanel.getByLabel("Trade date").fill("2026-06-10");
+  await manualPanel.getByLabel("Interest credited to the deposit").fill("200");
+  await manualPanel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(manualPanel).toHaveCount(0);
+
+  await page.getByRole("row", { name: new RegExp(name) }).click();
+  await expect(fd).toContainText("₹30,200.00");
+  await fd.getByRole("button", { name: "Assign transactions" }).click();
+  await fd.getByLabel(/FD account or receipt reference/).fill("FD-0042");
+  await fd.getByRole("checkbox", { name: /2026-05-10.*CONTRIBUTION/ }).check();
+  await fd.getByRole("checkbox", { name: /2026-06-10.*INTEREST/ }).check();
+  await fd.getByRole("button", { name: "Review split" }).click();
+  await expect(fd.getByRole("status")).toContainText("2 move to the new deposit.");
+  await fd.getByRole("button", { name: "Confirm split" }).click();
+  await expect(fd).toContainText("••••0042");
+  await expect(fd).toContainText("₹20,200.00");
+  await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(fd).toHaveCount(0);
+
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Imports" }).click();
+  const csv = [
+    "account,pan,kind,name,event_type,trade_date,amount,fd_reference",
+    `Example Split Bank,${owner},fixed_deposit,${name},CONTRIBUTION,2026-05-10,20000,FD-0042`,
+    `Example Split Bank,${owner},fixed_deposit,${name},INTEREST,2026-06-10,200,FD-0042`,
+    `Example Split Bank,${owner},fixed_deposit,${name},INTEREST,2026-07-10,210,FD-0042`,
+    "",
+  ].join("\n");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "rolling-deposit.csv", mimeType: "text/csv", buffer: Buffer.from(csv),
+  });
+  await page.getByRole("button", { name: "Preview diff" }).click();
+  await expect(page.getByRole("heading", { name: "Diff preview: rolling-deposit.csv" })).toBeVisible();
+  await page.getByRole("button", { name: "Commit 1 transaction", exact: true }).click();
+  await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
+  await expect(page.getByRole("row", { name: /Example Bank FD Split.*0042/ })).toContainText("₹20,410");
 });

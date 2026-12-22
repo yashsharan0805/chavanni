@@ -146,9 +146,11 @@ export const HoldingDetailTransactions: React.FC<{
                         <td className="num whitespace-nowrap">
                           <span className="inline-flex flex-col items-end">
                             <span>
-                              {Number.isFinite(Number(ev.quantity))
-                                ? Number(ev.quantity).toFixed(3)
-                                : ev.quantity}
+                              {detail.holding.kind === "fixed_deposit"
+                                ? "—"
+                                : Number.isFinite(Number(ev.quantity))
+                                  ? Number(ev.quantity).toFixed(3)
+                                  : ev.quantity}
                             </span>
                             {ev.statement_note && (
                               <span className="text-[10px] text-[var(--cv-ink-muted)] text-right max-w-[180px] whitespace-normal leading-tight">

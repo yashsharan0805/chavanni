@@ -883,7 +883,9 @@ export const App: React.FC = () => {
             : null
         }
         onOpenedBonusCredit={() => setBonusCreditOpen(null)}
-        onQuickAddTransaction={(holding) => {
+        onQuickAddTransaction={(holding, fdAccountId) => {
+          const fdPan = meta?.accounts?.find((account) => account.id === fdAccountId)?.owner_pan;
+          if (fdAccountId !== undefined && !fdPan) return;
           setSelectedInstrumentId(null);
           setBonusCreditOpen(null);
           setPendingFmvOpen(false);
@@ -893,8 +895,15 @@ export const App: React.FC = () => {
             isin: holding.isin || "",
             ticker: holding.ticker || "",
             price: holding.latest_price || "",
+            ...(fdAccountId !== undefined && fdPan ? {
+              fixedDeposit: { instrumentId: holding.instrument_id, accountId: fdAccountId, pan: fdPan },
+            } : {}),
           });
           setManualPanelOpen(true);
+        }}
+        onFixedDepositChanged={async (instrumentId) => {
+          setSelectedInstrumentId(instrumentId);
+          await refreshData();
         }}
         onCorporateActionsChanged={refreshData}
         onEditEvent={handleEditEvent}

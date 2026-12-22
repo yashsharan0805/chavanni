@@ -678,6 +678,7 @@ class HoldingDto(BaseModel):
     name: str
     kind: str
     bucket: str
+    fd_reference_masked: str | None = None
     amc: str | None
     category: str | None
     sub_category: str | None
@@ -932,8 +933,39 @@ class BonusCreditPrefillDto(BaseModel):
     account_labels: list[str] = Field(default_factory=list)
 
 
+class FixedDepositDto(BaseModel):
+    account_id: int
+    event_ids: list[int]
+    account_label: str
+    reference_masked: str | None
+    rate_pct: str | None
+    maturity_date: str | None
+    principal: str | None
+    interest_credited: str
+    withdrawals: str
+    balance: str
+
+
+class FixedDepositTermsRequest(BaseModel):
+    account_id: SqliteId
+    reference: str | None = Field(default=None, max_length=128)
+    rate_pct: str | None = Field(default=None, max_length=16)
+    maturity_date: str | None = Field(default=None, max_length=10)
+
+
+class FixedDepositSplitRequest(FixedDepositTermsRequest):
+    name: str = Field(min_length=1, max_length=100)
+    event_ids: list[SqliteId] = Field(min_length=1, max_length=10000)
+    reviewed_event_ids: list[SqliteId] = Field(min_length=2, max_length=10000)
+
+
+class FixedDepositChangeResponse(BaseModel):
+    instrument_id: int
+
+
 class HoldingDetailResponse(BaseModel):
     holding: HoldingDto
+    fixed_deposits: list[FixedDepositDto] = Field(default_factory=list)
     lots: list[LotDto]
     events: list[RecentEventDto]
     price_history: list[PricePointDto]
@@ -1916,6 +1948,7 @@ class DiffEventDto(BaseModel):
     account_label: str
     instrument_key: str
     instrument_name: str
+    fd_reference_masked: str | None = None
     isin: str | None
     event_type: str
     trade_date: str
@@ -2383,6 +2416,8 @@ class ManualEventRequest(BaseModel):
     name: str
     event_type: str
     trade_date: str
+    fd_reference: str | None = Field(default=None, max_length=128)
+    fd_instrument_id: SqliteId | None = None
     quantity: str = "1"
     price: str = "1"
     amount: str | None = Field(

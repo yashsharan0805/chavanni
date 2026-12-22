@@ -903,3 +903,26 @@ def test_backup_is_not_reused_while_another_process_holds_the_checkpoint_lock(
     assert named != first
     assert any("committed_marker" in line for line in _snapshot(named)[1])
     assert len(_pre_migration_files(db_path)) == 2
+
+
+def test_fixed_deposit_action_upgrade_preserves_v1_actions_and_sequence(tmp_path: Path) -> None:
+    db_path = tmp_path / "chavanni.db"
+    with sqlite3.connect(db_path) as old:
+        old.executescript((MIGRATIONS_DIR / "001_initial.sql").read_text())
+        old.execute("PRAGMA user_version = 1")
+        old.execute(
+            "INSERT INTO user_actions (seq, after_commit, kind, content, content_sha, checksum) "
+            "VALUES (3, 0, 'link', '{}', 'sha', 'checksum')"
+        )
+        old.execute("UPDATE sqlite_sequence SET seq = 11 WHERE name = 'user_actions'")
+    migrate(db_path)
+    with connect_rw(db_path) as upgraded:
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        assert tuple(upgraded.execute(
+            "SELECT seq, kind, content, checksum FROM user_actions",
+        ).fetchone()) == (3, "link", "{}", "checksum")
+        action = upgraded.execute(
+            "INSERT INTO user_actions (after_commit, kind, content, content_sha, checksum) "
+            "VALUES (0, 'fd_assign', '{}', 'sha', 'checksum')"
+        )
+        assert action.lastrowid == 12

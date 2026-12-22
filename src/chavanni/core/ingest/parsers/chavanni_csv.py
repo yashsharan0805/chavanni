@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections import defaultdict
 from datetime import date
@@ -34,6 +35,8 @@ from chavanni.core.ingest.parsers.csv_guard import (
     validate_csv_rows,
 )
 from chavanni.core.ingest.parsers.interface import Detection, Parser
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
+from chavanni.core.ledger.fixed_deposits import deposit_dedup_key, fixed_deposit_terms
 from chavanni.core.ledger.mutations import (
     QUANTITY_REQUIRED_EVENT_TYPES,
     check_event_decimal_bounds,
@@ -49,7 +52,9 @@ from chavanni.core.ledger.mutations import (
 
 PARSER_VERSION = "chavanni-csv-v6"
 
-ALLOWED_KINDS = frozenset({"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps"})
+ALLOWED_KINDS = frozenset(
+    {"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps", FIXED_DEPOSIT_KIND}
+)
 ALLOWED_EVENT_TYPES = frozenset(
     {
         "OPENING_LOT",
@@ -236,6 +241,11 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
 
         isin = row.get("isin", "").upper() or None
         ticker = row.get("ticker", "").upper() or None
+        if inst_kind == FIXED_DEPOSIT_KIND and (isin or ticker):
+            raise IngestionError(
+                f"Chavanni CSV line {row_num}: use a name for the fixed deposit and leave "
+                "ISIN and ticker blank."
+            )
         name = row.get("name") or ticker or isin or row.get("scheme_code", "").upper() or ""
         if not name:
             raise IngestionError(f"Chavanni CSV line {row_num}: missing instrument name, ticker, and isin.")
@@ -344,11 +354,25 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 detected_pan=pan,
             )
 
+        fd_basis = None
+        fd_terms: dict[str, str] = {}
+        if row.get("fd_reference") and inst_kind != FIXED_DEPOSIT_KIND:
+            raise IngestionError(f"Chavanni CSV line {row_num}: fd_reference applies only to fixed deposits.")
+        if inst_kind == FIXED_DEPOSIT_KIND:
+            try:
+                fd_terms = fixed_deposit_terms(row.get("fd_reference"))
+            except ValueError as exc:
+                raise IngestionError(f"Chavanni CSV line {row_num}: {exc}") from exc
+            fd_basis = deposit_dedup_key(name, fd_terms["reference"])
+
         inst_key = (
             f"NPS:{nps_details['scheme_code']}:{nps_details['tier']}"
             if inst_kind == "nps" and nps_details
             else (isin or f"{inst_kind.upper()}:{ticker or name.upper()}")
         )
+        if fd_basis is not None:
+            # The same reference or name under two accounts represents two deposits.
+            inst_key = f"{fd_basis}@{hashlib.sha256(acc_key.encode()).hexdigest()}"
         if inst_key not in instruments:
             instruments[inst_key] = ParsedInstrument(
                 instrument_key=inst_key,
@@ -361,12 +385,16 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 amc=nps_details.get("pension_fund_manager") if nps_details else None,
                 category="NPS" if inst_kind == "nps" else None,
                 sub_category=f"Tier {nps_details['tier']}" if nps_details else None,
-                metadata=dict(nps_details),
+                metadata={"fixed_deposit": fd_terms} if fd_basis is not None else dict(nps_details),
+                fd_account_key=acc_key if fd_basis is not None else None,
             )
 
         try:
             t_date = parse_event_date(row.get("trade_date", ""))
             qty_raw = row.get("quantity", "").strip()
+            fixed_deposit = inst_kind == FIXED_DEPOSIT_KIND
+            if fixed_deposit:
+                qty_raw = qty_raw or "1"
             if inst_kind == "custom" and ev_type in ("CONTRIBUTION", "WITHDRAWAL"):
                 validate_custom_event(
                     event_type=ev_type, instrument_kind=inst_kind, quantity=Decimal("0")
@@ -406,12 +434,14 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 fees = Decimal("0")
                 amount_derived = True
             else:
-                price_raw = row.get("price", "").strip() or "0"
+                price_raw = row.get("price", "").strip() or ("1" if fixed_deposit else "0")
                 if inst_kind == "nps" and ev_type == "BUY":
                     price = parse_nps_nav(price_raw)
                 else:
                     price = parse_event_decimal("price", price_raw)
                 amount_raw = row.get("amount", "").strip()
+                if fixed_deposit and not amount_raw:
+                    raise ValueError("Enter the recorded amount for the fixed deposit.")
                 amount_derived = not amount_raw
                 if amount_raw:
                     amount = parse_event_decimal("amount", amount_raw)
@@ -435,6 +465,10 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 )
                 if ev_type == "VALUATION":
                     price = custom_valuation_price(amount, qty)
+            if fixed_deposit:
+                validate_fixed_deposit_event(
+                    ev_type, amount=amount, fees=fees, quantity=qty, price=price
+                )
             validate_event_values(
                 ev_type,
                 qty,
@@ -533,7 +567,7 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
 
         dkey = compute_dedup_key(
             event_type=ev_type,
-            instrument_key=inst_key,
+            instrument_key=fd_basis or inst_key,
             trade_date=t_date,
             quantity=qty,
             amount=amount,

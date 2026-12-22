@@ -8,6 +8,7 @@ import React, { useMemo } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { components } from "../../api/schema";
 import { holdingTotals } from "../../lib/holdingsTotals";
+import { isBalanceAsset } from "../../lib/manualAccounts";
 import { unmatchedBadgeLabel, unmatchedSectionTitle, unmatchedUnitVerb } from "../../lib/unmatched";
 import { accountNameWithOwner } from "../../lib/pan";
 
@@ -104,7 +105,7 @@ export const HoldingsPositionsTab: React.FC<{
                 <QualityBadge quality={h.quality} subject={h.name} compact />
               </div>
               <div className="text-[11px] text-[var(--cv-ink-muted)] font-mono-code">
-                {h.isin || h.ticker || h.kind.toUpperCase()}
+                {h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.kind.toUpperCase())}
                 {h.sub_category ? ` · ${h.sub_category}` : ""}
               </div>
               {h.pending_bonus_note && (
@@ -150,7 +151,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => Number(r.units),
         header: "Units",
         cell: ({ row }) =>
-          row.original.kind === "epf" || row.original.kind === "ppf"
+          isBalanceAsset(row.original.kind)
             ? "—"
             : Number(row.original.units).toLocaleString("en-IN", {
                 minimumFractionDigits: 2,
@@ -162,7 +163,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.avg_cost !== null ? Number(r.avg_cost) : -1),
         header: "Avg cost",
         cell: ({ row }) =>
-          row.original.kind === "epf" || row.original.kind === "ppf" || row.original.avg_cost === null ? (
+          isBalanceAsset(row.original.kind) || row.original.avg_cost === null ? (
             <span className="text-[var(--cv-ink-muted)]">—</span>
           ) : (
             <Money value={row.original.avg_cost} privacy={privacy} decimals={2} />
@@ -173,7 +174,7 @@ export const HoldingsPositionsTab: React.FC<{
         accessorFn: (r) => (r.latest_price !== null ? Number(r.latest_price) : -1),
         header: "Price / NAV",
         cell: ({ row }) =>
-          row.original.kind === "epf" || row.original.kind === "ppf" ? (
+          isBalanceAsset(row.original.kind) ? (
             <span className="text-[var(--cv-ink-muted)]">—</span>
           ) : (
             <div>
@@ -550,7 +551,7 @@ export const HoldingsPositionsTab: React.FC<{
                               {h.name}
                             </div>
                             <div className="text-[11px] text-[var(--cv-ink-muted)] font-mono-code break-all">
-                              {h.isin || h.ticker || h.kind.toUpperCase()}
+                              {h.isin || h.ticker || (h.kind === "fixed_deposit" ? ["Fixed Deposit", !privacy && h.fd_reference_masked].filter(Boolean).join(" · ") : h.kind.toUpperCase())}
                               {h.sub_category ? ` · ${h.sub_category}` : ""}
                             </div>
                           </div>
@@ -625,7 +626,7 @@ export const HoldingsPositionsTab: React.FC<{
                         </div>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] text-[var(--cv-ink-muted)]">
-                            {h.kind === "epf" || h.kind === "ppf"
+                            {isBalanceAsset(h.kind)
                               ? "Tap for details"
                               : `${Number(h.units).toLocaleString("en-IN", {
                                   minimumFractionDigits: 2,

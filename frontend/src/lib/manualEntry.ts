@@ -1,5 +1,7 @@
 /** Pure field rules for the manual transaction form. */
 
+import { isBalanceAsset } from "./manualAccounts";
+
 export const CATALOG_SEARCH_KINDS = ["equity", "etf", "mutual_fund", "sgb"] as const;
 
 /** Whether the chosen asset kind can be looked up in the NSE / AMFI catalog. */
@@ -7,9 +9,9 @@ export function supportsCatalogSearch(kind: string): boolean {
   return (CATALOG_SEARCH_KINDS as readonly string[]).includes(kind);
 }
 
-/** ISIN and ticker apply to market instruments and custom demat assets, not EPF/PPF balances. */
+/** ISIN and ticker apply to market instruments and custom demat assets. */
 export function showsInstrumentIdentifiers(kind: string): boolean {
-  return kind !== "epf" && kind !== "ppf";
+  return !isBalanceAsset(kind);
 }
 
 export function catalogSearchPlaceholder(kind: string): string {
@@ -31,6 +33,8 @@ export function instrumentNamePlaceholder(kind: string): string {
       return "e.g. EPF account";
     case "ppf":
       return "e.g. PPF account";
+    case "fixed_deposit":
+      return "e.g. Example Bank FD 1";
     case "custom":
       return "e.g. Plot in Pune or Gold coins";
     default:
@@ -59,17 +63,25 @@ const CASH_AMOUNT_LABELS: Record<string, string> = {
   OPENING_LOT: "Opening balance (₹)",
 };
 
+const FIXED_DEPOSIT_AMOUNT_LABELS: Record<string, string> = {
+  CONTRIBUTION: "Principal deposited (₹)",
+  INTEREST: "Interest credited to the deposit (₹)",
+};
+
 /** The fields and labels that fit one asset kind and event type. */
 export function manualFieldPlan(kind: string, eventType: string): ManualFieldPlan {
   const ev = eventType.toUpperCase();
 
-  if (kind === "epf" || kind === "ppf") {
+  if (isBalanceAsset(kind)) {
     return {
       mode: "amount",
       showQuantity: false,
       showPrice: false,
       quantityLabel: "Quantity",
-      amountLabel: CASH_AMOUNT_LABELS[ev] ?? "Amount (₹)",
+      amountLabel:
+        (kind === "fixed_deposit" ? FIXED_DEPOSIT_AMOUNT_LABELS[ev] : undefined) ??
+        CASH_AMOUNT_LABELS[ev] ??
+        "Amount (₹)",
       amountRequired: true,
       amountPlaceholder: "0.00",
       showComputedTotal: false,

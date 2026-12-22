@@ -438,7 +438,12 @@ export const InboxPreviewItem: React.FC<{
                                             {d.trade_date}
                                           </td>
                                           <td>{d.event_type}</td>
-                                          <td className="font-semibold">{d.instrument_name}</td>
+                                          <td className="font-semibold">
+                                            {d.instrument_name}
+                                            {d.fd_reference_masked && !privacy && (
+                                              <div className="text-[var(--cv-ink-muted)]">FD {d.fd_reference_masked}</div>
+                                            )}
+                                          </td>
                                           <td className="text-[12px] text-[var(--cv-ink-muted)]">
                                             {d.account_label}
                                           </td>

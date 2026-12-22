@@ -234,14 +234,16 @@ export const HoldingDetailSummary: React.FC<{
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={() => onQuickAddTransaction(detail.holding)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[2px] border border-[var(--cv-accent)]/50 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[12px] font-semibold hover:bg-[var(--cv-accent)] hover:text-[var(--cv-accent-ink)] transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Record transaction for this holding</span>
-          </button>
+          {detail.holding.kind !== "fixed_deposit" && (
+            <button
+              type="button"
+              onClick={() => onQuickAddTransaction(detail.holding)}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[2px] border border-[var(--cv-accent)]/50 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[12px] font-semibold hover:bg-[var(--cv-accent)] hover:text-[var(--cv-accent-ink)] transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Record transaction for this holding</span>
+            </button>
+          )}
 
           {(detail.fmv_2018_applicable ||
             detail.fmv_2018_01_31 !== null ||

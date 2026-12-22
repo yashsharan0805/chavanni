@@ -347,7 +347,8 @@ const UNIT_BASED_TYPES = new Set([
  */
 export function eventEditHint(
   original: EventFormValues,
-  draft: EventFormValues
+  draft: EventFormValues,
+  instrumentKind?: string | null
 ): string | null {
   const changed = changedEventFields(original, draft);
   if (Object.keys(changed).length === 0) return null;
@@ -357,6 +358,11 @@ export function eventEditHint(
     if (text === undefined) continue;
     const checked = checkPlainDecimal(text, field);
     if (!checked.ok) return checked.error;
+  }
+  if (instrumentKind === "fixed_deposit") {
+    return isPositive(toDec(changed.amount ?? original.amount))
+      ? null
+      : "Enter a fixed-deposit amount greater than zero.";
   }
   const evType = (draft.event_type || original.event_type).trim().toUpperCase();
   const typeChanged = evType !== original.event_type.trim().toUpperCase();

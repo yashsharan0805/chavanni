@@ -42,6 +42,7 @@ from chavanni.core.ingest.pipeline.common import (
 from chavanni.core.ingest.pipeline.preview import (
     preview_statement,
 )
+from chavanni.core.ledger.fixed_deposits import move_deposit_events
 from chavanni.core.ledger.isin_history import instrument_group_ids
 from chavanni.core.ledger.mutations import (
     _save_ignored_instruments,
@@ -49,6 +50,7 @@ from chavanni.core.ledger.mutations import (
     edit_event,
     remove_instrument_events,
 )
+from chavanni.core.ledger.mutations import append_event_copy as _insert_row_copy
 from chavanni.core.ledger.user_actions import (
     action_checksum,
     commit_checksum,
@@ -144,50 +146,6 @@ def _signature(row: sqlite3.Row, user_reversal: sqlite3.Row | None) -> tuple[obj
         json.dumps(detail_of_row(row["detail"]), sort_keys=True),
         _user_flags(user_reversal) if user_reversal is not None else None,
     )
-
-
-_OWN_FILE = object()  # `_insert_row_copy`: keep the file the row has
-
-
-def _insert_row_copy(
-    conn: sqlite3.Connection,
-    row: sqlite3.Row,
-    *,
-    related_event_id: int | None,
-    detail: Mapping[str, object],
-    created_at: str | None = None,
-    import_file_id: int | None | object = _OWN_FILE,
-) -> int:
-    """Append a copy of a ledger row, on the next free `occurrence_index` of its identity."""
-    file_id = row["import_file_id"] if import_file_id is _OWN_FILE else import_file_id
-    dedup_key = row["dedup_key"]
-    if row["event_type"] == "REVERSAL":
-        # A reversal's key is made from the id of the row it reverses, which is another row here.
-        dedup_key = hashlib.sha256(f"REVERSAL|{related_event_id}".encode()).hexdigest()[:32]
-    occurrence = int(row["occurrence_index"])
-    while conn.execute(
-        "SELECT 1 FROM ledger_events WHERE source_kind = ? AND account_id = ? "
-        "AND dedup_key = ? AND occurrence_index = ?",
-        (row["source_kind"], row["account_id"], dedup_key, occurrence),
-    ).fetchone():
-        occurrence += 1
-    cur = conn.execute(
-        """
-        INSERT INTO ledger_events (
-            event_type, account_id, instrument_id, trade_date, settle_date, quantity, price,
-            amount, fees, currency, related_event_id, source_kind, import_file_id, dedup_key,
-            occurrence_index, detail, created_at, origin
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            row["event_type"], row["account_id"], row["instrument_id"], row["trade_date"],
-            row["settle_date"], row["quantity"], row["price"], row["amount"], row["fees"],
-            row["currency"], related_event_id, row["source_kind"], file_id,
-            dedup_key, occurrence, json.dumps(detail), created_at or row["created_at"],
-            row["origin"],
-        ),
-    )
-    return int(cur.lastrowid)
 
 
 def _is_active(conn: sqlite3.Connection, event_id: int) -> bool:
@@ -582,7 +540,12 @@ class _Replay:
         if not keep and not snapshots and not has_account_lists:
             return
         parsed = dataclasses.replace(
-            full, events=[full.events[i] for i in keep], snapshots=snapshots
+            full, events=[full.events[i] for i in keep], snapshots=snapshots,
+            instruments={
+                key: dataclasses.replace(inst, fd_instrument_id=ids[key])
+                if inst.kind == "fixed_deposit" and ids[key] in self.scope else inst
+                for key, inst in full.instruments.items()
+            },
         )
         file_row = self.db.execute(
             "SELECT sha256, filename FROM import_files WHERE id = ?", (c.import_file_id,)
@@ -829,6 +792,15 @@ class _Replay:
                     related_event_id=None,
                     detail=_detail_dict(a.row["detail"]),
                     import_file_id=None,
+                )
+            elif a.kind == "fd_assign":
+                event_ids = [
+                    found for origin in a.args["origins"]
+                    if (found := self._resolve(origin)) is not None
+                ]
+                move_deposit_events(
+                    self.db, int(a.args["account_id"]), a.instrument_id,
+                    int(a.args["target_id"]), event_ids,
                 )
             elif (found := self._resolve(a.origin)) is not None:
                 if a.kind == "delete":
@@ -1171,12 +1143,10 @@ def reverse_import(conn: sqlite3.Connection, import_file_id: int) -> ReverseImpo
 
 
 def _linked_change_scope(conn: sqlite3.Connection, scope: set[int]) -> set[int]:
-    """Add every instrument reachable through a linked NPS scheme change, repeatedly.
+    """Expand undo to both sides of linked NPS changes and fixed-deposit assignments.
 
-    A change is two rows sharing a change_id on two schemes.  Undoing a file that touches one
-    scheme must replay the other scheme of every linked change too, so a chain E→C→G is brought
-    in whole whichever file is undone first.  Both active ledger rows and the rows saved in the
-    committed imports that a replay can bring back are considered.
+    A chain of related instruments must be replayed together whichever file is undone first.
+    Both active rows and rows saved in committed imports can establish NPS links.
     """
     adjacency: dict[int, set[int]] = defaultdict(set)
 
@@ -1257,6 +1227,12 @@ def _linked_change_scope(conn: sqlite3.Connection, scope: set[int]) -> set[int]:
                 continue
             rows.append((int(iid), ev.get("detail") or {}))
         change_groups_from_rows(rows, lambda iid: int(iid) if iid is not None else None)
+
+    for row in conn.execute("SELECT instrument_id, content FROM user_actions WHERE kind = 'fd_assign'"):
+        try:
+            connect({int(row["instrument_id"]), int(json.loads(row["content"])["args"]["target_id"])})
+        except (ValueError, KeyError, TypeError) as exc:
+            raise _damaged_action() from exc
 
     result = set(scope)
     queue = list(result)

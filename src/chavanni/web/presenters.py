@@ -23,6 +23,7 @@ from chavanni.core.ledger.engine import (
     provident_valuation_note,
     scheme_class_on,
 )
+from chavanni.core.ledger.fixed_deposits import deposit_terms, masked_reference
 from chavanni.core.ledger.models import (
     HUNDRED,
     ZERO,
@@ -679,6 +680,10 @@ def _holding_dto(
             xirr_note = left_out_note(xirr_reasons)
     return HoldingDto(
         instrument_id=h.instrument_id,
+        fd_reference_masked=(
+            masked_reference(deposit_terms(inst.metadata).get("reference", ""))
+            if inst is not None and inst.kind == "fixed_deposit" else None
+        ),
         isin=h.isin,
         amfi_code=h.amfi_code,
         ticker=h.ticker,

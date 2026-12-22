@@ -33,6 +33,7 @@ export interface ManualFormState {
   taxable_corpus: string;
   account_id: string;
   account_external_id: string;
+  fd_reference: string;
 }
 
 const sectionLegend =
@@ -46,6 +47,7 @@ export const ManualEventFields: React.FC<{
   accounts?: AccountDto[];
   mForm: ManualFormState;
   setMForm: React.Dispatch<React.SetStateAction<ManualFormState>>;
+  lockedDeposit?: boolean;
   customPanMode: boolean;
   setCustomPanMode: React.Dispatch<React.SetStateAction<boolean>>;
   computedAmount: number | null;
@@ -58,6 +60,7 @@ export const ManualEventFields: React.FC<{
   accounts = [],
   mForm,
   setMForm,
+  lockedDeposit = false,
   customPanMode,
   setCustomPanMode,
   computedAmount,
@@ -91,6 +94,7 @@ export const ManualEventFields: React.FC<{
           <label className="block">
             <span className={fieldLabel}>Asset kind</span>
             <select
+              disabled={lockedDeposit}
               ref={kindInputRef}
               value={mForm.kind}
               onChange={(e) => onKindChange(e.target.value)}
@@ -102,6 +106,7 @@ export const ManualEventFields: React.FC<{
               <option value="sgb">SGB</option>
               <option value="epf">EPF</option>
               <option value="ppf">PPF</option>
+              <option value="fixed_deposit">Fixed Deposit</option>
               <option value="custom">Custom Asset</option>
             </select>
           </label>
@@ -129,12 +134,27 @@ export const ManualEventFields: React.FC<{
           <span className={fieldLabel}>Instrument name</span>
           <input
             required
+            readOnly={lockedDeposit}
             value={mForm.name}
             onChange={(e) => setMForm({ ...mForm, name: e.target.value })}
             placeholder={instrumentNamePlaceholder(mForm.kind)}
             className={fieldInput}
           />
         </label>
+
+        {mForm.kind === "fixed_deposit" && !lockedDeposit && (
+          <label className="block">
+            <span className={fieldLabel}>FD account or receipt reference (optional)</span>
+            <input
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={128}
+              value={mForm.fd_reference}
+              onChange={(e) => setMForm({ ...mForm, fd_reference: e.target.value })}
+              className={fieldInput}
+            />
+          </label>
+        )}
 
         {showsInstrumentIdentifiers(mForm.kind) && (
           <div className="grid grid-cols-2 gap-2">
@@ -175,6 +195,7 @@ export const ManualEventFields: React.FC<{
           <span className={fieldLabel}>Owner PAN</span>
           {pans.length > 0 && !customPanMode ? (
             <select
+              disabled={lockedDeposit}
               value={mForm.pan}
               onChange={(e) => {
                 if (e.target.value === "__custom__") {
@@ -223,6 +244,7 @@ export const ManualEventFields: React.FC<{
           <label className="block">
             <span className={fieldLabel}>Account</span>
             <select
+              disabled={lockedDeposit}
               value={chosenAccountId(accounts, mForm)}
               onChange={(e) => setMForm({ ...mForm, account_id: e.target.value })}
               className={`${fieldInput} text-[13px]`}

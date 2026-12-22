@@ -12,14 +12,15 @@ describe("manualEntry field rules", () => {
     for (const kind of ["equity", "etf", "mutual_fund", "sgb"]) {
       expect(supportsCatalogSearch(kind)).toBe(true);
     }
-    for (const kind of ["epf", "ppf", "custom"]) {
+    for (const kind of ["epf", "ppf", "fixed_deposit", "custom"]) {
       expect(supportsCatalogSearch(kind)).toBe(false);
     }
   });
 
-  it("hides identifiers only for EPF and PPF", () => {
+  it("hides identifiers for balance-based holdings", () => {
     expect(showsInstrumentIdentifiers("epf")).toBe(false);
     expect(showsInstrumentIdentifiers("ppf")).toBe(false);
+    expect(showsInstrumentIdentifiers("fixed_deposit")).toBe(false);
     expect(showsInstrumentIdentifiers("custom")).toBe(true);
     expect(showsInstrumentIdentifiers("equity")).toBe(true);
   });
@@ -39,6 +40,12 @@ describe("manualEntry field rules", () => {
     expect(manualFieldPlan("ppf", "VALUATION")).toMatchObject({
       mode: "amount",
       amountLabel: "Current value / balance (₹)",
+    });
+    expect(manualFieldPlan("fixed_deposit", "INTEREST")).toMatchObject({
+      mode: "amount",
+      showQuantity: false,
+      showPrice: false,
+      amountLabel: "Interest credited to the deposit (₹)",
     });
     expect(manualFieldPlan("sgb", "INTEREST")).toMatchObject({
       mode: "amount",

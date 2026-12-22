@@ -2,13 +2,17 @@ import type { components } from "../api/schema";
 
 type AccountDto = components["schemas"]["AccountDto"];
 
+export function isBalanceAsset(kind: string): boolean {
+  return kind === "epf" || kind === "ppf" || kind === "fixed_deposit";
+}
+
 /** The kinds of account each asset can be entered in by hand; the server checks the same. */
 function accountKinds(assetKind: string, isin?: string): string[] {
   if (assetKind === "nps") return [];
   if (assetKind === "custom") {
     return isin && isin.trim() ? ["demat", "broker"] : ["fixed_income"];
   }
-  if (["epf", "ppf"].includes(assetKind)) return ["fixed_income"];
+  if (isBalanceAsset(assetKind)) return ["fixed_income"];
   return assetKind === "mutual_fund" ? ["mf_folio", "demat", "broker"] : ["demat", "broker"];
 }
 
@@ -46,6 +50,7 @@ const EVENT_TYPES_BY_KIND: Record<string, string[]> = {
   sgb: ["SGB_ISSUE", "BUY", "SELL", "OPENING_LOT", "INTEREST", "TRANSFER_IN", "TRANSFER_OUT"],
   epf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
   ppf: ["CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"],
+  fixed_deposit: ["CONTRIBUTION", "INTEREST", "WITHDRAWAL"],
   nps: ["BUY"],
 };
 
@@ -59,7 +64,7 @@ export function eventTypeForKind(kind: string, current: string): string {
   if (kind === "sgb") return "SGB_ISSUE";
   const allowed = eventTypesForKind(kind);
   if (allowed.includes(current)) return current;
-  if (kind === "epf" || kind === "ppf") return "CONTRIBUTION";
+  if (isBalanceAsset(kind)) return "CONTRIBUTION";
   return "BUY";
 }
 
@@ -95,6 +100,7 @@ export function editEventTypesForKind(
 ): string[] {
   if (statementBalance) return ["OPENING_LOT"];
   const k = (kind ?? "").toLowerCase();
+  if (k === "fixed_deposit") return eventTypesForKind(k);
   const usesValuation = ["epf", "ppf", "custom"].includes(k);
   const cash = ["epf", "ppf", "custom"].includes(k);
   const provident = k === "epf" || k === "ppf";

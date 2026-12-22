@@ -73,6 +73,7 @@ from chavanni.core.ingest.pipeline.common import (
     commit_blockers,
     number_repeated_rows,
 )
+from chavanni.core.ledger.fixed_deposits import create_deposit, deposit_identity, deposit_terms
 from chavanni.core.ledger.isin_history import link_resolution
 from chavanni.core.ledger.models import Account
 from chavanni.core.ledger.mutations import (
@@ -184,11 +185,15 @@ def _upsert_account(
     return int(cur.lastrowid)
 
 
-def _upsert_instrument(conn: sqlite3.Connection, inst: ParsedInstrument) -> int:
+def _upsert_instrument(
+    conn: sqlite3.Connection, inst: ParsedInstrument, fd_account_id: int | None = None,
+) -> int:
     wanted_kind = kind_for_isin(inst.kind, inst.isin)
     if wanted_kind != inst.kind:
         inst = replace(inst, kind=wanted_kind)
-    row = _find_existing_instrument(conn, inst)
+    row = _find_existing_instrument(conn, inst, fd_account_id)
+    if inst.fd_account_key is not None and row is None:
+        return create_deposit(conn, inst.name, deposit_terms(inst.metadata))
     if row is not None:
         stored_kind = str(row["kind"] or "")
         corrected = kind_for_isin(stored_kind, inst.isin or row["isin"])
@@ -779,6 +784,7 @@ def _import_transaction(
         )
 
     instrument_ids: dict[str, int] = {}
+    new_fd_ids: dict[tuple[int, str, str], tuple[int, str | None]] = {}
     problem_inst_keys = {
         d.instrument_key for d in preview.diff_events if d.status == "problem"
     }
@@ -788,7 +794,27 @@ def _import_transaction(
     for inst_key, inst in preview.instruments.items():
         if inst_key in problem_inst_keys and inst_key not in needed_inst_keys:
             continue
-        instrument_ids[inst_key] = _upsert_instrument(conn, inst)
+        fd_account_id = account_ids.get(inst.fd_account_key) if inst.fd_account_key else None
+        if inst.fd_assigned_account_id is not None and inst.fd_assigned_account_id != fd_account_id:
+            raise PreviewOutdatedError("The account for a fixed-deposit assignment changed. Preview the file again.")
+        if not dry_run and inst_key in preview.fd_matches:
+            matched = _find_existing_instrument(conn, inst, fd_account_id)
+            target = int(matched["id"]) if matched is not None else None
+            if target != preview.fd_matches[inst_key]:
+                raise PreviewOutdatedError("The matching fixed deposit changed. Preview the file again.")
+        if fd_account_id is not None and inst.fd_instrument_id is None and preview.fd_matches.get(inst_key) is None:
+            terms = deposit_terms(inst.metadata)
+            identity = (fd_account_id, *deposit_identity(inst.name, terms.get("reference", "")))
+            if saved := new_fd_ids.get(identity):
+                if saved[1] != terms.get("dedup_basis"):
+                    raise PreviewOutdatedError("Two CSV accounts now point to one fixed deposit. Preview the file again.")
+                instrument_ids[inst_key] = saved[0]
+                continue
+            iid = _upsert_instrument(conn, inst, fd_account_id)
+            new_fd_ids[identity] = (iid, terms.get("dedup_basis"))
+            instrument_ids[inst_key] = iid
+        else:
+            instrument_ids[inst_key] = _upsert_instrument(conn, inst, fd_account_id)
 
     active_count_cache: dict[tuple[str, int, str], int] = {}
 

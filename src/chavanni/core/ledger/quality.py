@@ -24,6 +24,7 @@ from datetime import date
 from decimal import Decimal
 
 from chavanni.core.config import DEFAULT_STALENESS_DAYS
+from chavanni.core.ledger.cash import CASH_LEDGER_KINDS, FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.fmv_2018 import unverified_rule_note
 
 COST_UNKNOWN = "cost_unknown"
@@ -1500,8 +1501,8 @@ PRICE_STALE_KIND_KEY: dict[str, str] = {
     "etf": "nse_bhavcopy",
     "sgb": "nse_bhavcopy",
 }
-# Instruments valued from the ledger itself (EPF/PPF/custom valuation) have no feed price.
-_LEDGER_VALUED_KINDS = frozenset({"epf", "ppf", "benchmark"})
+# Instruments valued from the ledger itself have no feed price.
+_LEDGER_VALUED_KINDS = CASH_LEDGER_KINDS | {"benchmark"}
 
 
 def price_stale_days(
@@ -1873,7 +1874,7 @@ def event_quality(ledger, ev, *, pan_id: str | None = None, replay=None) -> Qual
     inst = ledger.instruments.get(ev.instrument_id)
     if (
         inst is not None
-        and inst.kind in ("epf", "ppf")
+        and inst.kind in CASH_LEDGER_KINDS
         and ev.event_type == "WITHDRAWAL"
     ):
         if replay is None:
@@ -1884,7 +1885,7 @@ def event_quality(ledger, ev, *, pan_id: str | None = None, replay=None) -> Qual
         if state is not None and ev.id in state.over_withdrawn_event_ids:
             reasons.append(
                 make_reason(
-                    PROVIDENT_INVESTED_UNKNOWN,
+                    COST_UNKNOWN if inst.kind == FIXED_DEPOSIT_KIND else PROVIDENT_INVESTED_UNKNOWN,
                     value=None,
                     detail=(
                         "This withdrawal is more than the balance on its date, so invested "

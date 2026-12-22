@@ -138,6 +138,10 @@ class ParsedInstrument:
     option_type: str | None = None
     currency: str = "INR"
     metadata: dict[str, Any] = field(default_factory=dict)
+    fd_account_key: str | None = None
+    # Internal pin used when replaying a saved import, after an FD reference has changed.
+    fd_instrument_id: int | None = None
+    fd_assigned_account_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +330,7 @@ class ImportPreview:
     # The newest ledger event this preview has seen. A commit refuses when a later one may be the
     # same trade as a row the preview called new (None: not checked).
     last_event_id: int | None = None
+    fd_matches: dict[str, int | None] = field(default_factory=dict)
 
     @property
     def new_count(self) -> int:
