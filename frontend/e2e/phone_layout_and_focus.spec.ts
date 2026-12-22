@@ -387,10 +387,56 @@ test("records interest, reviews a split, and imports an updated fixed deposit CS
   await expect(page.getByRole("row", { name: /Example Bank FD Split.*0042/ })).toContainText("₹20,410");
 });
 
+for (const width of [390, 800, 1440]) {
+  test(`opens Bank accounts from the top bar at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let finishOverview = () => {};
+    const overviewPending = new Promise<void>((resolve) => { finishOverview = resolve; });
+    await page.route("**/api/overview?*", async (route) => {
+      await overviewPending;
+      await route.continue();
+    });
+    const header = page.getByRole("banner");
+    const assetTypes = header.getByRole("group", { name: "Asset type" });
+    const bankShortcut = assetTypes.getByRole("button", { name: "Bank accounts", exact: true });
+    try {
+      await openApp(page, "/");
+      await expect(assetTypes).toHaveAttribute("aria-busy", "true");
+      await expect(bankShortcut).toBeVisible();
+      const shortcutBox = (await bankShortcut.boundingBox())!;
+      const searchBox = (await header.getByRole("button", { name: /open quick jump/ }).boundingBox())!;
+      expect(shortcutBox.x + shortcutBox.width).toBeLessThanOrEqual(width);
+      if (width < 1280) {
+        expect(shortcutBox.y).toBeGreaterThan(searchBox.y + searchBox.height);
+      } else {
+        expect(shortcutBox.x + shortcutBox.width).toBeLessThanOrEqual(searchBox.x);
+      }
+    } finally {
+      finishOverview();
+    }
+
+    await expect(assetTypes).not.toHaveAttribute("aria-busy", "true");
+    await bankShortcut.click();
+    await expect(page).toHaveURL(/#holdings\?view=bank$/);
+    const bank = page.getByRole("region", { name: "Bank accounts", exact: true });
+    await expect(bank.getByRole("heading", { name: "Fixed deposits" })).toBeVisible();
+    await expect(bank.getByRole("heading", { name: "Savings accounts" })).toBeVisible();
+    await expect(bankShortcut).toHaveAttribute("aria-pressed", "true");
+
+    await page.reload();
+    await expect(bank.getByRole("heading", { name: "Savings accounts" })).toBeVisible();
+    await expect(bankShortcut).toHaveAttribute("aria-pressed", "true");
+    await header.getByRole("button", { name: "Fixed/Gold", exact: true }).click();
+    await expect(bank).toHaveCount(0);
+    await expect(bankShortcut).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: /^Positions/ })).toHaveAttribute("aria-pressed", "true");
+  });
+}
+
 test("uses the bank tab to enter savings and upload a dated FD balance", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await page.getByRole("button", { name: "Bank accounts", exact: true }).click();
+  await page.getByRole("banner").getByRole("button", { name: "Bank accounts", exact: true }).click();
   const bank = page.getByRole("region", { name: "Bank accounts", exact: true });
   await bank.getByRole("button", { name: "Add savings transaction" }).click();
   const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
@@ -427,7 +473,7 @@ test("uses the bank tab to enter savings and upload a dated FD balance", async (
   await page.getByRole("button", { name: "Commit 1 FD snapshot", exact: true }).click();
   await expect(page.getByText(/Committed 1 file: 1 FD snapshot saved/)).toBeVisible();
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Holdings" }).click();
-  await page.getByRole("button", { name: "Bank accounts", exact: true }).click();
+  await page.getByRole("main").getByRole("button", { name: "Bank accounts", exact: true }).click();
   const fd = bank.getByRole("article").filter({ hasText: "Browser Snapshot" });
   await expect(fd).toContainText("Bank balance as of 2026-05-15");
   await expect(fd).toContainText("1,108.32");

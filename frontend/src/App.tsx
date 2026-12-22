@@ -14,6 +14,7 @@ import { useLedgerData } from "./hooks/useLedgerData";
 import { useThemeMode } from "./hooks/useThemeMode";
 import type { InboxSubTab } from "./pages/InboxPage";
 import { bucketLabel } from "./lib/buckets";
+import type { HoldingsSubTab } from "./lib/holdingsPanel";
 import { panById, panOptionLabel, setKnownPans, splitPanFromHash, splitPanFromSearch } from "./lib/pan";
 import { buildSameOriginUrl } from "./lib/url";
 import { currentFyIst } from "./lib/istDate";
@@ -204,6 +205,12 @@ function initialTab(): NavTab {
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<NavTab>(initialTab);
+  const [holdingsSubTab, setHoldingsSubTab] = useState<HoldingsSubTab>(() =>
+    initialTab() === "holdings" &&
+    new URLSearchParams(INITIAL_URL_STATE.hash.split("?")[1]).get("view") === "bank"
+      ? "bank"
+      : "positions"
+  );
   // The PAN scope is held as the opaque `pan_id` from /api/meta, never the PAN, so it can go in
   // query strings without reaching access logs or browser history.
   const [selectedPan, setSelectedPan] = useState("");
@@ -394,11 +401,16 @@ export const App: React.FC = () => {
   );
   const gChordRef = useRef<number>(0);
 
+  useEffect(() => {
+    if (tab !== "holdings") setHoldingsSubTab("positions");
+  }, [tab]);
+
   // Sync URL hash for deep-linking right panel & screen
   useEffect(() => {
     const base = `#${tab}`;
     // Keep a deep-linked instrument, inbox sub-tab or focused sync job in the hash across reloads.
     const params: string[] = [];
+    if (tab === "holdings" && holdingsSubTab === "bank") params.push("view=bank");
     if (selectedInstrumentId) params.push(`instrument=${selectedInstrumentId}`);
     if (tab === "inbox") {
       params.push(`tab=${inboxSubTab}`);
@@ -422,7 +434,7 @@ export const App: React.FC = () => {
         // Keep the current URL rather than crashing the app.
       }
     }
-  }, [tab, selectedInstrumentId, inboxSubTab, inboxJob]);
+  }, [tab, holdingsSubTab, selectedInstrumentId, inboxSubTab, inboxJob]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -446,6 +458,11 @@ export const App: React.FC = () => {
       if (inst) setSelectedInstrumentId(Number(inst[1]));
       const nextTab = hash.replace("#", "").split("?")[0] as NavTab;
       const hashQuery = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
+      if (nextTab === "holdings") {
+        const bankView = hashQuery?.get("view") === "bank";
+        setHoldingsSubTab(bankView ? "bank" : "positions");
+        if (bankView) setSelectedBucket("all");
+      }
       if (nextTab === "inbox") {
         const hashJob = hashQuery?.get("job") ?? null;
         const hashTab = hashQuery?.get("tab");
@@ -622,6 +639,14 @@ export const App: React.FC = () => {
     const pid = params.get("pan_id");
     if (pid && hasPan(pid)) setSelectedPan(pid);
     const tabParam = params.get("tab");
+    if (target === "holdings") {
+      if (params.get("view") === "bank") {
+        setHoldingsSubTab("bank");
+        setSelectedBucket("all");
+      } else {
+        setHoldingsSubTab((view) => view === "bank" ? "positions" : view);
+      }
+    }
     if (target === "inbox") {
       const jobParam = params.get("job");
       if (jobParam) setInboxSubTab("jobs");
@@ -975,7 +1000,15 @@ export const App: React.FC = () => {
       selectedPan={selectedPan}
       onSelectPan={setSelectedPan}
       selectedBucket={selectedBucket}
-      onSelectBucket={setSelectedBucket}
+      onSelectBucket={(bucket) => {
+        setSelectedBucket(bucket);
+        if (holdingsSubTab === "bank") setHoldingsSubTab("positions");
+      }}
+      bankAccountsActive={tab === "holdings" && holdingsSubTab === "bank"}
+      onOpenBankAccounts={() => {
+        setHoldingsNotice(null);
+        navigateQualityPath("/holdings?view=bank");
+      }}
       sampleMode={dataMode === "sample"}
       privacy={privacy}
       onTogglePrivacy={() => setPrivacy((v) => !v)}
@@ -1176,6 +1209,11 @@ export const App: React.FC = () => {
               selectedPan={pagePan}
               selectedInstrumentId={selectedInstrumentId}
               bucket={pageBucket}
+              subTab={holdingsSubTab}
+              onSelectSubTab={(view) => {
+                setHoldingsSubTab(view);
+                if (view === "bank") setSelectedBucket("all");
+              }}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
               onSelectInstrument={(id) => {
