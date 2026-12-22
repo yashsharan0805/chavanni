@@ -1,0 +1,8 @@
+account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees,scheme_code,pension_fund_manager,asset_class,nps_tier,employee_amount,employer_amount,voluntary_amount,fd_reference,institution,annual_rate_pct,opening_date,maturity_date,principal,projected_maturity_value
+Demo Shared CSV Bank,ABCDE1234F,fixed_deposit,,,Demo FD Summary,VALUATION,2026-11-30,,,52350.40,,,,,,,,,DEMO-SUM-01,,6.75,2026-06-01,2027-06-01,50000.00,53500.00
+Demo Shared CSV Bank,ABCDE1234F,fixed_deposit,,,Demo Detailed FD,CONTRIBUTION,2026-07-01,,,25000.00,,,,,,,,,DEMO-DET-02,,,,,,
+Demo Shared CSV Bank,ABCDE1234F,fixed_deposit,,,Demo Detailed FD,INTEREST,2026-09-30,,,410.25,,,,,,,,,DEMO-DET-02,,,,,,
+Demo Shared CSV Bank,ABCDE1234F,fixed_deposit,,,Demo Detailed FD,WITHDRAWAL,2026-10-15,,,5000.00,,,,,,,,,DEMO-DET-02,,,,,,
+Demo Shared CSV Bank,ABCDE1234F,savings_account,,,Demo Savings,CONTRIBUTION,2026-11-01,,,12000.00,,,,,,,,,,,,,,,
+Demo Shared CSV Bank,ABCDE1234F,savings_account,,,Demo Savings,INTEREST,2026-11-15,,,42.75,,,,,,,,,,,,,,,
+Demo Shared CSV Bank,ABCDE1234F,savings_account,,,Demo Savings,WITHDRAWAL,2026-11-20,,,2500.00,,,,,,,,,,,,,,,
