@@ -55,6 +55,8 @@ export interface AppShellProps {
   onSelectPan: (pan: string) => void;
   selectedBucket: string;
   onSelectBucket: (bucket: string) => void;
+  bankAccountsActive: boolean;
+  onOpenBankAccounts: () => void;
   privacy: boolean;
   onTogglePrivacy: () => void;
   themeMode: ThemeMode;
@@ -112,6 +114,7 @@ const NAV_GROUPS: Array<{
 const FLAT_NAV = NAV_GROUPS.flatMap((g) => g.items);
 
 const SCOPE_TABS = new Set<NavTab>(["overview", "holdings", "health", "tax", "reconcile", "overlap"]);
+const SCOPE_BUTTONS = [...ASSET_BUCKETS, { id: "bank", label: "Bank accounts" }] as const;
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
@@ -121,6 +124,8 @@ export const AppShell: React.FC<AppShellProps> = ({
   onSelectPan,
   selectedBucket,
   onSelectBucket,
+  bankAccountsActive,
+  onOpenBankAccounts,
   privacy,
   onTogglePrivacy,
   themeMode,
@@ -356,8 +361,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Contextual Top Bar + permanent sample strip */}
         <header className="sticky top-0 z-30 bg-[var(--cv-surface)] border-b border-[var(--cv-rule-strong)]">
-        <div className="h-[52px] px-3 sm:px-6 relative flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 sm:px-6 xl:grid-cols-[auto_minmax(0,1fr)_auto] xl:gap-x-3">
+          <div className="col-start-1 row-start-1 flex min-h-[52px] min-w-0 items-center gap-2.5">
             <div className="md:hidden shrink-0">
               <BrandMark size={24} />
             </div>
@@ -388,7 +393,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     clearIntent("pan");
                     onSelectPan(e.target.value);
                   }}
-                  className="text-[13px] font-medium px-0.5 py-0.5 rounded-none border-0 border-b border-[var(--cv-rule-strong)] bg-transparent text-[var(--cv-ink)] max-w-[170px] sm:max-w-none truncate"
+                  className="min-w-0 max-w-[170px] xl:max-w-[200px] truncate text-[13px] font-medium px-0.5 py-0.5 rounded-none border-0 border-b border-[var(--cv-rule-strong)] bg-transparent text-[var(--cv-ink)]"
                 >
                   <option value="">Family (All PANs)</option>
                   {pans.map((p) => (
@@ -397,41 +402,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                     </option>
                   ))}
                 </select>
-
-                <div
-                  className="hidden sm:inline-flex items-center gap-3 shrink-0"
-                  role="group"
-                  aria-label="Asset type"
-                  aria-busy={loading && showScopeBar ? true : undefined}
-                >
-                  {ASSET_BUCKETS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      aria-pressed={selectedBucket === b.id}
-                      {...bucketIntentProps(b.id)}
-                      onClick={() => {
-                        clearIntent(`bucket:${b.id}`);
-                        onSelectBucket(b.id);
-                      }}
-                      className={`px-0 py-0.5 text-[12px] whitespace-nowrap transition-colors border-b-2 ${
-                        selectedBucket === b.id
-                          ? "border-[var(--cv-accent)] text-[var(--cv-ink)] font-semibold"
-                          : "border-transparent text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1">
-                        {b.label}
-                        {loading && selectedBucket === b.id && (
-                          <span
-                            aria-hidden="true"
-                            className="inline-block w-2.5 h-2.5 rounded-full border-2 border-current border-t-transparent animate-spin"
-                          />
-                        )}
-                      </span>
-                    </button>
-                  ))}
-                </div>
               </>
             ) : (
               <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--cv-ink)]">
@@ -445,7 +415,49 @@ export const AppShell: React.FC<AppShellProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          {showScopeBar && (
+            <div
+              className="col-span-full row-start-2 flex flex-wrap items-center gap-1 pb-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:gap-x-3 xl:py-1"
+              role="group"
+              aria-label="Asset type"
+              aria-busy={loading ? true : undefined}
+            >
+              {SCOPE_BUTTONS.map(({ id, label }) => {
+                const isBank = id === "bank";
+                const pressed = isBank ? bankAccountsActive : !bankAccountsActive && selectedBucket === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={pressed}
+                    {...(isBank ? {} : bucketIntentProps(id))}
+                    onClick={() => {
+                      clearIntent();
+                      if (isBank) onOpenBankAccounts();
+                      else onSelectBucket(id);
+                    }}
+                    className={`border px-2 py-1 text-[12px] whitespace-nowrap transition-colors xl:px-0 xl:py-0.5 xl:border-x-0 xl:border-t-0 xl:border-b-2 ${
+                      pressed
+                        ? "border-[var(--cv-accent)] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold xl:bg-transparent xl:text-[var(--cv-ink)]"
+                        : "border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] xl:border-transparent xl:bg-transparent"
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      {label}
+                      {loading && pressed && !isBank && (
+                        <span
+                          aria-hidden="true"
+                          className="inline-block w-2.5 h-2.5 rounded-full border-2 border-current border-t-transparent animate-spin"
+                        />
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="col-start-2 row-start-1 flex items-center gap-1.5 xl:col-start-3">
             {loading && (
               <span
                 role="status"
@@ -541,49 +553,6 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         )}
         </header>
-
-        {/* Mobile Asset Bucket Strip (<640px) when in portfolio scope */}
-        {showScopeBar && (
-          <section
-            aria-label="Asset type filter"
-            aria-busy={loading ? true : undefined}
-            className="sm:hidden px-3 py-1.5 border-b border-[var(--cv-rule)] bg-[var(--cv-surface)] overflow-x-auto"
-          >
-            <div
-              className="inline-flex items-center gap-1"
-              role="group"
-              aria-label="Asset type filter"
-            >
-              {ASSET_BUCKETS.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  aria-pressed={selectedBucket === b.id}
-                  {...bucketIntentProps(b.id)}
-                  onClick={() => {
-                    clearIntent(`bucket:${b.id}`);
-                    onSelectBucket(b.id);
-                  }}
-                  className={`px-2 py-1 text-[12px] whitespace-nowrap ${
-                    selectedBucket === b.id
-                      ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                      : "border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)]"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {b.label}
-                    {loading && selectedBucket === b.id && (
-                      <span
-                        aria-hidden="true"
-                        className="inline-block w-2.5 h-2.5 rounded-full border-2 border-current border-t-transparent animate-spin"
-                      />
-                    )}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
 
         <div className="flex-1 flex min-w-0">
           <main className="flex-1 min-w-0 p-4 sm:p-6 pb-24 md:pb-8 max-w-[1600px]">

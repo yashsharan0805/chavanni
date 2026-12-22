@@ -7,6 +7,7 @@ import { HoldingsPositionsTab, type PosFilter } from "../components/holdings/Hol
 import { useHoldingsEvents } from "../hooks/useHoldingsEvents";
 import { ShortfallNotice } from "../components/common/ShortfallNotice";
 import type { EventEditPayload } from "../lib/eventEdit";
+import type { HoldingsSubTab } from "../lib/holdingsPanel";
 import { BankAccountsTab } from "../components/holdings/BankAccountsTab";
 import NpsPanel from "../components/nps/NpsPanel";
 
@@ -25,6 +26,8 @@ export interface HoldingsPageProps {
   selectedPan?: string;
   selectedInstrumentId?: number | null;
   bucket?: string;
+  subTab: HoldingsSubTab;
+  onSelectSubTab: (tab: HoldingsSubTab) => void;
   privacy: boolean;
   sampleMode?: boolean;
   onSelectInstrument: (id: number | null) => void;
@@ -49,6 +52,8 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
   selectedPan,
   selectedInstrumentId = null,
   bucket = "all",
+  subTab,
+  onSelectSubTab,
   privacy,
   sampleMode = false,
   onSelectInstrument,
@@ -67,7 +72,6 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     () => new Map(accounts.map((a) => [a.id, a.owner_pan])),
     [accounts]
   );
-  const [subTab, setSubTab] = useState<"positions" | "lots" | "events" | "bank">("positions");
   // Kept here so the chosen filter is still set after a visit to another tab.
   const [posFilter, setPosFilter] = useState<PosFilter>("all");
   const ev = useHoldingsEvents({
@@ -100,7 +104,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
               key={t}
               type="button"
               aria-pressed={subTab === t}
-              onClick={() => setSubTab(t)}
+              onClick={() => onSelectSubTab(t)}
               className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
                 subTab === t
                   ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"

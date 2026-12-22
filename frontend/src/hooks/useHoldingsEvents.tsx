@@ -5,7 +5,7 @@ import type { components } from "../api/schema";
 import type { Shortfall } from "../lib/api";
 import { eventFormValues, eventEditHint, type EventFormValues } from "../lib/eventEdit";
 import { eventTypePillClass } from "../lib/overview";
-import { showsEventAmount } from "../lib/holdingsPanel";
+import { showsEventAmount, type HoldingsSubTab } from "../lib/holdingsPanel";
 import { QualityBadge } from "../components/common/QualityBadge";
 import { Money } from "../components/money/Money";
 import { accountNameWithOwner } from "../lib/pan";
@@ -22,7 +22,7 @@ export function useHoldingsEvents({
   onDeleteEvent,
 }: {
   events: RecentEventDto[];
-  subTab: "positions" | "lots" | "events" | "bank";
+  subTab: HoldingsSubTab;
   privacy: boolean;
   scopeKey: string;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
