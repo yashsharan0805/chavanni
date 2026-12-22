@@ -446,19 +446,30 @@ test("uses the bank tab to enter savings and upload a dated FD balance", async (
   await panel.getByRole("button", { name: "Save transaction" }).click();
   await expect(savings).toContainText("506.91");
   await bank.getByRole("button", { name: "Upload FD summary" }).click();
-  await expect(page.getByLabel("Format override")).toHaveValue("fd_summary_csv");
+  await expect(page.getByLabel("Format override")).toHaveValue("chavanni_csv");
   await expect(page.getByLabel("CAS PDF password", { exact: false })).toHaveCount(0);
-  const csv = [
-    "account,pan,name,as_of,balance,fd_reference,principal,projected_maturity_value",
-    `Browser Bank,${owner},Browser Snapshot,2026-05-15,1108.32,FD-0128,1100,1145.60`,
-  ].join("\n");
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download CSV template" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("chavanni_import_template.csv");
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const [header, ...examples] = Buffer.concat(chunks).toString("utf8").trimEnd().split("\n");
+  const headings = header.split(",");
+  const snapshot = examples.find((row) => row.includes(",VALUATION,"));
+  expect(snapshot).toBeTruthy();
+  const fixture: Record<string, string> = {
+    account: "Browser Bank", pan: owner, name: "Browser Snapshot", trade_date: "2026-05-15",
+    amount: "1108.32", fd_reference: "FD-0128",
+  };
+  const csv = [header, snapshot!.split(",").map((value, i) => fixture[headings[i]] ?? value).join(",")].join("\n");
   await page.locator('input[type="file"]').setInputFiles({
     name: "fd-snapshot.csv", mimeType: "text/csv", buffer: Buffer.from(csv),
   });
   await page.getByRole("button", { name: "Preview diff" }).click();
   await expect(page.getByRole("heading", { name: "Diff preview: fd-snapshot.csv" })).toBeVisible();
-  await page.getByRole("button", { name: "Commit 1 FD snapshot", exact: true }).click();
-  await expect(page.getByText(/Committed 1 file: 1 FD snapshot saved/)).toBeVisible();
+  await page.getByRole("button", { name: "Commit 1 transaction", exact: true }).click();
+  await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Holdings" }).click();
   await page.getByRole("main").getByRole("button", { name: "Bank accounts", exact: true }).click();
   const fd = bank.getByRole("article").filter({ hasText: "Browser Snapshot" });

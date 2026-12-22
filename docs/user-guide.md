@@ -52,7 +52,10 @@ For **Chavanni CSV** (column-mapped CSV/XLSX is not supported for FDs), add the 
 account,pan,kind,name,event_type,trade_date,amount,fd_reference
 Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 1,CONTRIBUTION,2026-04-10,100000.00,FD-0001
 Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 1,INTEREST,2026-07-10,1750.00,FD-0001
+Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 2,VALUATION,2026-07-10,52000.00,FD-0002
 ```
+
+**FD snapshots:** In the same Chavanni CSV template, set `kind=fixed_deposit` and `event_type=VALUATION`. Put the statement date in `trade_date` and the reported balance in `amount`. You can include the bank-reported principal, projected maturity value, annual rate, opening date, and maturity date in the template's optional columns. Summary deposits show the reported balance and its date in **Bank accounts**. Use separate identities for deposits tracked by snapshots and deposits tracked by individual transactions.
 
 If an entry, edit, or delete would leave a sale larger than the recorded holdings on that date, the app shows the shortfall and asks for confirmation. You can store it anyway and import the missing purchase later. Each open form uses an idempotency key, so retrying a save after a lost connection is safe.
 

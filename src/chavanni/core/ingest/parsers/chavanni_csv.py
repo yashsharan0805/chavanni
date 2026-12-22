@@ -1,4 +1,4 @@
-"""Universal Chavanni CSV parser for Indian stocks, MFs, SGB, EPF, PPF, and opening lots."""
+"""Universal Chavanni CSV parser for transactions and as-of balances."""
 
 from __future__ import annotations
 
@@ -55,13 +55,13 @@ from chavanni.core.ledger.mutations import (
     validate_event_values,
 )
 
-PARSER_VERSION = "chavanni-csv-v6"
+PARSER_VERSION = "chavanni-csv-v7"
 FD_SUMMARY_SOURCE = "fd_summary_csv"
-FD_SUMMARY_REQUIRED = {"account", "pan", "name", "as_of", "balance"}
-FD_SUMMARY_OPTIONAL = {
-    "fd_reference", "institution", "annual_rate_pct", "maturity_date",
-    "opening_date", "principal", "projected_maturity_value",
+FD_SUMMARY_TERMS = {
+    "annual_rate_pct", "maturity_date", "opening_date", "principal", "projected_maturity_value",
 }
+LEGACY_FD_SUMMARY_REQUIRED = {"account", "pan", "name", "as_of", "balance"}
+LEGACY_FD_SUMMARY_COLUMNS = LEGACY_FD_SUMMARY_REQUIRED | FD_SUMMARY_TERMS | {"fd_reference", "institution"}
 
 ALLOWED_KINDS = frozenset(
     {"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps"} | BANK_LEDGER_KINDS
@@ -111,13 +111,13 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
     headers = {h for h in fieldnames if h}
     if "format_version" in headers:
         raise IngestionError(LEDGER_CSV_SPREADSHEET_MESSAGE)
-    summary = require_summary or bool(headers & {"as_of", "balance"} and "trade_date" not in headers)
-    if summary and (FD_SUMMARY_REQUIRED - headers or headers - (FD_SUMMARY_REQUIRED | FD_SUMMARY_OPTIONAL)):
+    legacy_summary = require_summary or bool(headers & {"as_of", "balance"} and "trade_date" not in headers)
+    if legacy_summary and (LEGACY_FD_SUMMARY_REQUIRED - headers or headers - LEGACY_FD_SUMMARY_COLUMNS):
         raise IngestionError(
-            "FD summary CSV needs account, pan, name, as_of and balance. "
-            "Use the FD summary template for optional columns."
+            "Legacy FD summary CSV needs account, pan, name, as_of and balance. "
+            "For new files, use the Chavanni CSV template."
         )
-    if not summary and "trade_date" not in headers:
+    if not legacy_summary and "trade_date" not in headers:
         raise IngestionError("Chavanni CSV missing required 'trade_date' column.")
     if not (headers & {"name", "ticker", "isin"}):
         raise IngestionError("Chavanni CSV must contain at least one of 'name', 'ticker', or 'isin'.")
@@ -127,10 +127,10 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
         "name", "nps_change_id", "nps_charge", "nps_scheme_change", "nps_tier", "pan",
         "pension_fund_manager", "pran", "price", "quantity", "scheme_code", "taxable_corpus",
         "ticker", "tier", "trade_date", "voluntary_amount", "original_acq_date",
-        "cost_known", "acquired_known",
-    }
-    if summary:
-        used_fields |= FD_SUMMARY_REQUIRED | FD_SUMMARY_OPTIONAL
+        "cost_known", "acquired_known", "fd_reference",
+    } | FD_SUMMARY_TERMS
+    if legacy_summary:
+        used_fields |= LEGACY_FD_SUMMARY_REQUIRED
     strict_columns = {
         idx for idx, name in enumerate(fieldnames) if name in used_fields and name != "name"
     }
@@ -157,6 +157,7 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
     }
     parsed_rows: list[tuple[int, dict[str, str]]] = []
     summary_dates: set[tuple[str, str, date]] = set()
+    fd_references_by_mode: dict[tuple[str, str, bool], set[str]] = defaultdict(set)
     for record in data_records:
         row_num = record.line
         cells = record.cells
@@ -183,8 +184,8 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
                     f"Chavanni CSV line {row_num}: {field_name} has more than "
                     f"{MAX_FIELD_CHARS} characters. Correct it and try again."
                 )
-        if summary:
-            if any(not row.get(field) for field in FD_SUMMARY_REQUIRED):
+        if legacy_summary:
+            if any(not row.get(field) for field in LEGACY_FD_SUMMARY_REQUIRED):
                 raise IngestionError(
                     f"FD summary CSV line {row_num}: fill in account, pan, name, as_of and balance."
                 )
@@ -251,6 +252,11 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
         if inst_kind not in ALLOWED_KINDS:
             raise IngestionError(f"Chavanni CSV line {row_num}: unsupported asset kind '{inst_kind}'.")
         inst_kind = kind_for_isin(inst_kind, row.get("isin"))
+        summary = inst_kind == FIXED_DEPOSIT_KIND and ev_type == "VALUATION"
+        if summary and any(not row.get(field) for field in ("account", "pan", "name", "trade_date", "amount")):
+            raise IngestionError(
+                f"Chavanni CSV line {row_num}: fill in account, pan, name, trade_date and amount for the FD snapshot."
+            )
         if inst_kind in ("epf", "ppf") and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
             raise IngestionError(
                 f"Chavanni CSV line {row_num}: EPF and PPF accounts don't support transfers. "
@@ -263,7 +269,7 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
             )
         if ev_type == "VALUATION" and not summary and inst_kind not in ("epf", "ppf", "custom"):
             raise IngestionError(
-                f"Chavanni CSV line {row_num}: VALUATION is only for EPF, PPF and custom assets."
+                f"Chavanni CSV line {row_num}: VALUATION is only for EPF, PPF, fixed deposits and custom assets."
             )
 
         isin = row.get("isin", "").upper() or None
@@ -404,6 +410,18 @@ def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedS
         if fd_basis is not None:
             # The same reference or name under two accounts represents two deposits.
             inst_key = f"{fd_basis}@{hashlib.sha256(acc_key.encode()).hexdigest()}"
+        if inst_kind == FIXED_DEPOSIT_KIND:
+            existing = instruments.get(inst_key)
+            other_refs = fd_references_by_mode[(acc_key, name.casefold(), not summary)]
+            reference = fd_terms["reference"]
+            if (
+                existing is not None and (existing.metadata["fixed_deposit"].get("tracking") == "summary") != summary
+            ) or (other_refs and (not reference or "" in other_refs)):
+                raise IngestionError(
+                    f"Chavanni CSV line {row_num}: a fixed deposit cannot mix snapshots and transactions. "
+                    "Use distinct deposit names or receipt references for separate deposits."
+                )
+            fd_references_by_mode[(acc_key, name.casefold(), summary)].add(reference)
         if inst_key not in instruments:
             instruments[inst_key] = ParsedInstrument(
                 instrument_key=inst_key,

@@ -225,3 +225,46 @@ def test_undoing_latest_fd_summary_reveals_earlier_bank_balance(tmp_path):
         assert state.valuation_date.isoformat() == "2026-04-30"
         assert state.total_contributions == state.unknown_interest == 0
     conn.close()
+
+
+def test_universal_csv_imports_snapshots_with_other_transactions(tmp_path):
+    cfg, conn = setup(tmp_path)
+    unified = (
+        "account,pan,kind,name,event_type,trade_date,amount,fd_reference,annual_rate_pct,"
+        "opening_date,maturity_date,principal,projected_maturity_value\n"
+        f"Test Bank,{PAN},fixed_deposit,Synthetic Summary FD,VALUATION,2026-04-30,10125.12,"
+        "TEST-FD-06,7.25,2026-04-01,2027-04-01,10000,10725\n"
+        f"Test Bank,{PAN},fixed_deposit,Detailed FD,CONTRIBUTION,2026-04-01,20000,DETAIL-01,,,,,\n"
+        f"Test Bank,{PAN},savings_account,Savings,CONTRIBUTION,2026-04-01,5000,,,,,,\n"
+    ).encode()
+    with conn, client_for(cfg, conn) as client:
+        legacy = fd_summary("2026-04-30", "10125.12")
+        assert save(conn, cfg, legacy, "legacy.csv", source_kind="fd_summary_csv")[1].inserted_events == 1
+        preview, result = save(conn, cfg, unified, "universal.csv", source_kind="chavanni_csv")
+        assert (preview.duplicate_count, result.inserted_events) == (1, 2)
+        rows = {row["name"]: row for row in client.get("/api/bank-accounts").json()}
+        assert rows["Synthetic Summary FD"]["tracking"] == "summary"
+        assert rows["Synthetic Summary FD"]["as_of"] == "2026-04-30"
+        assert Decimal(rows["Synthetic Summary FD"]["balance"]) == Decimal("10125.12")
+        assert rows["Synthetic Summary FD"]["interest_credited"] is None
+        assert rows["Detailed FD"]["tracking"] == rows["Savings"]["tracking"] == "detailed"
+        assert Decimal(rows["Detailed FD"]["balance"]) == 20000
+        assert Decimal(rows["Savings"]["balance"]) == 5000
+    conn.close()
+
+
+@pytest.mark.parametrize("detailed_reference", ["SAME-01", ""])
+@pytest.mark.parametrize("snapshot_first", [True, False])
+def test_universal_csv_rejects_mixed_tracking_for_the_same_fd(
+    tmp_path, detailed_reference, snapshot_first,
+):
+    _, conn = setup(tmp_path)
+    header = "account,pan,kind,name,event_type,trade_date,amount,fd_reference\n"
+    snapshot = f"Test Bank,{PAN},fixed_deposit,Same FD,VALUATION,2026-05-31,10300,SAME-01\n"
+    contribution = (
+        f"Test Bank,{PAN},fixed_deposit,Same FD,CONTRIBUTION,2026-05-01,10000,{detailed_reference}\n"
+    )
+    ordered = snapshot + contribution if snapshot_first else contribution + snapshot
+    with conn, pytest.raises(IngestionError, match="cannot mix snapshots and transactions"):
+        preview_import(conn, (header + ordered).encode(), "mixed-fd.csv")
+    conn.close()
