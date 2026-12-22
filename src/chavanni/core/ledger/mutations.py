@@ -15,7 +15,7 @@ from typing import Any
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
+from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, validate_bank_event
 from chavanni.core.ledger.engine import ACQUISITION_EVENTS as ACQUISITION_EVENT_TYPES
 from chavanni.core.ledger.engine import DISPOSAL_EVENTS as DISPOSAL_EVENT_TYPES
 from chavanni.core.ledger.engine import (
@@ -1077,6 +1077,8 @@ def edit_event(
         pre_detail = json.loads(row["detail"] or "{}")
     except (json.JSONDecodeError, TypeError):
         pre_detail = {}
+    if isinstance(pre_detail, dict) and "fd_summary_terms" in pre_detail:
+        raise ValueError("Upload a corrected FD summary to change this as-of balance.")
     if isinstance(pre_detail, dict) and (
         pre_detail.get("nps_scheme_change") or pre_detail.get("change_id")
     ):
@@ -1252,9 +1254,9 @@ def edit_event(
     price_derived = False
     amount_derived = False
     try:
-        if instrument_kind == FIXED_DEPOSIT_KIND:
-            validate_fixed_deposit_event(
-                ev_type, amount=amt_d, fees=fees_d, quantity=qty_d, price=px_d
+        if instrument_kind in BANK_LEDGER_KINDS:
+            validate_bank_event(
+                ev_type, amount=amt_d, fees=fees_d, quantity=qty_d, price=px_d, kind=instrument_kind,
             )
         elif ev_type in _BUY_SELL_EVENT_TYPES:
             if px_changed and amt_changed:

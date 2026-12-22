@@ -35,8 +35,13 @@ from chavanni.core.ingest.parsers.csv_guard import (
     validate_csv_rows,
 )
 from chavanni.core.ingest.parsers.interface import Detection, Parser
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
-from chavanni.core.ledger.fixed_deposits import deposit_dedup_key, fixed_deposit_terms
+from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, FIXED_DEPOSIT_KIND, validate_bank_event
+from chavanni.core.ledger.fixed_deposits import (
+    bank_event_basis,
+    deposit_dedup_key,
+    fixed_deposit_terms,
+    summary_terms,
+)
 from chavanni.core.ledger.mutations import (
     QUANTITY_REQUIRED_EVENT_TYPES,
     check_event_decimal_bounds,
@@ -51,9 +56,15 @@ from chavanni.core.ledger.mutations import (
 )
 
 PARSER_VERSION = "chavanni-csv-v6"
+FD_SUMMARY_SOURCE = "fd_summary_csv"
+FD_SUMMARY_REQUIRED = {"account", "pan", "name", "as_of", "balance"}
+FD_SUMMARY_OPTIONAL = {
+    "fd_reference", "institution", "annual_rate_pct", "maturity_date",
+    "opening_date", "principal", "projected_maturity_value",
+}
 
 ALLOWED_KINDS = frozenset(
-    {"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps", FIXED_DEPOSIT_KIND}
+    {"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps"} | BANK_LEDGER_KINDS
 )
 ALLOWED_EVENT_TYPES = frozenset(
     {
@@ -80,7 +91,7 @@ ALLOWED_EVENT_TYPES = frozenset(
 )
 
 
-def parse_chavanni_csv(data: bytes) -> ParsedStatement:
+def parse_chavanni_csv(data: bytes, *, require_summary: bool = False) -> ParsedStatement:
     """Parse universal Chavanni CSV (account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees)."""
     if looks_like_exported_ledger_csv(data):
         raise IngestionError(LEDGER_CSV_SPREADSHEET_MESSAGE)
@@ -100,7 +111,13 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
     headers = {h for h in fieldnames if h}
     if "format_version" in headers:
         raise IngestionError(LEDGER_CSV_SPREADSHEET_MESSAGE)
-    if "trade_date" not in headers:
+    summary = require_summary or bool(headers & {"as_of", "balance"} and "trade_date" not in headers)
+    if summary and (FD_SUMMARY_REQUIRED - headers or headers - (FD_SUMMARY_REQUIRED | FD_SUMMARY_OPTIONAL)):
+        raise IngestionError(
+            "FD summary CSV needs account, pan, name, as_of and balance. "
+            "Use the FD summary template for optional columns."
+        )
+    if not summary and "trade_date" not in headers:
         raise IngestionError("Chavanni CSV missing required 'trade_date' column.")
     if not (headers & {"name", "ticker", "isin"}):
         raise IngestionError("Chavanni CSV must contain at least one of 'name', 'ticker', or 'isin'.")
@@ -112,6 +129,8 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
         "ticker", "tier", "trade_date", "voluntary_amount", "original_acq_date",
         "cost_known", "acquired_known",
     }
+    if summary:
+        used_fields |= FD_SUMMARY_REQUIRED | FD_SUMMARY_OPTIONAL
     strict_columns = {
         idx for idx, name in enumerate(fieldnames) if name in used_fields and name != "name"
     }
@@ -137,6 +156,7 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
         record.line for record in data_records if name_columns.intersection(record.unquoted_quotes)
     }
     parsed_rows: list[tuple[int, dict[str, str]]] = []
+    summary_dates: set[tuple[str, str, date]] = set()
     for record in data_records:
         row_num = record.line
         cells = record.cells
@@ -163,6 +183,13 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                     f"Chavanni CSV line {row_num}: {field_name} has more than "
                     f"{MAX_FIELD_CHARS} characters. Correct it and try again."
                 )
+        if summary:
+            if any(not row.get(field) for field in FD_SUMMARY_REQUIRED):
+                raise IngestionError(
+                    f"FD summary CSV line {row_num}: fill in account, pan, name, as_of and balance."
+                )
+            row.update(kind=FIXED_DEPOSIT_KIND, event_type="VALUATION",
+                       trade_date=row["as_of"], amount=row["balance"])
         parsed_rows.append((row_num, row))
 
     def _group_key(row: dict[str, str]) -> tuple[str, str, str] | None:
@@ -234,16 +261,16 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 f"Chavanni CSV line {row_num}: EPF and PPF accounts don't support dividends. "
                 "Enter INTEREST or a CONTRIBUTION instead."
             )
-        if ev_type == "VALUATION" and inst_kind not in ("epf", "ppf", "custom"):
+        if ev_type == "VALUATION" and not summary and inst_kind not in ("epf", "ppf", "custom"):
             raise IngestionError(
                 f"Chavanni CSV line {row_num}: VALUATION is only for EPF, PPF and custom assets."
             )
 
         isin = row.get("isin", "").upper() or None
         ticker = row.get("ticker", "").upper() or None
-        if inst_kind == FIXED_DEPOSIT_KIND and (isin or ticker):
+        if inst_kind in BANK_LEDGER_KINDS and (isin or ticker):
             raise IngestionError(
-                f"Chavanni CSV line {row_num}: use a name for the fixed deposit and leave "
+                f"Chavanni CSV line {row_num}: use a name for the bank holding and leave "
                 "ISIN and ticker blank."
             )
         name = row.get("name") or ticker or isin or row.get("scheme_code", "").upper() or ""
@@ -364,6 +391,10 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
             except ValueError as exc:
                 raise IngestionError(f"Chavanni CSV line {row_num}: {exc}") from exc
             fd_basis = deposit_dedup_key(name, fd_terms["reference"])
+            if summary:
+                fd_terms["tracking"] = "summary"
+        elif inst_kind in BANK_LEDGER_KINDS:
+            fd_basis = f"{inst_kind.upper()}:{name.upper()}"
 
         inst_key = (
             f"NPS:{nps_details['scheme_code']}:{nps_details['tier']}"
@@ -392,8 +423,8 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
         try:
             t_date = parse_event_date(row.get("trade_date", ""))
             qty_raw = row.get("quantity", "").strip()
-            fixed_deposit = inst_kind == FIXED_DEPOSIT_KIND
-            if fixed_deposit:
+            bank_holding = inst_kind in BANK_LEDGER_KINDS
+            if bank_holding:
                 qty_raw = qty_raw or "1"
             if inst_kind == "custom" and ev_type in ("CONTRIBUTION", "WITHDRAWAL"):
                 validate_custom_event(
@@ -434,14 +465,15 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 fees = Decimal("0")
                 amount_derived = True
             else:
-                price_raw = row.get("price", "").strip() or ("1" if fixed_deposit else "0")
+                price_raw = row.get("price", "").strip() or ("1" if bank_holding else "0")
                 if inst_kind == "nps" and ev_type == "BUY":
                     price = parse_nps_nav(price_raw)
                 else:
                     price = parse_event_decimal("price", price_raw)
                 amount_raw = row.get("amount", "").strip()
-                if fixed_deposit and not amount_raw:
-                    raise ValueError("Enter the recorded amount for the fixed deposit.")
+                if bank_holding and not amount_raw:
+                    label = "fixed deposit" if inst_kind == FIXED_DEPOSIT_KIND else "savings account"
+                    raise ValueError(f"Enter the recorded amount for the {label}.")
                 amount_derived = not amount_raw
                 if amount_raw:
                     amount = parse_event_decimal("amount", amount_raw)
@@ -465,9 +497,10 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                 )
                 if ev_type == "VALUATION":
                     price = custom_valuation_price(amount, qty)
-            if fixed_deposit:
-                validate_fixed_deposit_event(
-                    ev_type, amount=amount, fees=fees, quantity=qty, price=price
+            if bank_holding:
+                validate_bank_event(
+                    ev_type, amount=amount, fees=fees, quantity=qty, price=price,
+                    kind=inst_kind, summary=summary,
                 )
             validate_event_values(
                 ev_type,
@@ -562,12 +595,18 @@ def parse_chavanni_csv(data: bytes) -> ParsedStatement:
                     and "cost_known" not in detail
                 ):
                     detail["cost_known"] = True
+            if summary:
+                key = (acc_key, inst_key, t_date)
+                if key in summary_dates:
+                    raise ValueError("Include only one snapshot for this FD on each as-of date.")
+                summary_dates.add(key)
+                detail["fd_summary_terms"] = summary_terms(row, as_of=t_date)
         except ValueError as exc:
             raise IngestionError(f"Chavanni CSV line {row_num}: {exc}") from exc
 
         dkey = compute_dedup_key(
             event_type=ev_type,
-            instrument_key=fd_basis or inst_key,
+            instrument_key=bank_event_basis(fd_basis or inst_key, detail),
             trade_date=t_date,
             quantity=qty,
             amount=amount,
@@ -719,7 +758,7 @@ NAME = "chavanni_csv"
 
 def detect(data: bytes, filename: str, source_kind: str | None = None) -> Detection | None:
     if source_kind is not None:
-        if source_kind == NAME:
+        if source_kind in (NAME, FD_SUMMARY_SOURCE):
             return Detection(NAME, f"source_kind is '{source_kind}'", 1.0)
         return None
     lower = filename.lower()
@@ -734,7 +773,7 @@ def parse(
     password: str | None = None,
     source_kind: str | None = None,
 ) -> ParsedStatement:
-    return parse_chavanni_csv(data)
+    return parse_chavanni_csv(data, require_summary=source_kind == FD_SUMMARY_SOURCE)
 
 
 PARSER = Parser(NAME, detect, parse)

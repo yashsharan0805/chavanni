@@ -26,6 +26,7 @@ export function FixedDepositDetails({
   const [maturity, setMaturity] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const summary = deposit.tracking === "summary";
 
   function startEditing() {
     setEditing(true);
@@ -74,13 +75,20 @@ export function FixedDepositDetails({
           {deposit.reference_masked && !privacy && ` · FD ${deposit.reference_masked}`}
         </p>
       </header>
+      {summary && (
+        <p className="text-[var(--cv-ink-muted)]">Bank snapshot as of {deposit.as_of}. Historical cash movements are unavailable.</p>
+      )}
       <dl className="grid grid-cols-2 gap-x-2 gap-y-2">
-        {([
+        {(summary ? [
+          ["Bank-reported balance", deposit.balance],
+          ["Reported principal", deposit.reported_principal],
+          ["Projected maturity value", deposit.projected_maturity_value],
+        ] : [
           ["Principal recorded", deposit.principal],
           ["Interest credited", deposit.interest_credited],
           ["Withdrawals recorded", deposit.withdrawals],
           ["Current balance", deposit.balance],
-        ] as const).map(([label, value]) => (
+        ]).map(([label, value]) => (
           <div key={label}>
             <dt className="text-[var(--cv-ink-muted)]">{label}</dt>
             <dd><Money value={value} privacy={privacy} decimals={2} /></dd>
@@ -88,11 +96,13 @@ export function FixedDepositDetails({
         ))}
         <div><dt className="text-[var(--cv-ink-muted)]">Annual interest rate</dt>
           <dd>{deposit.rate_pct ? `${deposit.rate_pct}%` : "—"}</dd></div>
+        {deposit.opening_date && <div><dt className="text-[var(--cv-ink-muted)]">Opening date</dt>
+          <dd>{deposit.opening_date}</dd></div>}
         <div><dt className="text-[var(--cv-ink-muted)]">Maturity date</dt>
           <dd>{deposit.maturity_date ?? "—"}</dd></div>
       </dl>
 
-      {!editing && (
+      {!editing && !summary && (
         <div className="flex flex-wrap gap-2">
           {canAdd && <button type="button" className={button} onClick={onAdd}>Record FD transaction</button>}
           <button type="button" className={button} onClick={startEditing}>Edit FD details</button>

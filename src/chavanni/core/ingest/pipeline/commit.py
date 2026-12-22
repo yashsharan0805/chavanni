@@ -193,7 +193,7 @@ def _upsert_instrument(
         inst = replace(inst, kind=wanted_kind)
     row = _find_existing_instrument(conn, inst, fd_account_id)
     if inst.fd_account_key is not None and row is None:
-        return create_deposit(conn, inst.name, deposit_terms(inst.metadata))
+        return create_deposit(conn, inst.name, deposit_terms(inst.metadata), kind=inst.kind)
     if row is not None:
         stored_kind = str(row["kind"] or "")
         corrected = kind_for_isin(stored_kind, inst.isin or row["isin"])
@@ -784,7 +784,7 @@ def _import_transaction(
         )
 
     instrument_ids: dict[str, int] = {}
-    new_fd_ids: dict[tuple[int, str, str], tuple[int, str | None]] = {}
+    new_fd_ids: dict[tuple[int, str, str, str], tuple[int, str | None]] = {}
     problem_inst_keys = {
         d.instrument_key for d in preview.diff_events if d.status == "problem"
     }
@@ -802,7 +802,7 @@ def _import_transaction(
                 raise PreviewOutdatedError("The matching fixed deposit changed. Preview the file again.")
         if fd_account_id is not None and inst.fd_instrument_id is None and preview.fd_matches.get(inst_key) is None:
             terms = deposit_terms(inst.metadata)
-            identity = (fd_account_id, *deposit_identity(inst.name, terms.get("reference", "")))
+            identity = (fd_account_id, inst.kind, *deposit_identity(inst.name, terms.get("reference", "")))
             if saved := new_fd_ids.get(identity):
                 if saved[1] != terms.get("dedup_basis"):
                     raise PreviewOutdatedError("Two CSV accounts now point to one fixed deposit. Preview the file again.")

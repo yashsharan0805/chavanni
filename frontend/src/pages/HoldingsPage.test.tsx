@@ -47,6 +47,7 @@ const page = (
       onSelectInstrument={vi.fn()}
       onOpenManualPanel={vi.fn()}
       onOpenInbox={vi.fn()}
+      onAddSavings={vi.fn()}
       onEditEvent={done}
       onDeleteEvent={done}
       onBulkDeleteEvents={done}

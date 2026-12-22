@@ -42,6 +42,7 @@ from chavanni.core.ingest.pipeline.common import (
 from chavanni.core.ingest.pipeline.preview import (
     preview_statement,
 )
+from chavanni.core.ledger.cash import BANK_LEDGER_KINDS
 from chavanni.core.ledger.isin_history import instrument_group_ids
 from chavanni.core.ledger.mutations import (
     _save_ignored_instruments,
@@ -585,7 +586,7 @@ class _Replay:
             full, events=[full.events[i] for i in keep], snapshots=snapshots,
             instruments={
                 key: dataclasses.replace(inst, fd_instrument_id=ids[key])
-                if inst.kind == "fixed_deposit" and ids[key] in self.scope else inst
+                if inst.kind in BANK_LEDGER_KINDS and ids[key] in self.scope else inst
                 for key, inst in full.instruments.items()
             },
         )

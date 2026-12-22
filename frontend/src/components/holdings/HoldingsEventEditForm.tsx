@@ -56,7 +56,7 @@ export const HoldingsEventEditForm: React.FC<{
     setSaveKey(makeSaveKey());
   }, [editingEv?.id]);
   if (!editingEv) return null;
-  const unitFieldClass = editingEv.instrument_kind === "fixed_deposit" ? "hidden" : "block space-y-0.5";
+  const unitFieldClass = ["fixed_deposit", "savings_account"].includes(editingEv.instrument_kind ?? "") ? "hidden" : "block space-y-0.5";
   return (
             <form
               noValidate

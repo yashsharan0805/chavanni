@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import sqlite3
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -30,7 +31,12 @@ from chavanni.core.ingest.accounts import normalize_account_name
 from chavanni.core.ingest.instrument_kind import kind_for_isin
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ledger import corporate_actions as corp_actions
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
+from chavanni.core.ledger.cash import (
+    BANK_LEDGER_KINDS,
+    FIXED_DEPOSIT_KIND,
+    is_summary_deposit,
+    validate_bank_event,
+)
 from chavanni.core.ledger.engine import (
     compute_holdings,
     compute_reconcile,
@@ -45,6 +51,7 @@ from chavanni.core.ledger.fixed_deposits import (
     deposit_for_account,
     deposit_terms,
     earliest_deposit_date,
+    ensure_deposit_tracking,
     find_deposit,
     fixed_deposit_terms,
     masked_reference,
@@ -66,6 +73,11 @@ from chavanni.core.ledger.isin_history import (
 )
 from chavanni.core.ledger.models import (
     ZERO,
+    Account,
+    Instrument,
+    Ledger,
+    LedgerEvent,
+    ReplayResult,
     effective_instrument_kind,
 )
 from chavanni.core.ledger.mutations import (
@@ -156,6 +168,8 @@ from chavanni.web.schemas import (
     AccountDematChoiceDto,
     AccountDto,
     AccountFolioLinkDto,
+    BankAccountDto,
+    BankBalanceDto,
     BonusCreditPrefillDto,
     BulkDeleteEventsRequest,
     BulkDeleteEventsResponse,
@@ -203,7 +217,7 @@ search_router = APIRouter()
 
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 _ALLOWED_MANUAL_KINDS = frozenset(
-    {"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps", FIXED_DEPOSIT_KIND}
+    {"equity", "etf", "mutual_fund", "sgb", "epf", "ppf", "custom", "nps"} | BANK_LEDGER_KINDS
 )
 _ALLOWED_MANUAL_EVENTS = frozenset(
     {
@@ -934,34 +948,80 @@ def get_holding_detail(
     return ledger_cache.derived(ledger, key, build, key_check=key_check)
 
 
-def _fixed_deposit_details(ledger, replay, instrument_id: int, pan: str | None) -> list[FixedDepositDto]:
-    instrument = ledger.instruments[instrument_id]
-    if instrument.kind != FIXED_DEPOSIT_KIND:
-        return []
-    terms = deposit_terms(instrument.metadata)
-    withdrawals: dict[int, Decimal] = {}
+def _bank_account_rows(
+    ledger: Ledger, replay: ReplayResult, pan: str | None, *, instrument_id: int | None = None,
+) -> Iterator[tuple[Instrument, Account, BankBalanceDto, list[LedgerEvent], bool]]:
+    history: dict[tuple[int, int], list[LedgerEvent]] = {}
     for ev in ledger.listed_events:
-        if ev.instrument_id != instrument_id:
+        if instrument_id is not None and ev.instrument_id != instrument_id:
             continue
-        if ev.event_type == "WITHDRAWAL":
-            withdrawals[ev.account_id] = withdrawals.get(ev.account_id, ZERO) + ev.amount
-    return [
-        FixedDepositDto(
+        if ledger.instruments[ev.instrument_id].kind in BANK_LEDGER_KINDS:
+            history.setdefault((ev.account_id, ev.instrument_id), []).append(ev)
+    for (account_id, iid), state in replay.cash_balances.items():
+        if instrument_id is not None and iid != instrument_id:
+            continue
+        instrument = ledger.instruments[iid]
+        account = ledger.accounts.get(account_id)
+        if instrument.kind not in BANK_LEDGER_KINDS or account is None or (pan and account.owner_pan != pan):
+            continue
+        terms = deposit_terms(instrument.metadata)
+        summary = is_summary_deposit(instrument.kind, instrument.metadata)
+        if summary:
+            terms = {**terms, **state.fd_summary_terms}
+        events = history.get((account_id, iid), [])
+        as_of = state.valuation_date if summary else max((ev.trade_date for ev in events), default=None)
+        row = BankBalanceDto(
             account_id=account_id,
-            account_label=format_account_label(acc.institution, acc.external_id, acc.kind),
+            account_label=account.display_label,
             reference_masked=masked_reference(terms.get("reference", "")),
             rate_pct=terms.get("rate_pct"),
             maturity_date=terms.get("maturity_date"),
             principal=format_event_decimal(state.total_contributions, 2) if state.total_contributions else None,
-            interest_credited=format_event_decimal(state.taxable_interest, 2),
-            withdrawals=format_event_decimal(withdrawals.get(account_id, ZERO), 2),
+            interest_credited=None if summary else format_event_decimal(
+                state.taxable_interest + state.unknown_interest, 2
+            ),
+            withdrawals=None if summary else format_event_decimal(
+                sum((ev.amount for ev in events if ev.event_type == "WITHDRAWAL"), ZERO), 2
+            ),
             balance=format_event_decimal(state.balance, 2),
+            tracking="summary" if summary else "detailed",
+            as_of=as_of.isoformat() if as_of else None,
+            opening_date=terms.get("opening_date"),
+            reported_principal=terms.get("principal"),
+            projected_maturity_value=terms.get("projected_maturity_value"),
         )
-        for (account_id, iid), state in replay.cash_balances.items()
-        if iid == instrument_id
-        and (acc := ledger.accounts.get(account_id)) is not None
-        and (not pan or acc.owner_pan == pan)
+        yield instrument, account, row, events, not summary and state.returns_unknown
+
+
+def _fixed_deposit_details(
+    ledger: Ledger, replay: ReplayResult, instrument_id: int, pan: str | None,
+) -> list[FixedDepositDto]:
+    if ledger.instruments[instrument_id].kind != FIXED_DEPOSIT_KIND:
+        return []
+    return [
+        FixedDepositDto(**row.model_dump(), event_ids=[ev.id for ev in events])
+        for _, _, row, events, _ in _bank_account_rows(ledger, replay, pan, instrument_id=instrument_id)
     ]
+
+
+@router.get("/api/bank-accounts", response_model=list[BankAccountDto], tags=["portfolio"])
+def get_bank_accounts(
+    request: Request, conn: DbDep, pan_id: str | None = Query(default=None),
+) -> list[BankAccountDto]:
+    require_full_session(request, conn, get_config(request))
+    pan = _scope_pan(conn, pan_id)
+    ledger_cache = get_ledger_cache(request)
+    ledger = ledger_cache.get()
+    labels = {r["pan"]: r["label"] for r in conn.execute("SELECT pan, label FROM pans")}
+    rows = [
+        BankAccountDto(
+            **row.model_dump(),
+            instrument_id=instrument.id, name=instrument.name, kind=instrument.kind,
+            owner_label=labels.get(account.owner_pan), balance_incomplete=incomplete,
+        )
+        for instrument, account, row, _, incomplete in _bank_account_rows(ledger, ledger_cache.replay(ledger), pan)
+    ]
+    return sorted(rows, key=lambda row: (row.kind, row.account_label.casefold(), row.name.casefold()))
 
 
 @router.patch(
@@ -1480,14 +1540,14 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
         body.fd_reference or body.fd_rate_pct or body.fd_maturity_date or body.fd_instrument_id
     ):
         raise HTTPException(status_code=400, detail="FD details apply only to fixed deposits.")
-    if kind == FIXED_DEPOSIT_KIND and (raw_isin or raw_ticker):
+    if kind in BANK_LEDGER_KINDS and (raw_isin or raw_ticker):
         raise HTTPException(
-            status_code=400, detail="Use a name for the fixed deposit and leave ISIN and ticker blank."
+            status_code=400, detail="Use a name for the bank holding and leave ISIN and ticker blank."
         )
     existing_inst_id: int | None = None
     existing_inst_row = None
     try:
-        if kind not in ("nps", FIXED_DEPOSIT_KIND):
+        if kind != "nps" and kind not in BANK_LEDGER_KINDS:
             if raw_isin:
                 existing_inst_row = resolve_isin_row(conn, raw_isin)
             if existing_inst_row is None and raw_ticker and not raw_isin:
@@ -1613,9 +1673,9 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
         else:
             px_d = parse_event_decimal("price", body.price)
         fees_d = parse_event_decimal("fees", body.fees.strip() or "0")
-        if kind == FIXED_DEPOSIT_KIND:
-            validate_fixed_deposit_event(
-                ev_type, amount=amt_d, fees=fees_d, quantity=qty_d, price=px_d
+        if kind in BANK_LEDGER_KINDS:
+            validate_bank_event(
+                ev_type, amount=amt_d, fees=fees_d, quantity=qty_d, price=px_d, kind=kind,
             )
         validate_event_values(ev_type, qty_d, px_d, amt_d)
         if kind == "nps":
@@ -1739,7 +1799,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                 assert acc_row is not None
                 acc_id = int(acc_row["id"])
 
-                if kind == FIXED_DEPOSIT_KIND:
+                if kind in BANK_LEDGER_KINDS:
                     terms = fixed_deposit_terms(
                         body.fd_reference, body.fd_rate_pct, body.fd_maturity_date
                     )
@@ -1748,8 +1808,11 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                         if terms["reference"] and terms["reference"] != deposit_terms(inst["metadata"]).get("reference"):
                             raise ValueError("The FD reference does not match the selected deposit.")
                     else:
-                        inst = find_deposit(conn, acc_id, inst_name, terms["reference"])
+                        inst = find_deposit(
+                            conn, acc_id, inst_name, terms["reference"], kind=kind, summary=False,
+                        )
                     if inst is not None:
+                        ensure_deposit_tracking(inst, summary=False)
                         inst_id = int(inst["id"])
                         earliest = earliest_deposit_date(conn, acc_id, inst_id)
                         first_day = min(earliest, trade_d) if earliest is not None else trade_d
@@ -1764,7 +1827,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                             set_deposit_terms(conn, inst, merged)
                     else:
                         validate_maturity_date(terms.get("maturity_date"), trade_d)
-                        inst_id = create_deposit(conn, inst_name, terms)
+                        inst_id = create_deposit(conn, inst_name, terms, kind=kind)
                 else:
                     inst = None
                     if existing_inst_id is not None:

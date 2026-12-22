@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.mutations import parse_event_decimal
 
 # 1 year + 30-day grace so annual-interest FDs aren't flagged on the day interest is due or on leap years.
 FD_STALE_INTEREST_DAYS = 395
@@ -103,6 +104,36 @@ def earliest_deposit_date(
     return date.fromisoformat(str(row["first_date"]))
 
 
+def summary_terms(row: Mapping[str, str], *, as_of: date) -> dict[str, str]:
+    terms = fixed_deposit_terms(
+        None, row.get("annual_rate_pct"), row.get("maturity_date")
+    )
+    terms.pop("reference")
+    if opened := row.get("opening_date"):
+        try:
+            opening_date = date.fromisoformat(opened)
+        except ValueError as exc:
+            raise ValueError("Enter the opening date in YYYY-MM-DD format.") from exc
+        if opening_date.isoformat() != opened or opening_date > as_of:
+            raise ValueError("The opening date must be YYYY-MM-DD and on or before the as-of date.")
+        if terms.get("maturity_date", opened) < opened:
+            raise ValueError("The maturity date must be on or after the opening date.")
+        terms["opening_date"] = opened
+    for key in ("principal", "projected_maturity_value"):
+        if value := row.get(key):
+            parsed = parse_event_decimal(key, value)
+            if parsed < 0:
+                raise ValueError(f"{key} must be zero or greater.")
+            terms[key] = format(parsed.normalize(), "f")
+    return terms
+
+
+def bank_event_basis(basis: str, detail: Mapping[str, Any]) -> str:
+    if "fd_summary_terms" in detail:
+        return f"{basis}:{json.dumps(detail['fd_summary_terms'], sort_keys=True)}"
+    return basis
+
+
 def deposit_terms(metadata: Mapping[str, Any] | str) -> dict[str, str]:
     if isinstance(metadata, str):
         metadata = json.loads(metadata)
@@ -121,6 +152,9 @@ def find_deposit(
     account_id: int | None,
     name: str,
     reference: str,
+    *,
+    kind: str = FIXED_DEPOSIT_KIND,
+    summary: bool | None = None,
 ) -> sqlite3.Row | None:
     if account_id is None:
         return None
@@ -135,13 +169,35 @@ def find_deposit(
           AND {_ACTIVE_EVENT_EXISTS}
         ORDER BY i.id LIMIT 2
         """,
-        (FIXED_DEPOSIT_KIND, reference, reference, reference, name, account_id),
+        (kind, reference, reference, reference, name, account_id),
     ).fetchall()
     if len(found) > 1:
         raise ValueError(
             "More than one deposit matches. Select the deposit or enter its unique FD reference."
         )
-    return found[0] if found else None
+    if found:
+        if summary is not None:
+            ensure_deposit_tracking(found[0], summary=summary)
+        return found[0]
+    if kind == FIXED_DEPOSIT_KIND and summary is not None:
+        # A missing receipt reference on either side can hide a match to the other mode.
+        ambiguous = conn.execute(
+            f"""
+            SELECT 1 FROM instruments i
+            WHERE i.kind = ? AND lower(i.name) = lower(?)
+              AND (? = '' OR COALESCE(json_extract(i.metadata, '$.fixed_deposit.reference'), '') = '')
+              AND (COALESCE(json_extract(i.metadata, '$.fixed_deposit.tracking'), '') = 'summary') != ?
+               AND {_ACTIVE_EVENT_EXISTS}
+            LIMIT 1
+            """,
+            (kind, name, reference, summary, account_id),
+        ).fetchone()
+        if ambiguous:
+            raise ValueError(
+                "An FD with this name is already tracked in a different mode. "
+                "Use its original mode, or give the new deposit a distinct name."
+            )
+    return None
 
 
 def find_ignored_deposit_id(
@@ -150,8 +206,10 @@ def find_ignored_deposit_id(
     name: str,
     reference: str,
     ignored_ids: set[int],
+    *,
+    kind: str = FIXED_DEPOSIT_KIND,
 ) -> int | None:
-    """Return the newest ignored FD instrument id matching this account and reference/name."""
+    """Return the newest ignored bank instrument id matching this account and reference/name."""
     if account_id is None or not ignored_ids:
         return None
     marks = ",".join("?" for _ in ignored_ids)
@@ -166,7 +224,7 @@ def find_ignored_deposit_id(
           AND EXISTS (SELECT 1 FROM ledger_events le WHERE le.instrument_id = i.id AND le.account_id = ?)
         ORDER BY i.id DESC LIMIT 1
         """,
-        (FIXED_DEPOSIT_KIND, *sorted(ignored_ids), reference, reference, reference, name, account_id),
+        (kind, *sorted(ignored_ids), reference, reference, reference, name, account_id),
     ).fetchone()
     return int(row["id"]) if row is not None else None
 
@@ -180,12 +238,13 @@ def deposit_identity(name: str, reference: str) -> tuple[str, str]:
 
 
 def create_deposit(
-    conn: sqlite3.Connection, name: str, terms: Mapping[str, str], *, dedup_basis: str | None = None,
+    conn: sqlite3.Connection, name: str, terms: Mapping[str, str], *,
+    dedup_basis: str | None = None, kind: str = FIXED_DEPOSIT_KIND,
 ) -> int:
     details = {**terms, "dedup_basis": dedup_basis or terms.get("dedup_basis") or new_deposit_basis()}
     return int(conn.execute(
         "INSERT INTO instruments (kind, name, metadata) VALUES (?, ?, ?)",
-        (FIXED_DEPOSIT_KIND, name, json.dumps({"fixed_deposit": details})),
+        (kind, name, json.dumps({"fixed_deposit": details})),
     ).lastrowid)
 
 
@@ -193,19 +252,30 @@ def set_deposit_terms(conn: sqlite3.Connection, instrument: sqlite3.Row, terms: 
     metadata = json.loads(instrument["metadata"])
     previous = deposit_terms(metadata)
     metadata["fixed_deposit"] = {
+        **({"tracking": "summary"} if previous.get("tracking") == "summary" else {}),
         **terms, "dedup_basis": previous.get("dedup_basis") or deposit_dedup_key(instrument["name"], ""),
     }
     conn.execute("UPDATE instruments SET metadata = ? WHERE id = ?", (json.dumps(metadata), instrument["id"]))
 
 
-def deposit_for_account(conn: sqlite3.Connection, account_id: int, instrument_id: int) -> sqlite3.Row:
+def ensure_deposit_tracking(instrument: sqlite3.Row, *, summary: bool) -> None:
+    if (deposit_terms(instrument["metadata"]).get("tracking") == "summary") != summary:
+        raise ValueError(
+            "This FD is already tracked in a different mode. "
+            "Use its original mode or a distinct account or deposit identity."
+        )
+
+
+def deposit_for_account(
+    conn: sqlite3.Connection, account_id: int, instrument_id: int, *, kind: str = FIXED_DEPOSIT_KIND,
+) -> sqlite3.Row:
     row = conn.execute(
         f"""
         SELECT i.* FROM instruments i JOIN accounts a ON a.id = ? AND a.status = 'active'
         WHERE i.id = ? AND i.kind = ?
           AND {_ACTIVE_EVENT_EXISTS}
         """,
-        (account_id, instrument_id, FIXED_DEPOSIT_KIND, account_id),
+        (account_id, instrument_id, kind, account_id),
     ).fetchone()
     if row is None:
         raise LookupError("Fixed deposit not found in this account.")
@@ -226,8 +296,10 @@ def fd_balance_estimate_reason(
     inst = ledger.instruments.get(instrument_id)
     if inst is None or inst.kind != FIXED_DEPOSIT_KIND:
         return None
-    cut = as_of or ledger.as_of
     terms = deposit_terms(inst.metadata)
+    if terms.get("tracking") == "summary":
+        return None
+    cut = as_of or ledger.as_of
     maturity_str = terms.get("maturity_date")
     if maturity_str:
         try:

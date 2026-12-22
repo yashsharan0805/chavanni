@@ -373,3 +373,56 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
   await page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: "Holdings" }).click();
   await expect(page.getByRole("row", { name: /Example Bank FD Rolling.*0042/ })).toContainText("₹20,410");
 });
+
+test("uses the bank tab to enter savings and upload a dated FD balance", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page, "/holdings");
+  await page.getByRole("button", { name: "Bank accounts", exact: true }).click();
+  const bank = page.getByRole("region", { name: "Bank accounts", exact: true });
+  await bank.getByRole("button", { name: "Add savings transaction" }).click();
+  const panel = page.getByRole("complementary", { name: "Add manual transaction or asset" });
+  await expect(panel.getByLabel("Asset kind")).toHaveValue("savings_account");
+  const owner = await panel.getByLabel("Owner PAN").inputValue();
+  await panel.getByLabel("Instrument name").fill("Browser Savings");
+  await panel.getByLabel("Account name (optional)").fill("Browser Bank");
+  await panel.getByLabel("Trade date").fill("2026-04-10");
+  await panel.getByLabel("Deposit amount").fill("505.63");
+  await panel.getByRole("button", { name: "Save transaction" }).click();
+  const savings = bank.getByRole("article").filter({ hasText: "Browser Savings" });
+  await expect(savings).toContainText("505.63");
+  await bank.getByRole("button", { name: "Detailed", exact: true }).click();
+  await expect(savings).toContainText("Deposits recorded");
+  await savings.getByRole("button", { name: "Record transaction" }).click();
+  await expect(panel.getByLabel("Instrument name")).toHaveValue("Browser Savings");
+  await panel.getByLabel("Event type").selectOption("INTEREST");
+  await panel.getByLabel("Trade date").fill("2026-05-13");
+  await panel.getByLabel("Interest amount").fill("1.28");
+  await panel.getByRole("button", { name: "Save transaction" }).click();
+  await expect(savings).toContainText("506.91");
+  await bank.getByRole("button", { name: "Upload FD summary" }).click();
+  await expect(page.getByLabel("Format override")).toHaveValue("fd_summary_csv");
+  await expect(page.getByLabel("CAS PDF password", { exact: false })).toHaveCount(0);
+  const csv = [
+    "account,pan,name,as_of,balance,fd_reference,principal,projected_maturity_value",
+    `Browser Bank,${owner},Browser Snapshot,2026-05-15,1108.32,FD-0128,1100,1145.60`,
+  ].join("\n");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "fd-snapshot.csv", mimeType: "text/csv", buffer: Buffer.from(csv),
+  });
+  await page.getByRole("button", { name: "Preview diff" }).click();
+  await expect(page.getByRole("heading", { name: "Diff preview: fd-snapshot.csv" })).toBeVisible();
+  await page.getByRole("button", { name: "Commit 1 FD snapshot", exact: true }).click();
+  await expect(page.getByText(/Committed 1 file: 1 FD snapshot saved/)).toBeVisible();
+  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Holdings" }).click();
+  await page.getByRole("button", { name: "Bank accounts", exact: true }).click();
+  const fd = bank.getByRole("article").filter({ hasText: "Browser Snapshot" });
+  await expect(fd).toContainText("Bank balance as of 2026-05-15");
+  await expect(fd).toContainText("1,108.32");
+  await bank.getByRole("button", { name: "Detailed", exact: true }).click();
+  await expect(fd).toContainText("Projected maturity value");
+  await expect(fd.getByText("Interest credited", { exact: true })).toHaveCount(0);
+  await fd.getByRole("button", { name: "View snapshots" }).click();
+  const deposit = page.getByRole("region", { name: /Fixed deposit details.*Browser Bank/ });
+  await expect(deposit).toContainText("Bank snapshot as of 2026-05-15");
+  await expect(deposit.getByRole("button", { name: "Record FD transaction" })).toHaveCount(0);
+});

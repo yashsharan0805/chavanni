@@ -178,17 +178,22 @@ def commit_blockers(
 def _find_existing_instrument(
     conn: sqlite3.Connection, inst: ParsedInstrument, fd_account_id: int | None = None,
 ) -> sqlite3.Row | None:
-    if inst.kind == "fixed_deposit":
+    if inst.fd_account_key is not None or inst.fd_instrument_id is not None:
         if inst.fd_instrument_id is not None:
             return conn.execute(
-                "SELECT * FROM instruments WHERE id = ? AND kind = 'fixed_deposit'",
-                (inst.fd_instrument_id,),
+                "SELECT * FROM instruments WHERE id = ? AND kind = ?",
+                (inst.fd_instrument_id, inst.kind),
             ).fetchone()
-        from chavanni.core.ledger.fixed_deposits import deposit_terms, find_deposit
+        from chavanni.core.ledger.fixed_deposits import (
+            deposit_terms,
+            find_deposit,
+        )
 
+        terms = deposit_terms(inst.metadata)
         try:
             return find_deposit(
-                conn, fd_account_id, inst.name, deposit_terms(inst.metadata).get("reference", ""),
+                conn, fd_account_id, inst.name, terms.get("reference", ""), kind=inst.kind,
+                summary=terms.get("tracking") == "summary",
             )
         except ValueError as exc:
             raise IngestionError(str(exc)) from exc

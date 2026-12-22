@@ -933,16 +933,33 @@ class BonusCreditPrefillDto(BaseModel):
     account_labels: list[str] = Field(default_factory=list)
 
 
-class FixedDepositDto(BaseModel):
+class BankBalanceDto(BaseModel):
     account_id: int
     account_label: str
     reference_masked: str | None
     rate_pct: str | None
     maturity_date: str | None
     principal: str | None
-    interest_credited: str
-    withdrawals: str
+    interest_credited: str | None
+    withdrawals: str | None
     balance: str
+    tracking: Literal["summary", "detailed"] = "detailed"
+    as_of: str | None = None
+    opening_date: str | None = None
+    reported_principal: str | None = None
+    projected_maturity_value: str | None = None
+
+
+class FixedDepositDto(BankBalanceDto):
+    event_ids: list[int]
+
+
+class BankAccountDto(BankBalanceDto):
+    instrument_id: int
+    kind: Literal["fixed_deposit", "savings_account"]
+    name: str
+    owner_label: str | None = None
+    balance_incomplete: bool = False
 
 
 class FixedDepositTermsRequest(BaseModel):

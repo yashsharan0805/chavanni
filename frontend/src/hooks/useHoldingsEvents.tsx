@@ -22,7 +22,7 @@ export function useHoldingsEvents({
   onDeleteEvent,
 }: {
   events: RecentEventDto[];
-  subTab: "positions" | "lots" | "events";
+  subTab: "positions" | "lots" | "events" | "bank";
   privacy: boolean;
   scopeKey: string;
   onDeleteEvent: (eventId: number, confirmShortfall?: boolean) => Promise<void>;
@@ -192,7 +192,7 @@ export function useHoldingsEvents({
         id: "quantity",
         accessorFn: (r) => Number(r.quantity),
         header: "Units",
-        cell: ({ row }) => row.original.instrument_kind === "fixed_deposit" ? "—" : (
+        cell: ({ row }) => ["fixed_deposit", "savings_account"].includes(row.original.instrument_kind ?? "") ? "—" : (
           <span className="inline-flex flex-col items-end">
             <span>{Number(row.original.quantity).toFixed(4)}</span>
             {row.original.statement_note && (
@@ -207,7 +207,7 @@ export function useHoldingsEvents({
         id: "price",
         accessorFn: (r) => Number(r.price),
         header: "Price",
-        cell: ({ row }) => row.original.instrument_kind === "fixed_deposit" ? "—" : (
+        cell: ({ row }) => ["fixed_deposit", "savings_account"].includes(row.original.instrument_kind ?? "") ? "—" : (
           <Money value={row.original.price} privacy={privacy} decimals={2} />
         ),
       },
@@ -260,9 +260,11 @@ export function useHoldingsEvents({
                 title={
                   ev.nps_scheme_change
                     ? "Scheme change rows can't be edited; delete the change and enter it again"
-                    : "Edit transaction"
+                    : ev.instrument_kind === "fixed_deposit" && ev.event_type === "VALUATION"
+                      ? "Upload a corrected FD summary to change this balance"
+                      : "Edit transaction"
                 }
-                disabled={ev.nps_scheme_change}
+                disabled={ev.nps_scheme_change || (ev.instrument_kind === "fixed_deposit" && ev.event_type === "VALUATION")}
                 onClick={() => {
                   if (ev.nps_scheme_change) return;
                   setConfirmDeleteEvId(null);

@@ -16,6 +16,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   scheduledJobs = [],
   staleChips = [],
   activeSubTab,
+  initialSourceKind,
   focusJob = null,
   onChangeSubTab,
   privacy,
@@ -28,7 +29,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   onReverseImport,
   onRunJob,
 }) => {
-  const s = useInboxImport({ onPreview, onRereadImport, onCommit, onBatchComplete, pans });
+  const s = useInboxImport({ onPreview, onRereadImport, onCommit, onBatchComplete, pans, initialSourceKind });
   const [localSubTab, setLocalSubTab] = useState<InboxSubTab>("upload");
   const subTab = activeSubTab ?? localSubTab;
   const setSubTab = (next: InboxSubTab) => {

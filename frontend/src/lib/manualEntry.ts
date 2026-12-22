@@ -33,6 +33,8 @@ export function instrumentNamePlaceholder(kind: string): string {
       return "e.g. EPF account";
     case "ppf":
       return "e.g. PPF account";
+    case "savings_account":
+      return "e.g. Everyday Savings";
     case "fixed_deposit":
       return "e.g. Example Bank FD 1";
     case "custom":
@@ -80,6 +82,7 @@ export function manualFieldPlan(kind: string, eventType: string): ManualFieldPla
       quantityLabel: "Quantity",
       amountLabel:
         (kind === "fixed_deposit" ? FIXED_DEPOSIT_AMOUNT_LABELS[ev] : undefined) ??
+        (kind === "savings_account" && ev === "CONTRIBUTION" ? "Deposit amount (₹)" : undefined) ??
         CASH_AMOUNT_LABELS[ev] ??
         "Amount (₹)",
       amountRequired: true,

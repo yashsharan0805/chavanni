@@ -313,6 +313,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Bank Accounts */
+        get: operations["get_bank_accounts_api_bank_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/fixed-deposits/{instrument_id}": {
         parameters: {
             query?: never;
@@ -1733,6 +1750,57 @@ export interface components {
              * @default true
              */
             verified: boolean;
+        };
+        /** BankAccountDto */
+        BankAccountDto: {
+            /** Account Id */
+            account_id: number;
+            /** Account Label */
+            account_label: string;
+            /** Reference Masked */
+            reference_masked: string | null;
+            /** Rate Pct */
+            rate_pct: string | null;
+            /** Maturity Date */
+            maturity_date: string | null;
+            /** Principal */
+            principal: string | null;
+            /** Interest Credited */
+            interest_credited: string | null;
+            /** Withdrawals */
+            withdrawals: string | null;
+            /** Balance */
+            balance: string;
+            /**
+             * Tracking
+             * @default detailed
+             * @enum {string}
+             */
+            tracking: "summary" | "detailed";
+            /** As Of */
+            as_of?: string | null;
+            /** Opening Date */
+            opening_date?: string | null;
+            /** Reported Principal */
+            reported_principal?: string | null;
+            /** Projected Maturity Value */
+            projected_maturity_value?: string | null;
+            /** Instrument Id */
+            instrument_id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fixed_deposit" | "savings_account";
+            /** Name */
+            name: string;
+            /** Owner Label */
+            owner_label?: string | null;
+            /**
+             * Balance Incomplete
+             * @default false
+             */
+            balance_incomplete: boolean;
         };
         /** Body_api_import_preview_api_imports_preview_post */
         Body_api_import_preview_api_imports_preview_post: {
@@ -3249,11 +3317,27 @@ export interface components {
             /** Principal */
             principal: string | null;
             /** Interest Credited */
-            interest_credited: string;
+            interest_credited: string | null;
             /** Withdrawals */
-            withdrawals: string;
+            withdrawals: string | null;
             /** Balance */
             balance: string;
+            /**
+             * Tracking
+             * @default detailed
+             * @enum {string}
+             */
+            tracking: "summary" | "detailed";
+            /** As Of */
+            as_of?: string | null;
+            /** Opening Date */
+            opening_date?: string | null;
+            /** Reported Principal */
+            reported_principal?: string | null;
+            /** Projected Maturity Value */
+            projected_maturity_value?: string | null;
+            /** Event Ids */
+            event_ids: number[];
         };
         /** FixedDepositTermsRequest */
         FixedDepositTermsRequest: {
@@ -7439,6 +7523,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HoldingDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bank_accounts_api_bank_accounts_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankAccountDto"][];
                 };
             };
             /** @description Validation Error */
