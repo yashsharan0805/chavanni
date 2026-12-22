@@ -359,10 +359,10 @@ export function eventEditHint(
     const checked = checkPlainDecimal(text, field);
     if (!checked.ok) return checked.error;
   }
-  if (instrumentKind === "fixed_deposit") {
+  if (instrumentKind === "fixed_deposit" || instrumentKind === "savings_account") {
     return isPositive(toDec(changed.amount ?? original.amount))
       ? null
-      : "Enter a fixed-deposit amount greater than zero.";
+      : `Enter a ${instrumentKind === "fixed_deposit" ? "fixed-deposit" : "savings-account"} amount greater than zero.`;
   }
   const evType = (draft.event_type || original.event_type).trim().toUpperCase();
   const typeChanged = evType !== original.event_type.trim().toUpperCase();

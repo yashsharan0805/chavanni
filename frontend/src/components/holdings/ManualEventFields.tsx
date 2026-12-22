@@ -107,6 +107,7 @@ export const ManualEventFields: React.FC<{
               <option value="epf">EPF</option>
               <option value="ppf">PPF</option>
               <option value="fixed_deposit">Fixed Deposit</option>
+              <option value="savings_account">Savings Account</option>
               <option value="custom">Custom Asset</option>
             </select>
           </label>

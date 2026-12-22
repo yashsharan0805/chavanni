@@ -247,6 +247,7 @@ export const App: React.FC = () => {
     if (tab === "upload" || tab === "history" || tab === "jobs") return tab;
     return "upload";
   });
+  const [inboxSourceKind, setInboxSourceKind] = useState("");
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const hashQuery = window.location.hash.includes("?")
@@ -1189,7 +1190,21 @@ export const App: React.FC = () => {
                 setHoldingsNotice(null);
                 setManualPanelOpen(true);
               }}
-              onOpenInbox={() => {
+              onAddSavings={(account) => {
+                const pan = meta?.accounts?.find((row) => row.id === account?.account_id)?.owner_pan;
+                setSelectedInstrumentId(null);
+                setPendingFmvOpen(false);
+                setHoldingsNotice(null);
+                setManualPrefill({
+                  kind: "savings_account", name: account?.name ?? "", isin: "", ticker: "", price: "",
+                  account: account && pan ? { id: account.account_id, pan } : undefined,
+                });
+                setManualPanelOpen(true);
+              }}
+              onOpenInbox={(sourceKind) => {
+                setInboxSourceKind(sourceKind ?? "");
+                setInboxSubTab("upload");
+                setInboxJob(null);
                 setSelectedInstrumentId(null);
                 setPendingFmvOpen(false);
                 setManualPanelOpen(false);
@@ -1244,6 +1259,7 @@ export const App: React.FC = () => {
               scheduledJobs={settingsSummary?.scheduled_jobs || []}
               staleChips={overview?.freshness_chips.filter((c) => c.stale) || []}
               activeSubTab={inboxSubTab}
+              initialSourceKind={inboxSourceKind}
               focusJob={inboxJob}
               onChangeSubTab={(next) => {
                 setInboxSubTab(next);

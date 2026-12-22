@@ -54,7 +54,7 @@ from chavanni.core.ingest.models import (
 )
 from chavanni.core.ingest.parsers.chavanni_csv import ALLOWED_EVENT_TYPES, ALLOWED_KINDS
 from chavanni.core.ledger.account_links import account_role_of_fields
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, validate_fixed_deposit_event
+from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, FIXED_DEPOSIT_KIND, validate_bank_event
 from chavanni.core.ledger.corporate_actions import (
     MAX_RATIO_PART,
     MIN_RATIO_PART,
@@ -1168,6 +1168,7 @@ def _convert_events(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
 
 def _validate_archive_custom(tables: dict[str, list[dict[str, Any]]]) -> None:
     """Custom assets are counted in units: refuse an archive row that is only an amount."""
+    from chavanni.core.ledger.fixed_deposits import deposit_terms, summary_terms
     from chavanni.core.ledger.mutations import (
         custom_valuation_price,
         validate_custom_amount_present,
@@ -1180,7 +1181,7 @@ def _validate_archive_custom(tables: dict[str, list[dict[str, Any]]]) -> None:
         validated_detail_number,
     )
 
-    inst_kind = {int(r["id"]): str(r["kind"]) for r in tables["instruments"]}
+    instruments = {int(r["id"]): r for r in tables["instruments"]}
     active_accounts = {
         int(r["id"])
         for r in tables["accounts"]
@@ -1217,15 +1218,25 @@ def _validate_archive_custom(tables: dict[str, list[dict[str, Any]]]) -> None:
             raise IngestionError(
                 f"ledger_events.csv: row #{row['id']} ({event_type}): {exc}"
             ) from exc
-        kind = inst_kind.get(int(row["instrument_id"]))
-        if kind == FIXED_DEPOSIT_KIND:
+        instrument = instruments.get(int(row["instrument_id"]), {})
+        kind = str(instrument.get("kind", ""))
+        if kind in BANK_LEDGER_KINDS:
             try:
-                validate_fixed_deposit_event(
+                summary = kind == FIXED_DEPOSIT_KIND and (
+                    deposit_terms(instrument["metadata"]).get("tracking") == "summary"
+                )
+                if summary:
+                    terms = detail_obj.get("fd_summary_terms") if isinstance(detail_obj, dict) else None
+                    if not isinstance(terms, dict) or not all(isinstance(v, str) for v in terms.values()):
+                        raise ValueError("An FD summary snapshot needs valid bank-reported terms.")
+                    summary_terms({**terms, "annual_rate_pct": terms.get("rate_pct", "")},
+                                  as_of=date.fromisoformat(row["trade_date"]))
+                validate_bank_event(
                     event_type,
                     amount=Decimal(str(row["amount"])),
                     fees=Decimal(str(row["fees"])),
                     quantity=Decimal(str(row["quantity"])),
-                    price=Decimal(str(row["price"])),
+                    price=Decimal(str(row["price"])), kind=kind, summary=summary,
                 )
             except (ValueError, ArithmeticError) as exc:
                 raise IngestionError(

@@ -10,7 +10,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any, NamedTuple
 
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, SAVINGS_KIND
 from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     DEMAT_LINK_UNVERIFIED,
@@ -191,6 +191,8 @@ def classify_asset_label(
     text = f"{category or ''} {sub_category or ''} {name} {ticker or ''}".lower()
     if kind == FIXED_DEPOSIT_KIND:
         return "Fixed Deposits"
+    if kind == SAVINGS_KIND:
+        return "Savings Accounts"
     if kind in ("epf", "ppf"):
         return "Provident & Fixed (EPF/PPF)"
     if kind == "nps":
@@ -776,6 +778,7 @@ class CashBalanceState:
     valuation_offset: Decimal = ZERO
     valuation_date: date | None = None
     valuation_note: str | None = None
+    fd_summary_terms: dict[str, str] = field(default_factory=dict)
     # Returns (XIRR/TWR) are unknown when a stated balance left money unplaced.
     returns_unknown: bool = False
     # A stated balance differed from the rows at its date.

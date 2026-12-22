@@ -70,7 +70,10 @@ export const HoldingDetailTransactions: React.FC<{
   onDeleteEvent,
 }) => (
           <div className="space-y-1.5">
-            <h4 className="font-semibold text-[13px]">Transactions ({detail.events.length})</h4>
+            <h4 className="font-semibold text-[13px]">
+              {detail.fixed_deposits?.some((deposit) => deposit.tracking === "summary")
+                ? "Balance snapshots" : "Transactions"} ({detail.events.length})
+            </h4>
             {mutErr && (
               <div
                 role="alert"
@@ -138,7 +141,10 @@ export const HoldingDetailTransactions: React.FC<{
                           {ev.trade_date}
                         </td>
                         <td className="text-[10.5px] sm:text-[11px]">
-                          <span className="break-words">{ev.event_type}</span>
+                          <span className="break-words">
+                            {detail.holding.kind === "fixed_deposit" && ev.event_type === "VALUATION"
+                              ? "Bank balance" : ev.event_type}
+                          </span>
                           <span className="block text-[10px] text-[var(--cv-ink-muted)] [overflow-wrap:anywhere]">
                             {accountNameWithOwner(ev.account_label, ev.owner_pan)}
                           </span>
@@ -146,7 +152,7 @@ export const HoldingDetailTransactions: React.FC<{
                         <td className="num whitespace-nowrap">
                           <span className="inline-flex flex-col items-end">
                             <span>
-                              {detail.holding.kind === "fixed_deposit"
+                              {["fixed_deposit", "savings_account"].includes(detail.holding.kind ?? "")
                                 ? "—"
                                 : Number.isFinite(Number(ev.quantity))
                                   ? Number(ev.quantity).toFixed(3)
@@ -195,9 +201,11 @@ export const HoldingDetailTransactions: React.FC<{
                               title={
                                 ev.nps_scheme_change
                                   ? "Scheme change rows can't be edited; delete the change and enter it again"
-                                  : "Edit transaction"
+                                  : detail.holding.kind === "fixed_deposit" && ev.event_type === "VALUATION"
+                                    ? "Upload a corrected FD summary to change this balance"
+                                    : "Edit transaction"
                               }
-                              disabled={ev.nps_scheme_change}
+                              disabled={ev.nps_scheme_change || (detail.holding.kind === "fixed_deposit" && ev.event_type === "VALUATION")}
                               onClick={() => {
                                 if (ev.nps_scheme_change) return;
                                 setMutErr(null);
