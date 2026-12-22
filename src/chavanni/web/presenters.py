@@ -54,7 +54,7 @@ from chavanni.core.ledger.quality import (
 from chavanni.core.pans import pan_for_id, pan_ids
 from chavanni.core.rounding import to_paisa
 from chavanni.core.settings import (
-    get_app_settings,
+    effective_staleness_days,
 )
 from chavanni.core.sgb import (
     effective_sgb_details,
@@ -372,14 +372,7 @@ def _quality_dto(q, *, pan_id: str | None = None, instrument_id: int | None = No
 
 def _staleness_limits(conn, cfg: Config) -> dict[str, int]:
     """The live Settings limits, in calendar days, the way the freshness chips read them."""
-    prefs = get_app_settings(conn)
-    return {
-        "amfi_nav": int(prefs.get("staleness_nav_days", cfg.staleness_days.get("amfi_nav", 3))),
-        "nse_bhavcopy": int(
-            prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4))
-        ),
-        "mf_portfolios": int(cfg.staleness_days.get("mf_portfolios", 40)),
-    }
+    return effective_staleness_days(conn, cfg)
 
 
 def _event_amount_detail(ev: LedgerEvent, key: str) -> str | None:

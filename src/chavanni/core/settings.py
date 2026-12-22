@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from chavanni.core.config import DEFAULT_STALENESS_DAYS
 from chavanni.core.db.connect import write_tx
 from chavanni.core.feeds.lookups import PER_HOLDING_LOOKUPS_KEY
 from chavanni.core.ingest.accounts import normalize_account_name
@@ -27,6 +28,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
     "staleness_broker_days": "35",
     "staleness_nav_days": "3",
     "staleness_bhavcopy_days": "4",
+    "staleness_chavanni_csv_days": "90",
+    "staleness_mf_portfolios_days": "40",
     IGNORED_INSTRUMENTS_KEY: "[]",
     # When "false", feeds never send a request that names a held fund or ticker (mfapi.in per
     # scheme, Yahoo per ticker); only bulk files that are the same for everyone are downloaded.
@@ -41,6 +44,17 @@ for _spec in SCHEDULED_JOBS:
     DEFAULT_SETTINGS[_cron_k] = _spec.default_cron
 
 ALLOWED_SETTING_KEYS = frozenset(DEFAULT_SETTINGS.keys())
+
+# Live Settings keys that override one or more config.toml staleness_days keys. A saved
+# Settings value wins over config.toml; when none is saved, config.toml wins over defaults.
+STALENESS_SETTING_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
+    "staleness_cas_days": ("cas_cams", "cas_kfintech"),
+    "staleness_broker_days": ("zerodha_tradebook", "cdsl_dpc9"),
+    "staleness_nav_days": ("amfi_nav",),
+    "staleness_bhavcopy_days": ("nse_bhavcopy",),
+    "staleness_chavanni_csv_days": ("chavanni_csv",),
+    "staleness_mf_portfolios_days": ("mf_portfolios",),
+}
 
 
 def _hash_mcp_token(raw_token: str) -> str:
@@ -59,6 +73,53 @@ def get_app_settings(conn: sqlite3.Connection) -> dict[str, str]:
         if key in ALLOWED_SETTING_KEYS:
             out[key] = str(r["value"])
     return out
+
+
+def effective_staleness_days(conn: sqlite3.Connection, cfg: Config) -> dict[str, int]:
+    """Effective per-source staleness limits: saved Settings > config.toml > defaults."""
+    limits = dict(DEFAULT_STALENESS_DAYS)
+    limits.update({str(k): max(1, int(v)) for k, v in cfg.staleness_days.items()})
+    keys = tuple(STALENESS_SETTING_CONFIG_KEYS)
+    placeholders = ",".join("?" for _ in keys)
+    stored: dict[str, int] = {}
+    for row in conn.execute(
+        f"SELECT key, value, updated_at FROM app_settings WHERE key IN ({placeholders})", keys
+    ):
+        key, value, updated_at = str(row[0]), int(row[1]), str(row[2])
+        # 001_initial.sql seeds the original four settings with default values. Those rows mean
+        # "never changed in Settings", so config.toml still wins until the user saves a value.
+        if (
+            updated_at == "2026-01-01T00:00:00+00:00"
+            and str(value) == DEFAULT_SETTINGS.get(key)
+        ):
+            continue
+        stored[key] = max(1, value)
+    for setting_key, config_keys in STALENESS_SETTING_CONFIG_KEYS.items():
+        if setting_key in stored:
+            days = stored[setting_key]
+            for config_key in config_keys:
+                limits[config_key] = days
+    return limits
+
+
+def get_effective_app_settings(conn: sqlite3.Connection, cfg: Config) -> dict[str, str]:
+    """App settings for display, with staleness values showing effective config fallbacks."""
+    prefs = get_app_settings(conn)
+    limits = effective_staleness_days(conn, cfg)
+    for setting_key, config_keys in STALENESS_SETTING_CONFIG_KEYS.items():
+        prefs[setting_key] = str(limits[config_keys[0]])
+    return prefs
+
+
+def source_staleness_limit(source_kind: str, limits: Mapping[str, int]) -> int:
+    """One source's effective limit, with grouped CAS/broker fallbacks for other variants."""
+    if source_kind.startswith("cas_"):
+        return int(limits.get(source_kind, limits.get("cas_cams", limits.get("cas", 35))))
+    if source_kind in ("zerodha_tradebook", "cdsl_dpc9"):
+        return int(
+            limits.get(source_kind, limits.get("zerodha_tradebook", limits.get("broker", 35)))
+        )
+    return int(limits.get(source_kind, 35))
 
 
 def normalize_setting_value(key: str, value: object) -> str:

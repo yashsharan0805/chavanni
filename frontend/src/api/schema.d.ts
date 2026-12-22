@@ -4832,6 +4832,10 @@ export interface components {
             trade_date: string;
             /** Fd Reference */
             fd_reference?: string | null;
+            /** Fd Rate Pct */
+            fd_rate_pct?: string | null;
+            /** Fd Maturity Date */
+            fd_maturity_date?: string | null;
             /** Fd Instrument Id */
             fd_instrument_id?: number | null;
             /**

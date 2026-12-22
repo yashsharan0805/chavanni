@@ -49,8 +49,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every pul
 Releases are created by pushing a version tag; nothing is published from a branch. Update `CHANGELOG.md` with a concise release section for the version, keep the version in sync in `pyproject.toml`, `uv.lock`, `src/chavanni/__init__.py`, and `frontend/package.json`, commit to `main` after CI passes, then push the tag:
 
 ```bash
-git tag -a v0.3.3 -m "Chavanni 0.3.3"
-git push origin v0.3.3
+git tag -a v0.3.4 -m "Chavanni 0.3.4"
+git push origin v0.3.4
 ```
 
 Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:

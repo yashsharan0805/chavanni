@@ -2433,6 +2433,8 @@ class ManualEventRequest(BaseModel):
     event_type: str
     trade_date: str
     fd_reference: str | None = Field(default=None, max_length=128)
+    fd_rate_pct: str | None = Field(default=None, max_length=16)
+    fd_maturity_date: str | None = Field(default=None, max_length=10)
     fd_instrument_id: SqliteId | None = None
     quantity: str = "1"
     price: str = "1"

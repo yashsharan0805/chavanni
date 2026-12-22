@@ -169,7 +169,7 @@ export const InboxUploadTab: React.FC<{
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
-              {sourceKind !== "fd_summary_csv" && <label className="block">
+              {(sourceKind === "" || sourceKind === "cas") && <label className="block">
                 <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
                   CAS PDF password (if any)
                 </span>
@@ -198,10 +198,15 @@ export const InboxUploadTab: React.FC<{
                   <option value={CDSL_TILDE_SOURCE_KIND}>CDSL Easi transaction file (tilde-delimited)</option>
                   <option value={CDSL_CSV_SOURCE_KIND}>CDSL Easi Transaction-cum-Holding CSV</option>
                   <option value="chavanni_csv">Chavanni Universal CSV</option>
-                  <option value="fd_summary_csv">Fixed deposit summary CSV</option>
                 </select>
               </label>
             </div>
+            {sourceKind === "chavanni_csv" && (
+              <p className="text-[12px] text-[var(--cv-ink-muted)]">
+                For an FD snapshot, use <code>fixed_deposit</code> and <code>VALUATION</code>.
+                Enter the statement date in <code>trade_date</code> and the reported balance in <code>amount</code>.
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-3">
               <button

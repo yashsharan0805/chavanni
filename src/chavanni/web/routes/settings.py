@@ -43,7 +43,7 @@ from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import SecretKeyError, list_secret_names, set_secret
 from chavanni.core.settings import (
     create_mcp_token,
-    get_app_settings,
+    get_effective_app_settings,
     list_mcp_tokens,
     revoke_mcp_token,
     set_app_settings,
@@ -113,7 +113,7 @@ def _token_pans(conn: sqlite3.Connection, pan_id_list: list[str] | None) -> list
 def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryResponse:
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
-    prefs = get_app_settings(conn)
+    prefs = get_effective_app_settings(conn, cfg)
     jmode = str(conn.execute("PRAGMA journal_mode").fetchone()[0])
     dismissed_cnt = int(conn.execute("SELECT count(*) FROM dismissed_notes").fetchone()[0])
     db_size = cfg.db_path.stat().st_size if cfg.db_path.exists() else 0
@@ -214,12 +214,12 @@ def update_preferences(
             ) from exc
         prefs["backup_second_dir"] = normalized
     try:
-        updated = set_app_settings(conn, prefs, config=cfg)
+        set_app_settings(conn, prefs, config=cfg)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     second = second_backup_status(conn, cfg)
     return PreferencesUpdateResponse(
-        preferences=updated,
+        preferences=get_effective_app_settings(conn, cfg),
         warning=warning,
         second_backup=SecondBackupFolderDto(**second),
     )

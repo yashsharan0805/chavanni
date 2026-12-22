@@ -38,6 +38,7 @@ from chavanni.core.ledger.quality import (
     CORPORATE_ACTION_SIDE,
     COST_UNKNOWN,
     DISPOSAL_VALUE_UNKNOWN,
+    FD_BALANCE_ESTIMATED,
     GIFT_MATCH_AMBIGUOUS,
     NPS_SCHEME_CHANGE,
     PRICE_MISSING,
@@ -639,10 +640,9 @@ def _scope_return_reasons(
             account_id=aid_arg,
         ) is None:
             base[inst_id].add(PRICE_MISSING)
-    # A provident fund (or custom asset) whose stated balance left money unplaced has no known return.
+    # A provident fund (or fixed deposit) whose stated balance left money unplaced, or an open FD
+    # that is past maturity or missing recent interest, has no reliable return.
     for (acc_id, inst_id), state in replay.cash_balances.items():
-        if not getattr(state, "returns_unknown", False):
-            continue
         acc = ledger.accounts.get(acc_id)
         inst = ledger.instruments.get(inst_id)
         if acc is None or inst is None or inst.kind not in CASH_LEDGER_KINDS:
@@ -653,9 +653,15 @@ def _scope_return_reasons(
             continue
         if not instrument_ok(inst_id):
             continue
-        base[inst_id].add(
-            PROVIDENT_INVESTED_UNKNOWN if inst.kind in ("epf", "ppf") else COST_UNKNOWN
-        )
+        if getattr(state, "returns_unknown", False):
+            base[inst_id].add(
+                PROVIDENT_INVESTED_UNKNOWN if inst.kind in ("epf", "ppf") else COST_UNKNOWN
+            )
+        if inst.kind == "fixed_deposit" and state.balance > ZERO:
+            from chavanni.core.ledger.fixed_deposits import fd_balance_estimate_reason
+
+            if fd_balance_estimate_reason(ledger, inst_id, pan=pan, as_of=cutoff) is not None:
+                base[inst_id].add(FD_BALANCE_ESTIMATED)
 
     # Share mergers and demergers: neutral only when both instruments and accounts are counted.
     share_links: set[tuple[int, int]] = set()

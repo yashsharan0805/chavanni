@@ -42,17 +42,20 @@ Removing a holding from Holdings does not make a later file re-add it. Tick **Ig
 
 **Add manual transaction or asset** records buys, sells, opening balances, dividends, interest, splits, bonuses, EPF/PPF deposits and withdrawals, SGB issues, transfers, and stated balances. Forms show only event types valid for the chosen asset kind. Numbers use plain ASCII decimals; dates are `YYYY-MM-DD` and not in the future (IST).
 
-**Fixed deposits:** Select **Fixed Deposit**. Enter the optional FD account or receipt reference to distinguish deposits under the same bank account. Use the same owner and account for later entries. Give each deposit without a reference a distinct name. Record the principal as `CONTRIBUTION`, interest retained in the deposit as `INTEREST`, and money taken out as `WITHDRAWAL`. At maturity, record any final interest credit separately, then withdraw the recorded balance.
+**Fixed deposits:** Select **Fixed Deposit**. Enter the optional FD account or receipt reference to distinguish deposits under the same bank account, along with optional annual interest rate and maturity date. Use the same owner and account for later entries. Give each deposit without a reference a distinct name (do not reuse the name of a closed deposit without a reference). Record the principal as `CONTRIBUTION`, interest retained in the deposit as `INTEREST`, and money taken out as `WITHDRAWAL`. At maturity, record any final interest credit separately, then withdraw the recorded balance.
 
-Open the holding to see recorded principal, credited interest, withdrawals, and the current balance. **Edit FD details** adds a reference to a deposit already in the ledger and saves its optional annual rate and maturity date. Recorded movements determine the balance. If entries from two deposits were recorded together, use **Assign transactions** to select the movements for a new deposit, review the split, and confirm it.
+Open the holding to see recorded principal, credited interest, withdrawals, and the current balance. **Edit FD details** updates the reference, annual rate, or maturity date. Recorded movements determine the balance; if a deposit's maturity date has passed or no interest has been recorded for a year, the holding is marked estimated and excluded from XIRR until updated. FD interest appears in Income only when an `INTEREST` credit is recorded (accrued-only interest and TDS are not modeled).
 
-For **Chavanni CSV**, add the optional `fd_reference` column and use the same reference and bank account on each row. Keep leading zeros in the reference. Use `kind=fixed_deposit`, an explicit INR `amount`, and blank ISIN and ticker fields. Quantity and price can be blank or set to `1`. An updated file can include previous entries. The preview skips exact matches and flags changed same-day amounts for review.
+For **Chavanni CSV** (column-mapped CSV/XLSX is not supported for FDs), add the optional `fd_reference` column and use the same reference and bank account on each row. Keep leading zeros in the reference. Use `kind=fixed_deposit`, an explicit INR `amount`, and blank ISIN and ticker fields. Quantity and price can be blank or set to `1`. An updated file can include previous entries. The preview skips exact matches and flags changed same-day amounts for review.
 
 ```csv
 account,pan,kind,name,event_type,trade_date,amount,fd_reference
 Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 1,CONTRIBUTION,2026-04-10,100000.00,FD-0001
 Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 1,INTEREST,2026-07-10,1750.00,FD-0001
+Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 2,VALUATION,2026-07-10,52000.00,FD-0002
 ```
+
+**FD snapshots:** In the same Chavanni CSV template, set `kind=fixed_deposit` and `event_type=VALUATION`. Put the statement date in `trade_date` and the reported balance in `amount`. You can include the bank-reported principal, projected maturity value, annual rate, opening date, and maturity date in the template's optional columns. Summary deposits show the reported balance and its date in **Bank accounts**. Use separate identities for deposits tracked by snapshots and deposits tracked by individual transactions.
 
 If an entry, edit, or delete would leave a sale larger than the recorded holdings on that date, the app shows the shortfall and asks for confirmation. You can store it anyway and import the missing purchase later. Each open form uses an idempotency key, so retrying a save after a lost connection is safe.
 
@@ -87,7 +90,7 @@ See [Tax rules](tax-rules.md) and [Tax examples](tax-examples.md).
 ## Settings
 
 - **Family & PANs:** add or rename PANs, choose the primary PAN, manage account ownership, and link broker accounts to a demat or (per fund) to a folio, or mark them separate.
-- **Sync & Backups:** per-feed schedules and enable/disable controls, staleness thresholds, per-holding price lookups, backup and restore, second backup folder, encrypted full backup download, raw statement storage info, and ignored instruments.
+- **Sync & Backups:** per-feed schedules and enable/disable controls, staleness thresholds (see [Configuration](operations.md#configuration-configtoml) for `config.toml` precedence), per-holding price lookups, backup and restore, second backup folder, encrypted full backup download, raw statement storage info, and ignored instruments.
 - **Security & Secrets:** passkeys, recovery key regeneration, active sessions, encrypted secrets (saved CAS passwords), and MCP tokens with expiry and optional PAN limits.
 - **MCP & AI Agents:** create and revoke MCP tokens and copy local stdio client configuration.
 

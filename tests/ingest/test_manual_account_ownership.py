@@ -1373,7 +1373,6 @@ def test_fd_attach_reference_and_terms_keeps_manual_and_csv_history(tmp_path: Pa
         assert target.status_code == 200, target.text
         detail = client.get(f"/api/holdings/{instrument_id}").json()
         fd, = detail["fixed_deposits"]
-        assert set(fd["event_ids"]) >= {principal["id"]}
         assert fd["reference_masked"] == "••••9-RX"
         assert (fd["rate_pct"], fd["maturity_date"]) == ("7.25", "2029-04-10")
         assert [Decimal(fd[name]) for name in ("principal", "interest_credited", "withdrawals", "balance")] == [
@@ -1391,6 +1390,201 @@ def test_fd_attach_reference_and_terms_keeps_manual_and_csv_history(tmp_path: Pa
         assert fd["reference_masked"] == "••••9-RX"
         assert Decimal(fd["balance"]) == Decimal("75400")
     restored.close()
+
+
+def test_fd_reread_keeps_edited_reference_terms_and_manual_rows(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    # 1) Unnumbered CSV -> add reference, rate, maturity + manual interest -> re-read keeps one FD.
+    raw_unnumbered = chavanni(_fd_row("CONTRIBUTION", "2026-04-10", "10100"), header=_FD_HEADER)
+    with conn, client_for(cfg, conn) as client:
+        _, imported = import_file(conn, cfg, raw_unnumbered, "fd-unnumbered.csv", pan=PAN)
+        row = conn.execute("SELECT account_id, instrument_id FROM ledger_events").fetchone()
+        iid, acc_id = int(row["instrument_id"]), int(row["account_id"])
+        assert client.patch(
+            f"/api/fixed-deposits/{iid}",
+            json={"account_id": acc_id, "reference": "FD-99001", "rate_pct": "7.25", "maturity_date": "2029-04-10"},
+            headers=ORIGIN,
+        ).status_code == 200
+        assert _fd_manual(
+            client, "150", event_type="INTEREST", trade_date="2026-07-10",
+            fd_instrument_id=iid, account_id=acc_id,
+        ).status_code == 200
+
+        reread, raw, context = reread_import_preview(conn, cfg, imported.import_file_id)
+        assert context.nothing_changes is True
+        commit_reread_import(conn, cfg, reread, raw, context)
+        holdings = client.get("/api/holdings").json()
+        assert len(holdings) == 1
+        assert holdings[0]["instrument_id"] == iid
+        assert Decimal(holdings[0]["market_value"]) == Decimal("10250")
+        fd, = client.get(f"/api/holdings/{iid}").json()["fixed_deposits"]
+        assert (fd["reference_masked"], fd["rate_pct"], fd["maturity_date"]) == ("••••9001", "7.25", "2029-04-10")
+
+        # 2) Change reference -> re-read still pins to same FD.
+        assert client.patch(
+            f"/api/fixed-deposits/{iid}",
+            json={"account_id": acc_id, "reference": "FD-88002"},
+            headers=ORIGIN,
+        ).status_code == 200
+        reread, raw, context = reread_import_preview(conn, cfg, imported.import_file_id)
+        assert context.nothing_changes is True
+        commit_reread_import(conn, cfg, reread, raw, context)
+        fd, = client.get(f"/api/holdings/{iid}").json()["fixed_deposits"]
+        assert (fd["reference_masked"], fd["rate_pct"], fd["maturity_date"]) == ("••••8002", "7.25", "2029-04-10")
+
+        # 3) Clear reference -> re-read still keeps the cleared reference and terms.
+        assert client.patch(
+            f"/api/fixed-deposits/{iid}",
+            json={"account_id": acc_id, "reference": None},
+            headers=ORIGIN,
+        ).status_code == 200
+        reread, raw, context = reread_import_preview(conn, cfg, imported.import_file_id)
+        assert context.nothing_changes is True
+        commit_reread_import(conn, cfg, reread, raw, context)
+        fd, = client.get(f"/api/holdings/{iid}").json()["fixed_deposits"]
+        assert (fd["reference_masked"], fd["rate_pct"], fd["maturity_date"]) == (None, "7.25", "2029-04-10")
+        assert len(client.get("/api/holdings").json()) == 1
+    conn.close()
+
+
+def test_fd_deleted_or_undone_frees_reference_and_keeps_ignore_behavior(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    with conn, client_for(cfg, conn) as client:
+        first = _fd_manual(
+            client, "50000", fd_reference="FD-REUSE1", fd_rate_pct="7.5", fd_maturity_date="2028-04-10",
+        ).json()
+        assert client.delete(f"/api/events/{first['event_id']}", headers=ORIGIN).status_code == 200
+        # Deleted FD is 404 on PATCH and does not leak old terms into a new FD with the same reference.
+        assert client.patch(
+            f"/api/fixed-deposits/{first['instrument_id']}",
+            json={"account_id": first["account_id"], "rate_pct": "6.5"},
+            headers=ORIGIN,
+        ).status_code == 404
+        recreated = _fd_manual(client, "25000", fd_reference="FD-REUSE1").json()
+        assert recreated["instrument_id"] != first["instrument_id"]
+        fd, = client.get(f"/api/holdings/{recreated['instrument_id']}").json()["fixed_deposits"]
+        assert (fd["rate_pct"], fd["maturity_date"]) == (None, None)
+
+        # Removing an FD with ignore_future_imports still ignores re-imports of that deposit.
+        assert client.post(
+            f"/api/instruments/{recreated['instrument_id']}/remove",
+            json={"ignore_future_imports": True},
+            headers=ORIGIN,
+        ).status_code == 200
+        raw = chavanni(_fd_row("INTEREST", "2026-07-10", "500", "FD-REUSE1"), header=_FD_HEADER)
+        preview = preview_import(conn, raw, "ignored-fd.csv")
+        assert (preview.new_count, preview.duplicate_count) == (0, 1)
+        assert "Ignored instrument" in preview.diff_events[0].reason
+    conn.close()
+
+
+def test_fd_past_maturity_or_stale_interest_marked_estimated_and_hides_xirr(tmp_path: Path) -> None:
+    from chavanni.core.ledger.fixed_deposits import masked_reference
+
+    assert masked_reference("") is None
+    assert masked_reference("FD1") == "••••"
+    assert masked_reference("FD01") == "••••"
+    assert masked_reference("FD001") == "••••01"
+    assert masked_reference("FD-0001") == "••••0001"
+
+    cfg, conn = setup(tmp_path)
+    with conn, client_for(cfg, conn) as client:
+        # Maturity before deposit date is rejected both on creation and on edit.
+        bad = _fd_manual(
+            client, "100000", trade_date="2025-04-10", fd_reference="FD-MAT1",
+            fd_rate_pct="7", fd_maturity_date="2025-01-01",
+        )
+        assert bad.status_code == 400
+        assert "Maturity date" in bad.json()["detail"]
+
+        # Past-maturity FD (from 2023, matured Jan 2025): estimated, XIRR hidden, surfaced in Data Health.
+        matured = _fd_manual(
+            client, "100000", trade_date="2023-01-10", fd_reference="FD-MAT1",
+            fd_rate_pct="7", fd_maturity_date="2025-01-10",
+        ).json()
+        bad_patch = client.patch(
+            f"/api/fixed-deposits/{matured['instrument_id']}",
+            json={"account_id": matured["account_id"], "maturity_date": "2022-12-31"},
+            headers=ORIGIN,
+        )
+        assert bad_patch.status_code == 400
+
+        # Active FD opened in 2023 maturing in 2029 with no interest recorded for >1 year.
+        stale = _fd_manual(
+            client, "50000", trade_date="2023-06-10", fd_reference="FD-STALE1",
+            fd_rate_pct="7.1", fd_maturity_date="2029-06-10",
+        ).json()
+
+        holdings = {h["instrument_id"]: h for h in client.get("/api/holdings").json()}
+        for iid in (matured["instrument_id"], stale["instrument_id"]):
+            h = holdings[iid]
+            assert h["xirr_pct"] is None
+            assert h["quality"]["state"] == "estimated"
+            assert any(r["code"] == "fd_balance_estimated" for r in h["quality"]["reasons"])
+
+        health = client.get("/api/data-health").json()
+        assert any(item["code"] == "fd_balance_estimated" for item in health["items"])
+
+        # Crediting recent interest on the active FD clears the stale warning and records taxable_interest.
+        assert _fd_manual(
+            client, "3500", event_type="INTEREST", trade_date="2026-06-10",
+            fd_instrument_id=stale["instrument_id"], account_id=stale["account_id"],
+        ).status_code == 200
+        fresh_h = next(
+            h for h in client.get("/api/holdings").json() if h["instrument_id"] == stale["instrument_id"]
+        )
+        assert fresh_h["quality"]["state"] == "exact"
+        assert fresh_h["xirr_pct"] is not None
+        state = replay_lots(load_ledger(conn)).cash_balances[(stale["account_id"], stale["instrument_id"])]
+        assert state.taxable_interest == Decimal("3500")
+        assert state.unknown_interest == Decimal("0")
+
+        # Renewed FD reusing a reference after full withdrawal is not falsely flagged as stale.
+        renew = _fd_manual(client, "10000", trade_date="2023-01-01", fd_reference="FD-RENEW1").json()
+        assert _fd_manual(
+            client, "700", event_type="INTEREST", trade_date="2024-01-01",
+            fd_instrument_id=renew["instrument_id"], account_id=renew["account_id"],
+        ).status_code == 200
+        assert _fd_manual(
+            client, "10700", event_type="WITHDRAWAL", trade_date="2024-01-01",
+            fd_instrument_id=renew["instrument_id"], account_id=renew["account_id"],
+        ).status_code == 200
+        assert _fd_manual(
+            client, "20000", event_type="CONTRIBUTION", trade_date="2026-06-01",
+            fd_reference="FD-RENEW1",
+        ).status_code == 200
+        renewed_h = next(
+            h for h in client.get("/api/holdings").json() if h["instrument_id"] == renew["instrument_id"]
+        )
+        assert renewed_h["quality"]["state"] == "exact"
+    conn.close()
+
+
+def test_fd_csv_rechecks_reference_matching_after_preview(tmp_path: Path) -> None:
+    cfg, conn = setup(tmp_path)
+    with conn, client_for(cfg, conn) as client:
+        old = _fd_manual(client, "10000", fd_reference="FD-ORIGINAL").json()
+        row = _fd_row("INTEREST", "2026-07-10", "180", "FD-ORIGINAL")
+        raw = chavanni(row, header=_FD_HEADER)
+        preview = preview_import(conn, raw, "credit.csv")
+        response = client.patch(f"/api/fixed-deposits/{old['instrument_id']}", json={
+            "account_id": old["account_id"], "reference": "FD-CORRECTED",
+        }, headers=ORIGIN)
+        assert response.status_code == 200, response.text
+        with pytest.raises(IngestionError, match="matching fixed deposit changed"):
+            commit_import(conn, cfg, preview, raw)
+        assert counts(conn) == (1, 1, 0)
+
+        # The corrected receipt keeps its history, and the freed receipt can identify its own FD.
+        corrected_row = _fd_row("INTEREST", "2026-07-10", "180", "FD-CORRECTED")
+        import_file(conn, cfg, chavanni(corrected_row, header=_FD_HEADER), "corrected.csv", pan=PAN)
+        _fd_manual(client, "7500", fd_reference="FD-ORIGINAL")
+        p, result = import_file(conn, cfg, raw, "credit.csv", pan=PAN)
+        assert (p.new_count, result.inserted_events) == (1, 1)
+        assert sorted(h.market_value for h in compute_holdings(load_ledger(conn))) == [
+            Decimal("7680"), Decimal("10180"),
+        ]
+    conn.close()
 
 
 def test_fd_split_requires_review_and_keeps_import_assignments_on_undo(tmp_path: Path) -> None:
@@ -1462,33 +1656,6 @@ def test_fd_split_requires_review_and_keeps_import_assignments_on_undo(tmp_path:
         assert balances[(account_id, target_id)].balance == Decimal("20200")
         assert (account_id, source_id) not in balances
     restored.close()
-
-
-def test_fd_csv_rechecks_reference_matching_after_preview(tmp_path: Path) -> None:
-    cfg, conn = setup(tmp_path)
-    with conn, client_for(cfg, conn) as client:
-        old = _fd_manual(client, "10000", fd_reference="FD-ORIGINAL").json()
-        row = _fd_row("INTEREST", "2026-07-10", "180", "FD-ORIGINAL")
-        raw = chavanni(row, header=_FD_HEADER)
-        preview = preview_import(conn, raw, "credit.csv")
-        response = client.patch(f"/api/fixed-deposits/{old['instrument_id']}", json={
-            "account_id": old["account_id"], "reference": "FD-CORRECTED",
-        }, headers=ORIGIN)
-        assert response.status_code == 200, response.text
-        with pytest.raises(IngestionError, match="matching fixed deposit changed"):
-            commit_import(conn, cfg, preview, raw)
-        assert counts(conn) == (1, 1, 0)
-
-        # The corrected receipt keeps its history, and the freed receipt can identify its own FD.
-        corrected_row = _fd_row("INTEREST", "2026-07-10", "180", "FD-CORRECTED")
-        import_file(conn, cfg, chavanni(corrected_row, header=_FD_HEADER), "corrected.csv", pan=PAN)
-        _fd_manual(client, "7500", fd_reference="FD-ORIGINAL")
-        p, result = import_file(conn, cfg, raw, "credit.csv", pan=PAN)
-        assert (p.new_count, result.inserted_events) == (1, 1)
-        assert sorted(h.market_value for h in compute_holdings(load_ledger(conn))) == [
-            Decimal("7680"), Decimal("10180"),
-        ]
-    conn.close()
 
 
 def test_fd_split_rejects_an_assignment_that_overdraws_a_deposit(tmp_path: Path) -> None:

@@ -2,6 +2,19 @@
 
 Notable, user-readable changes for each Chavanni release, newest first. Each version's section is also used as the GitHub Release notes.
 
+## [0.3.4] - 2026-12-22
+
+### Added
+- Track cumulative fixed deposits by FD account or receipt reference, with optional annual interest rate and maturity date, editable FD details, and CSV import via `fd_reference`; FD ledger events display as cash amounts.
+- Settings now expose all staleness thresholds, including Chavanni CSV and MF portfolio disclosures, with `config.toml` defaults honored and Data Health using the configured MF portfolio limit.
+
+### Changed
+- Rewrote the documentation for concision and accuracy.
+
+### Fixed
+- Raise the historical mutual-fund archive decompression limit to 4 GiB.
+- Show clearer PDF import errors and MFCentral guidance: MFCentral CAS PDFs are not supported yet, so request Detailed CAS PDFs from CAMS or KFintech.
+
 ## [0.3.3] - 2026-12-21
 
 ### Changed

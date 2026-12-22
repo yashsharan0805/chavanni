@@ -12,6 +12,15 @@ import { formatDayMonth, formatIst, formatIstDate } from "../../lib/istDate";
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
 type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
 
+const STALENESS_DEFAULTS: Record<string, string> = {
+  staleness_cas_days: "35",
+  staleness_broker_days: "35",
+  staleness_nav_days: "3",
+  staleness_bhavcopy_days: "4",
+  staleness_chavanni_csv_days: "90",
+  staleness_mf_portfolios_days: "40",
+};
+
 export const SettingsSystemTab: React.FC<{
   summary: SettingsSummaryResponse | null;
   sampleMode?: boolean;
@@ -309,12 +318,17 @@ export const SettingsSystemTab: React.FC<{
                   e.preventDefault();
                   setErrMsg(null);
                   try {
-                    await onUpdatePreferences({
-                      staleness_cas_days: prefDraft.staleness_cas_days || "35",
-                      staleness_broker_days: prefDraft.staleness_broker_days || "35",
-                      staleness_nav_days: prefDraft.staleness_nav_days || "3",
-                      staleness_bhavcopy_days: prefDraft.staleness_bhavcopy_days || "4",
-                    });
+                    const changed: Record<string, string> = {};
+                    for (const [k, fallback] of Object.entries(STALENESS_DEFAULTS)) {
+                      const next = prefDraft[k] ?? fallback;
+                      const saved = summary?.preferences?.[k] ?? fallback;
+                      if (next !== saved) changed[k] = next;
+                    }
+                    if (Object.keys(changed).length === 0) {
+                      setStatusMsg("No threshold changes to save.");
+                      return;
+                    }
+                    await onUpdatePreferences(changed);
                     setStatusMsg("Staleness thresholds updated.");
                   } catch (err) {
                     setErrMsg(err instanceof Error ? err.message : "Failed to save thresholds");
@@ -324,10 +338,15 @@ export const SettingsSystemTab: React.FC<{
               >
                 {(
                   [
-                    ["staleness_cas_days", "CAS statements (days)"],
-                    ["staleness_broker_days", "Broker & depository statements (days)"],
+                    ["staleness_cas_days", "CAS statements (CAMS & KFintech, days)"],
+                    [
+                      "staleness_broker_days",
+                      "Broker & depository statements (Zerodha & CDSL, days)",
+                    ],
                     ["staleness_nav_days", "AMFI NAV feed (days)"],
                     ["staleness_bhavcopy_days", "NSE Bhavcopy (days)"],
+                    ["staleness_chavanni_csv_days", "Chavanni CSV (days)"],
+                    ["staleness_mf_portfolios_days", "MF portfolio disclosures (days)"],
                   ] as const
                 ).map(([k, lbl]) => (
                   <label key={k} className="block">
@@ -335,8 +354,7 @@ export const SettingsSystemTab: React.FC<{
                     <input
                       type="number"
                       min={1}
-                      max={3650}
-                      value={prefDraft[k] ?? "35"}
+                      value={prefDraft[k] ?? STALENESS_DEFAULTS[k]}
                       onChange={(e) => setPrefDraft({ ...prefDraft, [k]: e.target.value })}
                       className="mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
                     />

@@ -52,7 +52,7 @@ docker compose up -d --build
 docker compose exec web chavanni auth bootstrap
 ```
 
-Open your configured domain and paste the bootstrap token. Prebuilt multi-arch images are published to the public GitHub Container Registry package `ghcr.io/shantanugoel/chavanni` on each release (for example `:0.3.3`, `:0.3` and `:latest`); set `CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.3` and run `docker compose up -d --no-build` to use one. For a local plain-HTTP trial without Caddy, see [Getting Started](docs/getting-started.md).
+Open your configured domain and paste the bootstrap token. Prebuilt multi-arch images are published to the public GitHub Container Registry package `ghcr.io/shantanugoel/chavanni` on each release (for example `:0.3.4`, `:0.3` and `:latest`); set `CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.4` and run `docker compose up -d --no-build` to use one. For a local plain-HTTP trial without Caddy, see [Getting Started](docs/getting-started.md).
 
 ## Documentation
 

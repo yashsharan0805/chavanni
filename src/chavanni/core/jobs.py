@@ -285,10 +285,12 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
     out: dict[str, object] = {"sync_nav": nav, "sync_bhavcopy": bhav, "sync_benchmark": bench}
 
     try:
+        from chavanni.core.settings import effective_staleness_days
+
         need_mf_sync = mf_portfolios_need_sync(
             conn,
             today=today_ist(),
-            max_age_days=max(1, int(config.staleness_days.get("mf_portfolios", 40))),
+            max_age_days=max(1, int(effective_staleness_days(conn, config).get("mf_portfolios", 40))),
         )
     except Exception as exc:
         log.warning("Could not check MF disclosure freshness: %s", exc, exc_info=True)

@@ -1,4 +1,4 @@
-"""Identity and terms for fixed deposits, backed by the existing cash ledger."""
+"""Identity, terms, and freshness rules for fixed deposits, backed by the cash ledger."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
@@ -20,41 +20,93 @@ from chavanni.core.ledger.mutations import (
 )
 from chavanni.core.ledger.user_actions import record_user_action
 
+# 1 year + 30-day grace so annual-interest FDs aren't flagged on the day interest is due or on leap years.
+FD_STALE_INTEREST_DAYS = 395
+
+_ACTIVE_EVENT_EXISTS = """
+    EXISTS (
+        SELECT 1 FROM ledger_events le
+        WHERE le.instrument_id = i.id
+          AND le.account_id = ?
+          AND le.event_type != 'REVERSAL'
+          AND NOT EXISTS (
+              SELECT 1 FROM ledger_events r
+              WHERE r.event_type = 'REVERSAL' AND r.related_event_id = le.id
+          )
+    )
+"""
+
 
 def normalize_reference(text: str | None) -> str:
     value = "".join((text or "").split()).upper()
     if value and not re.fullmatch(r"(?=.{1,64}$)(?=.*[A-Z0-9])[A-Z0-9/.-]+", value):
-        raise ValueError("Enter an FD reference using up to 64 letters, digits, dots, slashes or hyphens.")
+        raise ValueError(
+            "Enter an FD reference using up to 64 letters, digits, dots, slashes or hyphens."
+        )
     return value
 
 
 def masked_reference(value: str) -> str | None:
     if not value:
         return None
-    visible = min(4, len(value) - 1)
-    return "••••" + (value[-visible:] if visible else "")
+    if len(value) <= 4:
+        return "••••"
+    visible = min(4, len(value) - 3)
+    return "••••" + value[-visible:]
 
 
 def fixed_deposit_terms(
     reference: str | None, rate: str | None = None, maturity: str | None = None,
 ) -> dict[str, str]:
     result = {"reference": normalize_reference(reference)}
-    if rate:
-        if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,6})?", rate.strip()):
+    rate_clean = (rate or "").strip()
+    if rate_clean:
+        if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,6})?", rate_clean):
             raise ValueError("Enter the annual interest rate as a percentage from 0 to 100.")
-        amount = Decimal(rate)
+        amount = Decimal(rate_clean)
         if amount > 100:
             raise ValueError("Enter the annual interest rate as a percentage from 0 to 100.")
         result["rate_pct"] = format(amount.normalize(), "f")
-    if maturity:
+    maturity_clean = (maturity or "").strip()
+    if maturity_clean:
         try:
-            parsed = date.fromisoformat(maturity)
+            parsed = date.fromisoformat(maturity_clean)
         except ValueError as exc:
             raise ValueError("Enter the maturity date in YYYY-MM-DD format.") from exc
-        if parsed.isoformat() != maturity:
+        if parsed.isoformat() != maturity_clean:
             raise ValueError("Enter the maturity date in YYYY-MM-DD format.")
-        result["maturity_date"] = maturity
+        result["maturity_date"] = maturity_clean
     return result
+
+
+def validate_maturity_date(maturity: str | None, earliest_date: date | None) -> None:
+    if not maturity or earliest_date is None:
+        return
+    parsed = date.fromisoformat(maturity)
+    if parsed < earliest_date:
+        raise ValueError(
+            f"Maturity date ({maturity}) cannot be earlier than the deposit date ({earliest_date.isoformat()})."
+        )
+
+
+def earliest_deposit_date(
+    conn: sqlite3.Connection, account_id: int, instrument_id: int,
+) -> date | None:
+    row = conn.execute(
+        """
+        SELECT MIN(le.trade_date) AS first_date
+        FROM ledger_events le
+        WHERE le.instrument_id = ? AND le.account_id = ? AND le.event_type != 'REVERSAL'
+          AND NOT EXISTS (
+              SELECT 1 FROM ledger_events r
+              WHERE r.event_type = 'REVERSAL' AND r.related_event_id = le.id
+          )
+        """,
+        (instrument_id, account_id),
+    ).fetchone()
+    if row is None or not row["first_date"]:
+        return None
+    return date.fromisoformat(str(row["first_date"]))
 
 
 def summary_terms(row: Mapping[str, str], *, as_of: date) -> dict[str, str]:
@@ -101,27 +153,33 @@ def deposit_dedup_key(name: str, reference: str) -> str:
 
 
 def find_deposit(
-    conn: sqlite3.Connection, account_id: int | None, name: str, reference: str,
-    *, kind: str = FIXED_DEPOSIT_KIND, summary: bool | None = None,
+    conn: sqlite3.Connection,
+    account_id: int | None,
+    name: str,
+    reference: str,
+    *,
+    kind: str = FIXED_DEPOSIT_KIND,
+    summary: bool | None = None,
 ) -> sqlite3.Row | None:
     if account_id is None:
         return None
     found = conn.execute(
-        """
+        f"""
         SELECT i.* FROM instruments i
         WHERE i.kind = ? AND (
           (? != '' AND json_extract(i.metadata, '$.fixed_deposit.reference') = ?)
           OR (? = '' AND lower(i.name) = lower(?)
               AND COALESCE(json_extract(i.metadata, '$.fixed_deposit.reference'), '') = '')
         )
-          AND EXISTS (SELECT 1 FROM ledger_events le WHERE le.instrument_id = i.id
-                      AND le.account_id = ?)
+          AND {_ACTIVE_EVENT_EXISTS}
         ORDER BY i.id LIMIT 2
         """,
         (kind, reference, reference, reference, name, account_id),
     ).fetchall()
     if len(found) > 1:
-        raise ValueError("More than one deposit matches. Select the deposit or enter its unique FD reference.")
+        raise ValueError(
+            "More than one deposit matches. Select the deposit or enter its unique FD reference."
+        )
     if found:
         if summary is not None:
             ensure_deposit_tracking(found[0], summary=summary)
@@ -129,13 +187,12 @@ def find_deposit(
     if kind == FIXED_DEPOSIT_KIND and summary is not None:
         # A missing receipt reference on either side can hide a match to the other mode.
         ambiguous = conn.execute(
-            """
+            f"""
             SELECT 1 FROM instruments i
             WHERE i.kind = ? AND lower(i.name) = lower(?)
               AND (? = '' OR COALESCE(json_extract(i.metadata, '$.fixed_deposit.reference'), '') = '')
               AND (COALESCE(json_extract(i.metadata, '$.fixed_deposit.tracking'), '') = 'summary') != ?
-              AND EXISTS (SELECT 1 FROM ledger_events le WHERE le.instrument_id = i.id
-                          AND le.account_id = ?)
+               AND {_ACTIVE_EVENT_EXISTS}
             LIMIT 1
             """,
             (kind, name, reference, summary, account_id),
@@ -146,6 +203,35 @@ def find_deposit(
                 "Use its original mode, or give the new deposit a distinct name."
             )
     return None
+
+
+def find_ignored_deposit_id(
+    conn: sqlite3.Connection,
+    account_id: int | None,
+    name: str,
+    reference: str,
+    ignored_ids: set[int],
+    *,
+    kind: str = FIXED_DEPOSIT_KIND,
+) -> int | None:
+    """Return the newest ignored bank instrument id matching this account and reference/name."""
+    if account_id is None or not ignored_ids:
+        return None
+    marks = ",".join("?" for _ in ignored_ids)
+    row = conn.execute(
+        f"""
+        SELECT i.id FROM instruments i
+        WHERE i.kind = ? AND i.id IN ({marks}) AND (
+          (? != '' AND json_extract(i.metadata, '$.fixed_deposit.reference') = ?)
+          OR (? = '' AND lower(i.name) = lower(?)
+              AND COALESCE(json_extract(i.metadata, '$.fixed_deposit.reference'), '') = '')
+        )
+          AND EXISTS (SELECT 1 FROM ledger_events le WHERE le.instrument_id = i.id AND le.account_id = ?)
+        ORDER BY i.id DESC LIMIT 1
+        """,
+        (kind, *sorted(ignored_ids), reference, reference, reference, name, account_id),
+    ).fetchone()
+    return int(row["id"]) if row is not None else None
 
 
 def new_deposit_basis() -> str:
@@ -189,17 +275,110 @@ def deposit_for_account(
     conn: sqlite3.Connection, account_id: int, instrument_id: int, *, kind: str = FIXED_DEPOSIT_KIND,
 ) -> sqlite3.Row:
     row = conn.execute(
-        """
+        f"""
         SELECT i.* FROM instruments i JOIN accounts a ON a.id = ? AND a.status = 'active'
         WHERE i.id = ? AND i.kind = ?
-          AND EXISTS (SELECT 1 FROM ledger_events le WHERE le.instrument_id = i.id
-                      AND le.account_id = a.id)
+          AND {_ACTIVE_EVENT_EXISTS}
         """,
-        (account_id, instrument_id, kind),
+        (account_id, instrument_id, kind, account_id),
     ).fetchone()
     if row is None:
         raise LookupError("Fixed deposit not found in this account.")
     return row
+
+
+def fd_balance_estimate_reason(
+    ledger: Any,
+    instrument_id: int,
+    *,
+    pan: str | None = None,
+    as_of: date | None = None,
+) -> str | None:
+    """Return a plain-English reason when an open FD balance looks stale or past maturity.
+
+    Returns None when the deposit is not an open fixed deposit or its recorded movements look current.
+    """
+    inst = ledger.instruments.get(instrument_id)
+    if inst is None or inst.kind != FIXED_DEPOSIT_KIND:
+        return None
+    terms = deposit_terms(inst.metadata)
+    if terms.get("tracking") == "summary":
+        return None
+    cut = as_of or ledger.as_of
+    maturity_str = terms.get("maturity_date")
+    if maturity_str:
+        try:
+            maturity_date = date.fromisoformat(maturity_str)
+        except ValueError:
+            maturity_date = None
+        if maturity_date is not None and maturity_date < cut:
+            return (
+                f"Maturity date ({maturity_str}) has passed, but this deposit still shows an open "
+                "balance. Record final interest and withdrawal, or update the maturity date."
+            )
+
+    rate_str = terms.get("rate_pct")
+    if rate_str:
+        try:
+            if Decimal(rate_str) == 0:
+                return None
+        except InvalidOperation:
+            pass
+
+    # Replay per account in cash-ledger order so a renewed deposit (after a full withdrawal to 0)
+    # only checks interest freshness for the current deposit cycle.
+    phase = {"CONTRIBUTION": 1, "INTEREST": 2, "WITHDRAWAL": 3}
+    by_account: dict[int, list[Any]] = {}
+    for ev in ledger.events:
+        if ev.instrument_id != instrument_id or ev.trade_date > cut:
+            continue
+        acc = ledger.accounts.get(ev.account_id)
+        if acc is None or acc.status == "superseded" or acc.superseded_by is not None:
+            continue
+        if pan and acc.owner_pan != pan:
+            continue
+        by_account.setdefault(ev.account_id, []).append(ev)
+
+    contrib_dates: list[date] = []
+    interest_dates: list[date] = []
+    for evs in by_account.values():
+        evs.sort(key=lambda e: (e.trade_date, phase.get(e.event_type, 5), e.id))
+        bal = Decimal("0")
+        cycle_contribs: list[date] = []
+        cycle_interests: list[date] = []
+        for ev in evs:
+            if ev.event_type == "CONTRIBUTION":
+                bal += ev.amount
+                cycle_contribs.append(ev.trade_date)
+            elif ev.event_type == "INTEREST":
+                bal += ev.amount
+                cycle_interests.append(ev.trade_date)
+            elif ev.event_type == "WITHDRAWAL":
+                bal = max(Decimal("0"), bal - ev.amount)
+                if bal <= 0:
+                    cycle_contribs.clear()
+                    cycle_interests.clear()
+        if bal > 0:
+            contrib_dates.extend(cycle_contribs)
+            interest_dates.extend(cycle_interests)
+
+    if not contrib_dates:
+        return None
+    if interest_dates:
+        last_credit = max(interest_dates)
+        if (cut - last_credit).days >= FD_STALE_INTEREST_DAYS:
+            return (
+                f"No interest has been recorded since {last_credit.isoformat()}, so the balance "
+                "may be understated. Record credited interest."
+            )
+    else:
+        first_contrib = min(contrib_dates)
+        if (cut - first_contrib).days >= FD_STALE_INTEREST_DAYS:
+            return (
+                "No interest has been recorded for this fixed deposit in over a year, so the "
+                "balance may be understated. Record credited interest."
+            )
+    return None
 
 
 def move_deposit_events(
@@ -244,6 +423,7 @@ def assign_deposit_events(
     record_user_action(conn, "fd_assign", source_id, {"args": {
         "account_id": account_id, "target_id": target_id, "origins": origins,
     }})
+
 
 def saved_deposit_assignments(conn: sqlite3.Connection, file_sha: str) -> dict[tuple[int, int], sqlite3.Row]:
     """Keep assignments when the exact same saved CSV is read again."""

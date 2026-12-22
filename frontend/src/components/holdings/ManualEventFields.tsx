@@ -34,6 +34,8 @@ export interface ManualFormState {
   account_id: string;
   account_external_id: string;
   fd_reference: string;
+  fd_rate_pct: string;
+  fd_maturity_date: string;
 }
 
 const sectionLegend =
@@ -144,17 +146,41 @@ export const ManualEventFields: React.FC<{
         </label>
 
         {mForm.kind === "fixed_deposit" && !lockedDeposit && (
-          <label className="block">
-            <span className={fieldLabel}>FD account or receipt reference (optional)</span>
-            <input
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={128}
-              value={mForm.fd_reference}
-              onChange={(e) => setMForm({ ...mForm, fd_reference: e.target.value })}
-              className={fieldInput}
-            />
-          </label>
+          <>
+            <label className="block">
+              <span className={fieldLabel}>FD account or receipt reference (optional)</span>
+              <input
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={128}
+                value={mForm.fd_reference}
+                onChange={(e) => setMForm({ ...mForm, fd_reference: e.target.value })}
+                className={fieldInput}
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className={fieldLabel}>Annual rate % (optional)</span>
+                <input
+                  inputMode="decimal"
+                  maxLength={16}
+                  placeholder="7.25"
+                  value={mForm.fd_rate_pct}
+                  onChange={(e) => setMForm({ ...mForm, fd_rate_pct: e.target.value })}
+                  className={fieldInput}
+                />
+              </label>
+              <label className="block">
+                <span className={fieldLabel}>Maturity (optional)</span>
+                <input
+                  type="date"
+                  value={mForm.fd_maturity_date}
+                  onChange={(e) => setMForm({ ...mForm, fd_maturity_date: e.target.value })}
+                  className={fieldInput}
+                />
+              </label>
+            </div>
+          </>
         )}
 
         {showsInstrumentIdentifiers(mForm.kind) && (

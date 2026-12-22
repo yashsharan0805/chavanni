@@ -54,8 +54,8 @@ Open your configured domain and paste the token. The `web` and `scheduler` servi
 Releases publish multi-arch images (`linux/amd64`, `linux/arm64`) at `ghcr.io/shantanugoel/chavanni`, tagged with version, major/minor, and `latest`:
 
 ```bash
-docker pull ghcr.io/shantanugoel/chavanni:0.3.3
-# Set CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.3 in .env
+docker pull ghcr.io/shantanugoel/chavanni:0.3.4
+# Set CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.4 in .env
 docker compose up -d --no-build
 docker compose exec web chavanni auth bootstrap
 ```

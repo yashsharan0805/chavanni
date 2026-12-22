@@ -9,6 +9,41 @@
 
 Folders are created `0700` and files `0600`. Every CLI command sets a `077` umask, and startup removes group/other permissions from Chavanni-owned files under the database, config, `imports/`, `backups/`, and `locks/` without changing the owner's permissions or touching unrelated files. Files owned by another user are reported, not modified. An empty or whitespace-only `CHAVANNI_DATA_DIR` or `CHAVANNI_CONFIG_DIR` is refused instead of silently using defaults.
 
+## Configuration (`config.toml`)
+
+`~/.config/chavanni/config.toml` is optional. `CHAVANNI_HOSTNAME`, `CHAVANNI_RP_ID` and `CHAVANNI_COOKIE_SECURE` override the matching `[web]` values; `CHAVANNI_ORIGIN` adds one more allowed origin to the list. Staleness thresholds saved in **Settings → Sync & Backups** override `config.toml`; when no Settings value is saved, `config.toml` overrides the built-in defaults.
+
+```toml
+[web]
+hostname = "localhost"          # CHAVANNI_HOSTNAME
+rp_id = "localhost"             # CHAVANNI_RP_ID; defaults to hostname
+rp_name = "Chavanni"
+allowed_origins = ["http://localhost:8765"]  # CHAVANNI_ORIGIN adds an extra origin
+cookie_secure = true            # CHAVANNI_COOKIE_SECURE=0/1
+
+[staleness_days]
+cas_cams = 35
+cas_kfintech = 35
+zerodha_tradebook = 35
+cdsl_dpc9 = 35
+chavanni_csv = 90
+amfi_nav = 3
+nse_bhavcopy = 4
+mf_portfolios = 40
+```
+
+| Section | Key | Default | Editable in Settings |
+| --- | --- | --- | --- |
+| `[web]` | `hostname`, `rp_id`, `rp_name`, `allowed_origins`, `cookie_secure` | `localhost`, hostname, `Chavanni`, localhost origins, `true` | No — config/env only; restart required (passkey, cookie and origin settings) |
+| `[staleness_days]` | `cas_cams`, `cas_kfintech` | `35` | Yes — one CAS statements field applies to both sources when saved |
+| `[staleness_days]` | `zerodha_tradebook`, `cdsl_dpc9` | `35` | Yes — one broker & depository statements field applies to both sources when saved |
+| `[staleness_days]` | `chavanni_csv` | `90` | Yes — Chavanni CSV |
+| `[staleness_days]` | `amfi_nav` | `3` | Yes — AMFI NAV feed |
+| `[staleness_days]` | `nse_bhavcopy` | `4` | Yes — NSE Bhavcopy |
+| `[staleness_days]` | `mf_portfolios` | `40` | Yes — MF portfolio disclosures |
+
+Config-only per-source values are honored while no Settings value is saved for that group. Saving a grouped Settings field writes the same value for every source in the group.
+
 ## What leaves your machine
 
 Your ledger, statements, and PANs stay local. Chavanni downloads public market data from these services:

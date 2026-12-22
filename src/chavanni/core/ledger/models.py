@@ -769,8 +769,9 @@ class CashBalanceState:
     invested_known: bool = True
     exempt_interest: Decimal = ZERO
     taxable_interest: Decimal = ZERO
-    # Credited interest with no balance-level tax split, including fixed-deposit credits and
-    # EPF interest whose split cannot be determined from the recorded composition (issue #22).
+    # EPF interest whose taxable/exempt split cannot be known from the balance/composition on
+    # record (no balance, unknown opening composition, or credited after a full withdrawal).
+    # Its taxable part is never treated as 0 (issue #22 fix round).
     unknown_interest: Decimal = ZERO
     # A stated balance (VALUATION) is the balance on its day: this is how far the last stated
     # balance sits from the balance the rows add up to. Positive difference is explained by

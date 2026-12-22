@@ -233,7 +233,7 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
           selectedPan={selectedPan}
           privacy={privacy}
           refreshKey={events}
-          onUpload={() => onOpenInbox("fd_summary_csv")}
+          onUpload={() => onOpenInbox("chavanni_csv")}
           onAddSavings={onAddSavings}
           onSelectInstrument={onSelectInstrument}
         />

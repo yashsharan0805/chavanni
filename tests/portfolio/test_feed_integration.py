@@ -22,6 +22,7 @@ from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds.equity_metadata import parse_nse_index_csv, sync_equity_metadata
 from chavanni.core.feeds.historical_equity import sync_historical_equity_prices
+from chavanni.core.feeds.historical_mf import MAX_DECOMPRESSED_BYTES as HISTORICAL_MF_MAX_BYTES
 from chavanni.core.feeds.historical_mf import sync_historical_mf_navs
 from chavanni.core.feeds.mf_portfolios import MAX_DECOMPRESSED_BYTES, sync_mf_portfolios
 from chavanni.core.ingest.pipeline import commit_import, preview_import
@@ -502,6 +503,9 @@ def test_historical_mf_equity_backfill_split_unadjust_and_smooth_twr(tmp_path: P
     mf_zst_res = sync_historical_mf_navs(conn, local_zst_path=funds_zst)
     assert mf_zst_res["prices_upserted"] == 2
     assert conn.execute("SELECT amfi_code FROM instruments WHERE id = ?", (mf_id,)).fetchone()["amfi_code"] == "122639"
+    assert HISTORICAL_MF_MAX_BYTES >= 4 * 1024 * 1024 * 1024
+    with pytest.raises(ValueError, match="historical-mf-data exceeds safety cap"):
+        sync_historical_mf_navs(conn, local_zst_path=funds_zst, max_decompressed_bytes=1024)
 
     # 2. Test historical_mf.py via mocked mfapi.in
     mfapi_data = {

@@ -24,7 +24,7 @@ HISTORICAL_MF_RELEASE_API = (
     "https://api.github.com/repos/captn3m0/historical-mf-data/releases/latest"
 )
 MFAPI_SCHEME_URL = "https://api.mfapi.in/mf/{scheme_code}"
-MAX_DECOMPRESSED_BYTES = 800 * 1024 * 1024  # 800 MB cap
+MAX_DECOMPRESSED_BYTES = 4 * 1024 * 1024 * 1024  # 4 GiB cap
 MAX_LOOKBACK_YEARS = 15
 
 
@@ -164,6 +164,7 @@ def sync_historical_mf_navs(
     local_zst_path: Path | None = None,
     lookback_years: int = 5,
     instrument_ids: set[int] | list[int] | tuple[int, ...] | None = None,
+    max_decompressed_bytes: int = MAX_DECOMPRESSED_BYTES,
 ) -> dict[str, int]:
     """Import historical NAVs for held MF schemes via mfapi.in + funds.db.zst + offline 2018 FMVs.
 
@@ -297,7 +298,7 @@ def sync_historical_mf_navs(
                         if not chunk:
                             break
                         total += len(chunk)
-                        if total > MAX_DECOMPRESSED_BYTES:
+                        if total > max_decompressed_bytes:
                             raise ValueError("Decompressed historical-mf-data exceeds safety cap.")
                         tmp_db.write(chunk)
                 tmp_db.flush()

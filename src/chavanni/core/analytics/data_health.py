@@ -76,7 +76,11 @@ from chavanni.core.ledger.quality import (
 from chavanni.core.ledger.settlement import find_possible_double_counts
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.secrets import mask_pan
-from chavanni.core.settings import get_app_settings
+from chavanni.core.settings import (
+    effective_staleness_days,
+    get_app_settings,
+    source_staleness_limit,
+)
 from chavanni.core.tax.gains import realized_gains
 
 __all__ = [
@@ -204,25 +208,13 @@ def statement_source_limit_days(
     source_kind: str, limits: Mapping[str, int]
 ) -> int | None:
     """The live Settings limit for a statement kind; bulk CSV has no renewal due date."""
-    if source_kind.startswith("cas_"):
-        return int(limits["cas"])
-    if source_kind in ("zerodha_tradebook", "cdsl_dpc9"):
-        return int(limits["broker"])
+    if source_kind.startswith("cas_") or source_kind in ("zerodha_tradebook", "cdsl_dpc9"):
+        return source_staleness_limit(source_kind, limits)
     return None
 
 
 def _limits_from_settings(conn: sqlite3.Connection, cfg: Config) -> dict[str, int]:
-    prefs = get_app_settings(conn)
-    return {
-        "cas": int(prefs.get("staleness_cas_days", cfg.staleness_days.get("cas_cams", 35))),
-        "broker": int(
-            prefs.get("staleness_broker_days", cfg.staleness_days.get("zerodha_tradebook", 35))
-        ),
-        "amfi_nav": int(prefs.get("staleness_nav_days", cfg.staleness_days.get("amfi_nav", 3))),
-        "nse_bhavcopy": int(
-            prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4))
-        ),
-    }
+    return effective_staleness_days(conn, cfg)
 
 
 def _link(

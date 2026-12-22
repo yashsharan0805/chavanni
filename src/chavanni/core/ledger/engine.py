@@ -30,7 +30,12 @@ from chavanni.core.ledger.account_links import (
 )
 from chavanni.core.ledger.account_links import account_role as _account_role
 from chavanni.core.ledger.action_rows import ACTION_WORDS_RE, settle_replaced_share_rows
-from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, CASH_LEDGER_KINDS, is_summary_deposit
+from chavanni.core.ledger.cash import (
+    BANK_LEDGER_KINDS,
+    CASH_LEDGER_KINDS,
+    FIXED_DEPOSIT_KIND,
+    is_summary_deposit,
+)
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import link_resolution
 from chavanni.core.ledger.models import (
@@ -5526,7 +5531,10 @@ def _replay_core(
                             taxable=prev.taxable + tax_int, exempt=prev.exempt + ex_int
                         )
                 elif inst.kind in BANK_LEDGER_KINDS:
-                    state.unknown_interest += ev.amount
+                    if inst.kind == FIXED_DEPOSIT_KIND:
+                        state.taxable_interest += ev.amount
+                    else:
+                        state.unknown_interest += ev.amount
                     if not has_base:
                         state.invested_known = False
                         state.returns_unknown = True
@@ -9241,6 +9249,11 @@ def compute_holdings(
             missing_deposit_principal = inst.kind in BANK_LEDGER_KINDS and not summary_deposit and any(
                 not s.invested_known and not s.over_withdrawn_event_ids for s in states
             )
+            fd_estimate_note = None
+            if inst.kind == FIXED_DEPOSIT_KIND and not missing_deposit_principal:
+                from chavanni.core.ledger.fixed_deposits import fd_balance_estimate_reason
+
+                fd_estimate_note = fd_balance_estimate_reason(ledger, inst_id, pan=pan)
             results.append(
                 HoldingSummary(
                     instrument_id=inst_id,
@@ -9304,6 +9317,7 @@ def compute_holdings(
                             if missing_deposit_principal
                             else None
                         ),
+                        fd_estimate_note,
                         "Bank-reported balance as of the statement date. Historical cash movements are unavailable."
                         if summary_deposit else None,
                         *(s.valuation_note for s in states if s.valuation_note),

@@ -58,7 +58,7 @@ from chavanni.core.ledger.quality import (
 from chavanni.core.log_redaction import redact_text
 from chavanni.core.pans import pan_ids
 from chavanni.core.rounding import to_paisa
-from chavanni.core.settings import get_app_settings
+from chavanni.core.settings import effective_staleness_days, source_staleness_limit
 
 _MAX_CHART_POINTS = 400
 
@@ -301,14 +301,7 @@ def compute_overview(
     )
     xirr_res = totals.xirr
 
-    prefs = get_app_settings(conn)
-    staleness = {
-        "amfi_nav": int(prefs.get("staleness_nav_days", cfg.staleness_days.get("amfi_nav", 3))),
-        "nse_bhavcopy": int(
-            prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4))
-        ),
-        "mf_portfolios": int(cfg.staleness_days.get("mf_portfolios", 40)),
-    }
+    staleness = effective_staleness_days(conn, cfg)
     reconcile_rows_ov = compute_reconcile(ledger, pan=pan or None, bucket=bucket)
     hq_by_inst = {
         h.instrument_id: holding_quality(
@@ -512,30 +505,20 @@ def compute_overview(
             f"{'s' if n_price_missing != 1 else ''} with no price."
         )
 
-    # Freshness chips (honoring live app_settings staleness overrides)
-    cas_thresh = int(prefs.get("staleness_cas_days", cfg.staleness_days.get("cas_cams", 35)))
-    brk_thresh = int(
-        prefs.get("staleness_broker_days", cfg.staleness_days.get("zerodha_tradebook", 35))
-    )
-    nav_thresh = int(prefs.get("staleness_nav_days", cfg.staleness_days.get("amfi_nav", 3)))
-    bhav_thresh = int(
-        prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4))
-    )
+    # Freshness chips (honoring effective staleness limits)
+    nav_thresh = int(staleness.get("amfi_nav", 3))
+    bhav_thresh = int(staleness.get("nse_bhavcopy", 4))
 
     chips: list[FreshnessChipData] = []
-    cas_last = max(
-        (
-            d
-            for d in (
-                ledger.import_latest_dates.get(k)
-                for k in ("cas_cams", "cas_kfintech", "cas_nsdl", "cas_cdsl")
-            )
-            if d is not None
-        ),
-        default=None,
-    )
-    if cas_last is not None:
+    cas_candidates = [
+        (k, ledger.import_latest_dates[k])
+        for k in ("cas_cams", "cas_kfintech", "cas_nsdl", "cas_cdsl")
+        if k in ledger.import_latest_dates
+    ]
+    if cas_candidates:
+        cas_kind, cas_last = max(cas_candidates, key=lambda kv: kv[1])
         cas_age = (today - cas_last).days
+        cas_thresh = source_staleness_limit(cas_kind, staleness)
         chips.append(
             FreshnessChipData(
                 source_kind="cas_cams",
@@ -546,13 +529,14 @@ def compute_overview(
                 last_checked_at=None,
             )
         )
-    for sk, label, thresh in [
-        ("zerodha_tradebook", "Zerodha", brk_thresh),
-        ("cdsl_dpc9", "CDSL transaction file", brk_thresh),
+    for sk, label in [
+        ("zerodha_tradebook", "Zerodha"),
+        ("cdsl_dpc9", "CDSL transaction file"),
     ]:
         last_d = ledger.import_latest_dates.get(sk)
         if last_d is not None:
             age = (today - last_d).days
+            thresh = source_staleness_limit(sk, staleness)
             chips.append(
                 FreshnessChipData(
                     source_kind=sk,
@@ -746,6 +730,7 @@ def compute_overview(
         holdings_list=holdings_list,
         lookthrough=lt,
         replay=rep,
+        staleness_days=staleness,
     )
 
     # Visual dashboard slices: top holdings, gainers, losers, 12M cashflow pace

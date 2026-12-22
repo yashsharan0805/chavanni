@@ -54,6 +54,7 @@ from chavanni.core.ledger.engine import (
     replay_lots,
     scheme_class_on,
 )
+from chavanni.core.ledger.fixed_deposits import deposit_terms, masked_reference
 from chavanni.core.ledger.models import ZERO, Ledger
 from chavanni.core.ledger.mutations import ALLOWED_EDIT_EVENT_TYPES
 from chavanni.core.ledger.quality import (
@@ -86,6 +87,7 @@ from chavanni.core.secrets import mask_pan, mask_pran
 from chavanni.core.settings import (
     McpTokenCheck,
     check_mcp_token_ro,
+    effective_staleness_days,
     get_app_settings,
     touch_mcp_token,
 )
@@ -320,14 +322,7 @@ def _quality_payload_for(q, ledger: Ledger, pan: str | None = None, instrument_i
 
 def _staleness_limits(conn, cfg: Config) -> dict[str, int]:
     """The live Settings limits, in calendar days, the way the freshness chips read them."""
-    prefs = get_app_settings(conn)
-    return {
-        "amfi_nav": int(prefs.get("staleness_nav_days", cfg.staleness_days.get("amfi_nav", 3))),
-        "nse_bhavcopy": int(
-            prefs.get("staleness_bhavcopy_days", cfg.staleness_days.get("nse_bhavcopy", 4))
-        ),
-        "mf_portfolios": int(cfg.staleness_days.get("mf_portfolios", 40)),
-    }
+    return effective_staleness_days(conn, cfg)
 
 
 def _resolve_pan(ledger: Ledger, pan: str | None) -> str | None:
@@ -1240,6 +1235,18 @@ def create_mcp_server(
             ):
                 reasons = [code for code in reasons if code != CORPORATE_ACTION_SIDE]
             return reasons, left_out_note(reasons)
+
+        def _fd_fields(inst_id: int) -> dict[str, str | None]:
+            inst = ledger.instruments.get(inst_id)
+            if inst is None or inst.kind != "fixed_deposit":
+                return {}
+            terms = deposit_terms(inst.metadata)
+            return {
+                "fd_reference_masked": masked_reference(terms.get("reference", "")),
+                "fd_rate_pct": terms.get("rate_pct"),
+                "fd_maturity_date": terms.get("maturity_date"),
+            }
+
         return [
             {
                 "instrument_id": h.instrument_id,
@@ -1247,6 +1254,7 @@ def create_mcp_server(
                 "isin": h.isin,
                 "kind": h.kind,
                 "bucket": h.bucket,
+                **_fd_fields(h.instrument_id),
                 "amc": h.amc,
                 "category": h.category,
                 "sub_category": h.sub_category,

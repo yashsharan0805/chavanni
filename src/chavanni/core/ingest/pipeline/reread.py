@@ -14,7 +14,7 @@ import json
 import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -43,7 +43,9 @@ from chavanni.core.ingest.pipeline.undo import (
     _load_commit,
     reverse_import_in_transaction,
 )
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
 from chavanni.core.ledger.engine import load_ledger, replay_lots
+from chavanni.core.ledger.fixed_deposits import deposit_terms, find_deposit
 from chavanni.core.ledger.quality import plain_units
 from chavanni.core.nps import nps_change_id
 from chavanni.core.rounding import without_noise
@@ -627,6 +629,7 @@ def reread_import_preview(
         saved_confirmations: dict[str, str] = {}
         saved_overrides: dict[str, int] = {}
         saved_account_ids: dict[str, int] = {}
+        saved_fd_instruments: dict[str, tuple[str | None, int]] = {}
         saved_detected_pans: dict[str, str] = {}
         saved_conflicts: dict[tuple[str, str], tuple[str, str | None]] = {}
         saved_answers: dict[str, str] = {}
@@ -636,6 +639,12 @@ def reread_import_preview(
                 # A second holder's copy of a joint statement added no rows: match it afresh.
                 if str(key) not in commit.joint_copies:
                     saved_account_ids[str(key)] = int(pack)
+            for inst_key, inst in commit.statement.instruments.items():
+                if inst.kind == FIXED_DEPOSIT_KIND and inst_key in commit.instrument_ids:
+                    saved_fd_instruments[inst_key] = (
+                        inst.fd_account_key,
+                        int(commit.instrument_ids[inst_key]),
+                    )
             for acc in commit.statement.accounts:
                 if acc.detected_pan:
                     saved_detected_pans[str(acc.account_key)] = acc.detected_pan.strip().upper()
@@ -731,6 +740,38 @@ def reread_import_preview(
         merged_overrides = dict(saved_overrides) if use_saved_choices else {}
         for key, value in user_overrides.items():
             merged_overrides[key] = value
+        fd_instrument_pins: dict[str, int] = {}
+        for inst_key, (acc_key, inst_id) in saved_fd_instruments.items():
+            if acc_key is not None and acc_key not in account_pins:
+                continue
+            inst_row = conn.execute(
+                "SELECT id, name, metadata FROM instruments WHERE id = ? AND kind = ?",
+                (inst_id, FIXED_DEPOSIT_KIND),
+            ).fetchone()
+            if inst_row is None:
+                continue
+            # If the old deposit has no active rows (for example it was deleted) and a newer
+            # active deposit already holds the same reference/name in that account, let the
+            # re-read match the active deposit instead of resurrecting a duplicate.
+            acc_id = account_pins.get(acc_key) if acc_key is not None else None
+            if acc_id is not None:
+                has_active = conn.execute(
+                    """
+                    SELECT 1 FROM ledger_events le
+                    WHERE le.instrument_id = ? AND le.account_id = ? AND le.event_type != 'REVERSAL'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM ledger_events r
+                          WHERE r.event_type = 'REVERSAL' AND r.related_event_id = le.id
+                      )
+                    LIMIT 1
+                    """,
+                    (inst_id, acc_id),
+                ).fetchone()
+                if has_active is None:
+                    ref = deposit_terms(inst_row["metadata"]).get("reference", "")
+                    if find_deposit(conn, acc_id, str(inst_row["name"]), ref) is not None:
+                        continue
+            fd_instrument_pins[inst_key] = inst_id
 
         before_view = _ledger_view(conn)
         before_edit = _edit_effects(conn)
@@ -748,6 +789,7 @@ def reread_import_preview(
             account_overrides=merged_overrides or None,
             mapping=saved_mapping,
             account_pins=account_pins or None,
+            fd_instrument_pins=fd_instrument_pins or None,
         )
         account_keys = {acc.account_key for acc in preview.accounts}
         matched_confirmations = {
@@ -928,9 +970,29 @@ def commit_reread_import(
         before_view = _ledger_view(conn)
         before_edit = _edit_effects(conn)
         reverse_import_in_transaction(conn, context.import_file_id, now=now)
+        commit_preview = preview
+        if any(
+            inst.fd_instrument_id is not None
+            and inst.fd_account_key is not None
+            and inst.fd_account_key not in effective_pins
+            for inst in preview.instruments.values()
+        ):
+            commit_preview = replace(
+                preview,
+                instruments={
+                    k: (
+                        replace(inst, fd_instrument_id=None)
+                        if inst.fd_instrument_id is not None
+                        and inst.fd_account_key is not None
+                        and inst.fd_account_key not in effective_pins
+                        else inst
+                    )
+                    for k, inst in preview.instruments.items()
+                },
+            )
         outcome = _import_transaction(
             conn,
-            preview,
+            commit_preview,
             now=now,
             pan_confirmations=confirmations,
             include_conflicts=include_conflicts,

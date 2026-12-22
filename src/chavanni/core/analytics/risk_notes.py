@@ -14,6 +14,7 @@ from chavanni.core.ledger.engine import compute_holdings, compute_reconcile, ind
 from chavanni.core.ledger.models import HUNDRED, ZERO, HoldingSummary, Ledger, ReplayResult
 from chavanni.core.ledger.settlement import find_possible_double_counts
 from chavanni.core.log_redaction import redact_text
+from chavanni.core.settings import source_staleness_limit
 from chavanni.core.tax.gains import has_approaching_ltcg_lot, realized_gains
 from chavanni.core.tax.rules import format_inr, section_label
 
@@ -66,6 +67,7 @@ def compute_risk_notes(
     holdings_list: list[HoldingSummary] | None = None,
     lookthrough: LookThroughReport | None = None,
     replay: ReplayResult | None = None,
+    staleness_days: Mapping[str, int] | None = None,
 ) -> list[RiskNote]:
     """Generate concise, actionable margin notes for the Overview screen.
 
@@ -73,6 +75,7 @@ def compute_risk_notes(
     use that id, never the PAN: note keys travel in URL paths when a note is dismissed.
     """
     today = ledger.as_of
+    limits = staleness_days if staleness_days is not None else config.staleness_days
     rep = replay if replay is not None else replay_lots(ledger)
     h_list = holdings_list if holdings_list is not None else compute_holdings(ledger, rep, pan=pan)
     lt = (
@@ -82,7 +85,7 @@ def compute_risk_notes(
             ledger,
             pan=pan,
             holdings_list=h_list,
-            staleness_days=config.staleness_days,
+            staleness_days=limits,
             replay=rep,
         )
     )
@@ -412,7 +415,7 @@ def compute_risk_notes(
         "chavanni_csv": "Chavanni CSV",
     }
     for src_kind, imp_date in sorted(ledger.import_latest_dates.items()):
-        threshold = config.staleness_days.get(src_kind, 35)
+        threshold = source_staleness_limit(src_kind, limits)
         age = (today - imp_date).days
         if age > threshold:
             label = source_labels.get(src_kind, src_kind.replace("_", " "))
