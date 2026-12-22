@@ -1,5 +1,6 @@
 """Synthetic bank balances, identity, archive recovery and savings movements."""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import, reverse_import
 from chavanni.core.ledger.engine import load_ledger, replay_lots
+from chavanni.core.ledger.fixed_deposits import fd_balance_estimate_reason
 from chavanni.core.ledger_export import export_ledger_archive
 
 from .test_manual_account_ownership import ORIGIN, OTHER_PAN, PAN, client_for, setup
@@ -93,6 +95,9 @@ def test_fd_snapshot_and_detailed_stay_distinct_and_round_trip(tmp_path):
         holding = next(row for row in holdings if row["instrument_id"] == summary["instrument_id"])
         assert holding["price_date"] == summary["as_of"]
         assert holding["cost_basis"] is holding["xirr_pct"] is None
+        assert fd_balance_estimate_reason(
+            load_ledger(conn), summary["instrument_id"], as_of=date(2028, 1, 1)
+        ) is None
         mismatch = movement(
             client,
             kind="fixed_deposit",

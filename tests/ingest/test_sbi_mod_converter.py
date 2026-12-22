@@ -88,7 +88,7 @@ def test_sbi_conversion_and_reimport_add_only_new_interest(tmp_path):
         assert save(conn, cfg, revised.read_bytes(), "updated.csv")[1].inserted_events == 1
         (state,) = replay_lots(load_ledger(conn)).cash_balances.values()
         assert state.balance == Decimal("99783.15")
-        assert state.unknown_interest == Decimal("103.17")
+        assert state.taxable_interest == Decimal("103.17")
     conn.close()
     with pytest.raises(SystemExit) as err:
         invoke(source, output)
