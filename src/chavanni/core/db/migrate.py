@@ -71,6 +71,8 @@ _JOURNAL_MODE = re.compile(r"\APRAGMA\s+(?:\w+\s*\.\s*)?journal_mode\b", re.IGNO
 _FOREIGN_KEYS = re.compile(r"\APRAGMA\s+(?:\w+\s*\.\s*)?foreign_keys\b", re.IGNORECASE)
 FINGERPRINT_SUFFIX = ".fingerprint"
 _BACKUP_NAME = re.compile(r"\Achavanni-v(\d+)-to-v(\d+)-")
+_UPSTREAM_SIGNIN_MIGRATION = "002_start_signin_and_passkey_rp_id.sql"
+_FD_ASSIGNMENTS_MIGRATION = "007_fixed_deposit_assignments.sql"
 # How long the migration connection waits for another connection's lock (busy timeout).
 LOCK_TIMEOUT_SECONDS = 5.0
 
@@ -114,6 +116,13 @@ def check_statement_allowed(statement: str, filename: str) -> None:
             "transaction; the migration runner already turns foreign keys off for every migration and "
             "runs PRAGMA foreign_key_check before committing. Remove the line. Nothing was applied."
         )
+
+
+def _checked_statements(path: Path) -> list[str]:
+    statements = split_statements(path.read_text(encoding="utf-8"))
+    for statement in statements:
+        check_statement_allowed(statement, path.name)
+    return statements
 
 
 class ForeignKeyCheckError(MigrationError):
@@ -597,6 +606,21 @@ def _write_pre_migration_copy(
     return dest
 
 
+def _restore_upstream_signin_schema(conn: sqlite3.Connection, migrations_dir: Path) -> None:
+    # The original fork v2 added FD assignments instead of the upstream sign-in schema.
+    # Repair it inside the numbered migration's write transaction, even on a retry from v3–v6.
+    has_rp_id = any(column[1] == "rp_id" for column in conn.execute("PRAGMA table_info(webauthn_credentials)"))
+    has_signin_codes = conn.execute(
+        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'start_signin_codes'"
+    ).fetchone() is not None
+    if has_rp_id and has_signin_codes:
+        return
+    if has_rp_id or has_signin_codes:
+        raise MigrationError("The upstream v2 sign-in schema is incomplete. Expected both passkey RP IDs and sign-in codes.")
+    for statement in _checked_statements(migrations_dir / _UPSTREAM_SIGNIN_MIGRATION):
+        conn.execute(statement)
+
+
 def _apply_one(
     conn: sqlite3.Connection,
     version: int,
@@ -620,6 +644,8 @@ def _apply_one(
         before, before_shown = _fk_violations(conn)
         if preexisting is not None and before:
             preexisting[:] = [row for rows in before_shown.values() for row in rows]
+        if sql_file.name == _FD_ASSIGNMENTS_MIGRATION:
+            _restore_upstream_signin_schema(conn, sql_file.parent)
         for stmt in statements:
             conn.execute(stmt)
         after, after_shown = _fk_violations(conn)
@@ -737,10 +763,7 @@ def _migrate(
     # Parse and vet every pending file before touching the database.
     planned: list[tuple[int, Path, list[str]]] = []
     for version, sql_file in pending:
-        statements = split_statements(sql_file.read_text(encoding="utf-8"))
-        for stmt in statements:
-            check_statement_allowed(stmt, sql_file.name)
-        planned.append((version, sql_file, statements))
+        planned.append((version, sql_file, _checked_statements(sql_file)))
 
     backup_path: Path | None = None
     if backup and not _is_new_database(conn, current):
@@ -764,7 +787,7 @@ def _migrate(
         for version, sql_file, statements in planned:
             try:
                 _apply_one(conn, version, sql_file, statements, None if warned else preexisting)
-            except (sqlite3.Error, ForeignKeyCheckError) as exc:
+            except (sqlite3.Error, MigrationError) as exc:
                 at = int(conn.execute("PRAGMA user_version").fetchone()[0])
                 where = f" A backup taken before migrating is at {backup_path}." if backup_path else ""
                 detail = str(exc).rstrip(".")
