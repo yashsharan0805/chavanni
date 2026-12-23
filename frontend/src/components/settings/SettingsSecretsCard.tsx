@@ -31,7 +31,7 @@ export const SettingsSecretsCard: React.FC<{
             </h2>
             <p className="text-[12px] text-[var(--cv-ink-muted)]">
               Secrets prefixed with <span className="font-mono-code">cas_password</span> are tried
-              automatically when uploading password-protected CAMS/KFintech/NSDL/CDSL CAS PDFs.
+              automatically when uploading password-protected CAMS/KFintech/MFCentral/NSDL/CDSL CAS PDFs.
             </p>
             <form
               onSubmit={async (e) => {

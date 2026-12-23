@@ -42,11 +42,13 @@ import os
 import shutil
 import sqlite3
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import IO
 
 from chavanni.core.clock import now_ist
 from chavanni.core.config import Config
@@ -63,6 +65,7 @@ from chavanni.core.db.migrate import MigrationError, migrate
 from chavanni.core.permissions import ensure_private_dir, open_private_lock_file
 
 LOCK_FILENAME = "database.lock"
+RESTORE_MUTEX_FILENAME = "restore.lock"
 RESTORE_JOURNAL_FILENAME = ".restore-journal.json"
 PRE_RESTORE_DIRNAME = "pre-restore"
 REQUIRED_TABLES = frozenset({"pans", "accounts", "instruments", "ledger_events"})
@@ -91,9 +94,95 @@ class RestoreResult:
 
 
 @contextmanager
+def _restore_mutex(config: Config) -> Iterator[None]:
+    """Acquire the non-blocking exclusive restore mutex on `locks/restore.lock`.
+
+    Every restore path (CLI restore, web restore via `DatabaseAccessLock.exclusive()`, and
+    `recover_restore_journal()`) acquires this mutex BEFORE acquiring or converting
+    `locks/database.lock` and holds it until after conversion/downgrade completes. This closes the
+    Linux/macOS non-atomic `flock` upgrade/downgrade gap.
+    """
+    ensure_private_dir(config.locks_dir)
+    mutex_fh = open_private_lock_file(config.locks_dir / RESTORE_MUTEX_FILENAME, "a")
+    try:
+        try:
+            fcntl.flock(mutex_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise DatabaseInUseError(
+                "Another backup restore is already in progress. Wait for it to finish, then try "
+                f"again. {_NOTHING_CHANGED}"
+            ) from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(mutex_fh.fileno(), fcntl.LOCK_UN)
+    finally:
+        mutex_fh.close()
+
+
+class DatabaseAccessLock:
+    """Handle for a held `locks/database.lock` file descriptor.
+
+    Long-running processes (such as `chavanni web` and `chavanni start`) hold this handle in
+    shared mode and can temporarily upgrade it to exclusive mode for an in-app restore via
+    `exclusive()`.
+    """
+
+    def __init__(self, config: Config, fh: IO[str], *, exclusive: bool = False) -> None:
+        self.config = config
+        self._fh = fh
+        self._exclusive = exclusive
+        self._lock = threading.RLock()
+
+    @contextmanager
+    def exclusive(self, *, recovering: bool = False) -> Iterator[None]:
+        """Temporarily upgrade a held shared database lock to exclusive under `restore.lock`."""
+        with self._lock:
+            if self._exclusive:
+                if not recovering and os.path.lexists(
+                    self.config.data_dir / RESTORE_JOURNAL_FILENAME
+                ):
+                    raise DatabaseInUseError(
+                        "A restore was interrupted just now and has to be finished or undone "
+                        "first. Run the command again; that happens automatically at the start."
+                    )
+                yield
+                return
+            with _restore_mutex(self.config):
+                if not recovering and os.path.lexists(
+                    self.config.data_dir / RESTORE_JOURNAL_FILENAME
+                ):
+                    raise DatabaseInUseError(
+                        "A restore was interrupted just now and has to be finished or undone "
+                        "first. Run the command again; that happens automatically at the start."
+                    )
+                fd = self._fh.fileno()
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    # On Linux/macOS a failed LOCK_SH -> LOCK_EX conversion can drop the shared
+                    # lock; re-acquire LOCK_SH while still holding restore.lock so no other
+                    # restore can slip in.
+                    fcntl.flock(fd, fcntl.LOCK_SH)
+                    raise DatabaseInUseError(
+                        "The database is in use by another Chavanni process (web server, "
+                        "scheduler, MCP server, or a running command such as `run`, `import` or "
+                        f"`migrate`). Stop them, then run the restore again. {_NOTHING_CHANGED}"
+                    ) from exc
+                self._exclusive = True
+                try:
+                    yield
+                finally:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_SH)
+                    finally:
+                        self._exclusive = False
+
+
+@contextmanager
 def database_access_lock(
     config: Config, *, exclusive: bool = False, recovering: bool = False
-) -> Iterator[None]:
+) -> Iterator[DatabaseAccessLock]:
     """Hold the data directory's database lock: shared for app processes, exclusive for restore.
 
     A restore writes its journal only while it holds the lock exclusively. So a journal found after
@@ -101,8 +190,11 @@ def database_access_lock(
     new: only the recovery itself (`recovering`) may go on.
     """
     ensure_private_dir(config.locks_dir)
-    fh = open_private_lock_file(config.locks_dir / LOCK_FILENAME, "a")
-    try:
+    with ExitStack() as stack:
+        if exclusive:
+            stack.enter_context(_restore_mutex(config))
+        fh = open_private_lock_file(config.locks_dir / LOCK_FILENAME, "a")
+        stack.callback(fh.close)
         try:
             fcntl.flock(fh.fileno(), (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -122,11 +214,9 @@ def database_access_lock(
                     "A restore was interrupted just now and has to be finished or undone first. "
                     "Run the command again; that happens automatically at the start."
                 )
-            yield
+            yield DatabaseAccessLock(config, fh, exclusive=exclusive)
         finally:
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-    finally:
-        fh.close()
 
 
 def _sidecar(path: Path, suffix: str) -> Path:
@@ -220,6 +310,103 @@ def _finish_running_jobs(staged: Path) -> None:
             (now,),
         )
         conn.execute("COMMIT")
+    finally:
+        conn.close()
+
+
+def _pause_write_mcp_tokens(conn: sqlite3.Connection, now: str) -> None:
+    """Pause active MCP tokens that can submit statements, propose changes, or auto-apply after a restore."""
+    cols = {
+        str(row[1])
+        for row in conn.execute("PRAGMA table_info(mcp_tokens)").fetchall()
+    }
+    if "permissions" not in cols or "paused_at" not in cols:
+        return
+    auto_apply_clause = " OR auto_apply_cas = 1" if "auto_apply_cas" in cols else ""
+    conn.execute(
+        f"""
+        UPDATE mcp_tokens
+        SET paused_at = COALESCE(paused_at, ?)
+        WHERE revoked_at IS NULL
+          AND (
+              (
+                  json_valid(permissions)
+                  AND EXISTS (
+                      SELECT 1 FROM json_each(permissions)
+                      WHERE value IN ('submit', 'propose')
+                  )
+              ){auto_apply_clause}
+          )
+        """,
+        (now,),
+    )
+
+
+def _pause_alert_webhook(conn: sqlite3.Connection, now: str) -> None:
+    """Pause enabled alert webhooks and retire queued/in-flight deliveries after a restore."""
+    tables = {
+        str(row[0])
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+    }
+    if "alert_webhook_config" in tables:
+        conn.execute(
+            """
+            UPDATE alert_webhook_config
+            SET paused_at = COALESCE(paused_at, ?),
+                pause_reason = CASE
+                    WHEN paused_at IS NULL THEN 'restored_from_backup'
+                    ELSE COALESCE(pause_reason, 'restored_from_backup')
+                END,
+                config_revision = config_revision + 1,
+                updated_at = ?
+            WHERE id = 1 AND enabled = 1
+            """,
+            (now, now),
+        )
+    if "alert_deliveries" in tables:
+        conn.execute(
+            """
+            UPDATE alert_deliveries
+            SET status = 'skipped_paused',
+                next_attempt_at = NULL,
+                claim_token = NULL,
+                claimed_at = NULL,
+                last_error = 'Paused after backup restore.',
+                updated_at = ?
+            WHERE status IN ('pending', 'claimed')
+            """,
+            (now,),
+        )
+
+
+def finalize_staged_database(
+    staged: Path,
+    *,
+    post_stage_hook: Callable[[sqlite3.Connection], None] | None = None,
+) -> None:
+    """Finalize a staged, migrated database before saving the live DB or swapping files.
+
+    Marks any in-flight `job_runs` rows as interrupted, pauses active MCP tokens with write
+    permissions (`submit` or `propose`), and when `post_stage_hook` is provided, runs it inside a
+    single IMMEDIATE transaction on the staged database.
+    """
+    _finish_running_jobs(staged)
+    conn = sqlite3.connect(str(staged), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            now = datetime.now(UTC).isoformat()
+            _pause_write_mcp_tokens(conn, now)
+            _pause_alert_webhook(conn, now)
+            if post_stage_hook is not None:
+                post_stage_hook(conn)
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
     finally:
         conn.close()
 
@@ -370,13 +557,24 @@ def _install(staged: Path, live: Path, *, live_existed: bool, live_damaged: bool
         raise RestoreError(f"Could not write the backup into {live} ({exc}).{hint} {_NOTHING_CHANGED}") from exc
 
 
-def restore_database(config: Config, source: Path) -> RestoreResult:
+def restore_database(
+    config: Config,
+    source: Path,
+    *,
+    db_lock: DatabaseAccessLock | None = None,
+    post_stage_hook: Callable[[sqlite3.Connection], None] | None = None,
+) -> RestoreResult:
     """Replace the live database with `source` after checking it. See the module docstring."""
     source = source.expanduser()
     if source.is_dir():
         from chavanni.core.db.atomic_restore import restore_bundle_atomically
 
-        return restore_bundle_atomically(config, source)  # type: ignore[return-value]
+        return restore_bundle_atomically(
+            config,
+            source,
+            db_lock=db_lock,
+            post_stage_hook=post_stage_hook,
+        )  # type: ignore[return-value]
     if not source.is_file():
         raise RestoreError(f"Backup file not found: {source}. {_NOTHING_CHANGED}")
     live = config.db_path
@@ -384,7 +582,8 @@ def restore_database(config: Config, source: Path) -> RestoreResult:
         raise RestoreError(f"{source} is the live database itself; choose a backup file. {_NOTHING_CHANGED}")
 
     config.ensure_dirs()
-    with database_access_lock(config, exclusive=True):
+    lock_cm = db_lock.exclusive() if db_lock is not None else database_access_lock(config, exclusive=True)
+    with lock_cm:
         with tempfile.TemporaryDirectory(dir=config.data_dir, prefix=".restore-") as tmp:
             try:
                 staged = _stage(source, Path(tmp))
@@ -399,7 +598,7 @@ def restore_database(config: Config, source: Path) -> RestoreResult:
                         f"{source} has schema version {source_version} and could not be upgraded to "
                         f"{SCHEMA_VERSION}: {exc} {_NOTHING_CHANGED}"
                     ) from exc
-            _finish_running_jobs(staged)
+            finalize_staged_database(staged, post_stage_hook=post_stage_hook)
 
             saved, verified = _save_current(config)
             _install(

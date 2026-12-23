@@ -122,7 +122,21 @@ export const InboxHistoryTab: React.FC<{
               {imports.map((imp) => (
                 <tr key={imp.id}>
                   <td className="font-mono-code">#{imp.id}</td>
-                  <td className="font-semibold">{maskPanText(imp.filename)}</td>
+                  <td className="font-semibold">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>{maskPanText(imp.filename)}</span>
+                      {imp.auto_applied && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
+                          Auto-applied{imp.producer_label ? ` · ${imp.producer_label}` : ""}
+                        </span>
+                      )}
+                      {imp.transcribed_by_agent && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] font-semibold">
+                          Transcribed by an agent
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td>{sourceKindLabel(imp.source_kind)}</td>
                   <td className="font-mono-code text-[12px]">
                     {formatIst(imp.imported_at)}

@@ -281,7 +281,7 @@ describe("UnknownFileGuidance for a PDF", () => {
       />
     );
     const text = container.textContent ?? "";
-    expect(text).toContain("does not look like a CAMS/KFintech or NSDL/CDSL CAS statement");
+    expect(text).toContain("does not look like a CAMS/KFintech/MFCentral or NSDL/CDSL CAS statement");
     expect(text).not.toContain("No column headings were found");
   });
 

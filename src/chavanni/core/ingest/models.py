@@ -36,6 +36,18 @@ class ColumnMappingSuggestedError(IngestionError):
     """Refusal where the app should also offer Match the columns yourself."""
 
 
+class RecipeAmbiguousError(IngestionError):
+    """Multiple enabled broker recipes match the file's exact heading signature."""
+
+    def __init__(self, candidates: list[Any]) -> None:
+        self.candidates = list(candidates)
+        names = ", ".join(getattr(c, "name", str(c)) for c in self.candidates)
+        super().__init__(
+            f"More than one enabled broker recipe matches this file's columns ({names}). "
+            "Choose which recipe to use, or match the columns yourself."
+        )
+
+
 class ChildBusyError(IngestionError):
     """Another PDF/Excel read still holds the child slot after waiting."""
 
@@ -172,6 +184,18 @@ class ParsedSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class AppliedRecipe:
+    """Provenance for a broker recipe that parsed a statement (issue #211)."""
+
+    id: str
+    name: str
+    broker: str
+    report_name: str
+    status: str  # confirmed | community | unverified
+    source: str  # bundled | user
+
+
+@dataclass(frozen=True, slots=True)
 class ParsedStatement:
     source_kind: str
     parser_version: str
@@ -182,6 +206,9 @@ class ParsedStatement:
     warnings: list[str] = field(default_factory=list)
     # The column mapping used for a mapped CSV/XLSX file (issue #40), never row contents.
     column_mapping: dict[str, Any] | None = None
+    recipe: AppliedRecipe | None = None
+    transcribed_by_agent: bool = False
+    password_protected: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,12 +352,25 @@ class ImportPreview:
     # The column mapping used for this file, saved with the import (issue #40).
     column_mapping: dict[str, Any] | None = None
     used_saved_mapping: bool = False
+    recipe: AppliedRecipe | None = None
     # Re-read: the account ids saved with the commit, pinned while no new choice is made.
     account_pins: dict[str, int] = field(default_factory=dict)
     # The newest ledger event this preview has seen. A commit refuses when a later one may be the
     # same trade as a row the preview called new (None: not checked).
     last_event_id: int | None = None
     fd_matches: dict[str, int | None] = field(default_factory=dict)
+    transcribed_by_agent: bool = False
+    # Structured informational notices (routine holdings changes, saved-secret unlock note).
+    # Kept in `warnings` too for UI/backward compatibility, while `blocking_warnings` excludes them.
+    info_notes: list[str] = field(default_factory=list)
+    password_protected: bool = False
+    unlocked_by_saved_secret: bool = False
+    existing_account_ids: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def blocking_warnings(self) -> list[str]:
+        info = set(self.info_notes)
+        return [w for w in self.warnings if w not in info]
 
     @property
     def new_count(self) -> int:
@@ -422,6 +462,8 @@ def statement_to_json(
     instruments: dict[str, ParsedInstrument],
     events: list[ParsedEvent],
     snapshots: list[ParsedSnapshot],
+    *,
+    transcribed_by_agent: bool = False,
 ) -> dict[str, Any]:
     """A parsed statement as JSON with exact Decimal and date text, for replaying an import."""
     return {
@@ -457,6 +499,7 @@ def statement_to_json(
             }
             for s in snapshots
         ],
+        "transcribed_by_agent": bool(transcribed_by_agent),
     }
 
 
@@ -516,4 +559,5 @@ def statement_from_json(
             )
             for s in data["snapshots"]
         ],
+        transcribed_by_agent=bool(data.get("transcribed_by_agent", False)),
     )

@@ -29,6 +29,7 @@ from chavanni.core.ingest.models import (
     IngestionError,
     OwnerConflictError,
     PreviewOutdatedError,
+    RecipeAmbiguousError,
 )
 from chavanni.core.ingest.parsers.mapped import (
     MappingQuestionsError,
@@ -49,6 +50,7 @@ from chavanni.core.ingest.pipeline.common import (
     pan_confirmation_required,
     pan_required_message,
 )
+from chavanni.core.ingest.recipes.contribute import build_contribution_for_import
 from chavanni.core.ledger.fixed_deposits import deposit_terms, masked_reference
 from chavanni.core.ledger.quality import (
     plain_units,
@@ -75,8 +77,11 @@ from chavanni.web.routes.common import (
     schedule_price_refresh_if_needed,
 )
 from chavanni.web.schemas import (
+    AppliedRecipeDto,
     ColumnMappingPlanDto,
     CommitImportRequest,
+    ContributeRecipeRequest,
+    ContributeRecipeResponse,
     DepositoryGroupDto,
     DiffEventDto,
     HoldingChangeDto,
@@ -87,6 +92,7 @@ from chavanni.web.schemas import (
     LostEditDto,
     OwnerConflictDto,
     PreviewOutdatedDto,
+    RecipeAmbiguousDto,
     RereadPreviewDto,
     ReverseImportDto,
     SavedColumnMappingDto,
@@ -105,6 +111,12 @@ router = APIRouter()
 _PREVIEW_CACHE: dict[str, tuple[ImportPreview, bytes, datetime, str, int, RereadContext | None]] = {}
 _PREVIEW_LOCK = Lock()
 _MAX_PREVIEW_CACHE = 128
+
+
+def clear_preview_cache() -> None:
+    """Drop all cached import previews (called after an in-app backup restore)."""
+    with _PREVIEW_LOCK:
+        _PREVIEW_CACHE.clear()
 _MAX_IMPORT_BYTES = 50 * 1024 * 1024
 _GROUP_KEY_SECRET = secrets.token_bytes(32)
 _ACCOUNT_KEY_SECRET = secrets.token_bytes(32)
@@ -210,6 +222,25 @@ def _preview_error(exc: BaseException, known_pans: list[str] | None = None) -> H
         detail["message"] = _file_error_text(str(detail.get("message") or ""), known)
         detail["columns"] = [redact_text(c) for c in detail.get("columns", [])]
         return HTTPException(status_code=400, detail=detail)
+    if isinstance(exc, RecipeAmbiguousError):
+        return HTTPException(
+            status_code=400,
+            detail=RecipeAmbiguousDto(
+                message=_file_error_text(str(exc), known),
+                recipes=[
+                    AppliedRecipeDto(
+                        id=r.id,
+                        name=r.name,
+                        broker=r.broker,
+                        report_name=r.report_name,
+                        status=r.status,
+                        source=r.source,
+                    )
+                    for r in exc.candidates
+                ],
+                can_match_columns=True,
+            ).model_dump(),
+        )
     if isinstance(exc, MappingQuestionsError):
         return HTTPException(
             status_code=400,
@@ -367,6 +398,7 @@ def _cache_preview_response(
         parser_version=prev.parser_version,
         already_imported=prev.already_imported,
         existing_import_id=prev.existing_import_id,
+        transcribed_by_agent=prev.transcribed_by_agent,
         new_count=prev.new_count,
         duplicate_count=prev.duplicate_count,
         conflict_count=prev.conflict_count,
@@ -468,6 +500,18 @@ def _cache_preview_response(
         warnings=[_file_text(w, known) for w in prev.warnings],
         used_saved_mapping=prev.used_saved_mapping,
         column_mapping=prev.column_mapping,
+        recipe=(
+            AppliedRecipeDto(
+                id=prev.recipe.id,
+                name=prev.recipe.name,
+                broker=prev.recipe.broker,
+                report_name=prev.recipe.report_name,
+                status=prev.recipe.status,
+                source=prev.recipe.source,
+            )
+            if prev.recipe is not None
+            else None
+        ),
         reread=(
             _reread_dto(prev, context, public_by_internal, public_accounts, known)
             if context is not None
@@ -492,6 +536,7 @@ def api_import_preview(
     pan_confirmations: Annotated[str | None, Form()] = None,
     account_overrides: Annotated[str | None, Form()] = None,
     mapping: Annotated[str | None, Form()] = None,
+    recipe_id: Annotated[str | None, Form()] = None,
 ) -> ImportPreviewResponse:
     cfg = get_config(request)
     require_full_session(request, conn, cfg)
@@ -517,14 +562,43 @@ def api_import_preview(
             pan_confirmations=parsed_confirmations,
             account_overrides=parsed_overrides,
             mapping=parsed_mapping or None,
+            recipe_id=recipe_id or None,
         )
     except (IngestionError, ValueError) as exc:
+        if isinstance(exc, MappingQuestionsError) and exc.from_recipe is not None:
+            try:
+                detail = UnknownFileError(build_unknown_file_info(raw, fname)).detail()
+            except IngestionError as info_exc:
+                raise _preview_error(info_exc, _known_pans(conn)) from info_exc
+            detail["mapping_missing"] = [redact_text_keep_example(m) for m in exc.missing]
+            detail["mapping_errors"] = [redact_text_keep_example(e) for e in exc.errors]
+            detail["matched_recipe"] = AppliedRecipeDto(
+                id=exc.from_recipe.id,
+                name=exc.from_recipe.name,
+                broker=exc.from_recipe.broker,
+                report_name=exc.from_recipe.report_name,
+                status=exc.from_recipe.status,
+                source=exc.from_recipe.source,
+            ).model_dump()
+            detail["recipe_mapping"] = exc.recipe_mapping
+            if exc.errors and not exc.missing:
+                detail["message"] = (
+                    f"Matched {exc.from_recipe.name}, but some rows could not be read. "
+                    'Check the errors below or use "Match the columns yourself".'
+                )
+            else:
+                detail["message"] = (
+                    f"Matched {exc.from_recipe.name}, but this file needs a couple more answers "
+                    "before it can be imported."
+                )
+            raise HTTPException(status_code=400, detail=detail) from exc
         if isinstance(exc, MappingQuestionsError) and exc.from_saved:
             try:
                 detail = UnknownFileError(build_unknown_file_info(raw, fname)).detail()
             except IngestionError as info_exc:
                 raise _preview_error(info_exc, _known_pans(conn)) from info_exc
             detail["mapping_missing"] = [redact_text_keep_example(m) for m in exc.missing]
+            detail["mapping_errors"] = [redact_text_keep_example(e) for e in exc.errors]
             detail["message"] = (
                 "This file's saved column mapping needs answers before it can be imported. "
                 'Use "Match the columns yourself" in the Inbox to answer them.'
@@ -592,6 +666,47 @@ def api_delete_saved_column_mapping(
     if deleted == 0:
         raise HTTPException(status_code=404, detail="Saved column mapping not found.")
     return {"deleted": deleted}
+
+
+@router.post(
+    "/api/imports/{import_file_id}/contribute-recipe",
+    response_model=ContributeRecipeResponse,
+    tags=["imports"],
+)
+def api_contribute_recipe(
+    import_file_id: SqliteId,
+    body: ContributeRecipeRequest,
+    request: Request,
+    conn: DbDep,
+) -> ContributeRecipeResponse:
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    if cfg.sample_mode:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot contribute a broker recipe while in sample data mode.",
+        )
+    try:
+        generated = build_contribution_for_import(
+            conn,
+            cfg,
+            int(import_file_id),
+            broker=body.broker,
+            report_name=body.report_name,
+            download_hint=body.download_hint,
+        )
+    except (IngestionError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=redact_text(str(exc))) from exc
+    return ContributeRecipeResponse(
+        recipe_id=generated.recipe_id,
+        recipe_filename=generated.recipe_filename,
+        recipe_toml=generated.recipe_toml,
+        sample_filename=generated.sample_filename,
+        sample_mime_type=generated.sample_mime_type,
+        sample_base64=generated.sample_base64,
+        sample_preview_text=generated.sample_preview_text,
+        issue_url=generated.issue_url,
+    )
 
 
 @router.post(
@@ -694,33 +809,63 @@ def api_import_commit(
     depository_answers = {
         internal_by_public[k]: v for k, v in body.depository_answers.items()
     }
+    coordinator = getattr(request.app.state, "restore_coordinator", None)
     try:
-        if context is not None:
-            res = commit_reread_import(
-                conn,
-                cfg,
-                prev,
-                raw,
-                context,
-                pan_confirmations=pan_confirmations,
-                include_conflicts=body.include_conflicts,
-                conflict_resolutions=body.conflict_resolutions,
-                depository_answers=depository_answers,
-                account_overrides=account_overrides,
-                confirm_lost_edits=body.confirm_lost_edits,
-            )
+        if coordinator is not None:
+            with coordinator.track_import():
+                if context is not None:
+                    res = commit_reread_import(
+                        conn,
+                        cfg,
+                        prev,
+                        raw,
+                        context,
+                        pan_confirmations=pan_confirmations,
+                        include_conflicts=body.include_conflicts,
+                        conflict_resolutions=body.conflict_resolutions,
+                        depository_answers=depository_answers,
+                        account_overrides=account_overrides,
+                        confirm_lost_edits=body.confirm_lost_edits,
+                    )
+                else:
+                    res = commit_import(
+                        conn,
+                        cfg,
+                        prev,
+                        raw,
+                        pan_confirmations=pan_confirmations,
+                        include_conflicts=body.include_conflicts,
+                        conflict_resolutions=body.conflict_resolutions,
+                        depository_answers=depository_answers,
+                        account_overrides=account_overrides,
+                    )
         else:
-            res = commit_import(
-                conn,
-                cfg,
-                prev,
-                raw,
-                pan_confirmations=pan_confirmations,
-                include_conflicts=body.include_conflicts,
-                conflict_resolutions=body.conflict_resolutions,
-                depository_answers=depository_answers,
-                account_overrides=account_overrides,
-            )
+            if context is not None:
+                res = commit_reread_import(
+                    conn,
+                    cfg,
+                    prev,
+                    raw,
+                    context,
+                    pan_confirmations=pan_confirmations,
+                    include_conflicts=body.include_conflicts,
+                    conflict_resolutions=body.conflict_resolutions,
+                    depository_answers=depository_answers,
+                    account_overrides=account_overrides,
+                    confirm_lost_edits=body.confirm_lost_edits,
+                )
+            else:
+                res = commit_import(
+                    conn,
+                    cfg,
+                    prev,
+                    raw,
+                    pan_confirmations=pan_confirmations,
+                    include_conflicts=body.include_conflicts,
+                    conflict_resolutions=body.conflict_resolutions,
+                    depository_answers=depository_answers,
+                    account_overrides=account_overrides,
+                )
     except CommitBlockedError as exc:
         raise HTTPException(
             status_code=400,
@@ -771,6 +916,9 @@ def list_imports(request: Request, conn: DbDep) -> list[ImportFileDto]:
     rows = conn.execute(
         """
         SELECT f.id, f.filename, f.source_kind, f.parser_version, f.imported_at, f.status,
+               COALESCE(json_extract(f.summary, '$.transcribed_by_agent'), 0) AS transcribed_by_agent,
+               COALESCE(json_extract(f.summary, '$.auto_applied'), 0) AS auto_applied,
+               json_extract(f.summary, '$.producer_label') AS producer_label,
                (SELECT count(*) FROM ledger_events le WHERE le.import_file_id = f.id AND le.event_type != 'REVERSAL'
                 AND NOT EXISTS (SELECT 1 FROM ledger_events r WHERE r.event_type = 'REVERSAL' AND r.related_event_id = le.id)) AS cnt
         FROM import_files f
@@ -787,6 +935,13 @@ def list_imports(request: Request, conn: DbDep) -> list[ImportFileDto]:
             imported_at=r["imported_at"],
             status=r["status"],
             event_count=int(r["cnt"]),
+            transcribed_by_agent=bool(r["transcribed_by_agent"]),
+            auto_applied=bool(r["auto_applied"]),
+            producer_label=(
+                _file_text(str(r["producer_label"]), known)
+                if r["producer_label"] is not None
+                else None
+            ),
         )
         for r in rows
     ]

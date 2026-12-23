@@ -1,4 +1,4 @@
-import { ArrowUpRight, Database, FileText, Plus, Upload } from "lucide-react";
+import { ArrowUpRight, Database, FileText, HardDrive, Plus, Upload } from "lucide-react";
 import React from "react";
 import type { components } from "../../api/schema";
 import type { OverviewNavigate } from "../../lib/overview";
@@ -8,11 +8,20 @@ type OverviewResponse = components["schemas"]["OverviewResponse"];
 export const OverviewOnboarding: React.FC<{
   data: OverviewResponse;
   syncing: boolean;
+  launchMode?: "start" | "web";
+  onOpenBackups?: () => void;
   onNavigate: OverviewNavigate;
   onOpenManual: () => void;
   onSyncAll: () => void;
   onEnterSample: () => Promise<void> | void;
-}> = ({ data, onNavigate, onOpenManual, onEnterSample }) => (
+}> = ({
+  data,
+  launchMode = "web",
+  onOpenBackups,
+  onNavigate,
+  onOpenManual,
+  onEnterSample,
+}) => (
   <div className="space-y-6 max-w-5xl">
     <div className="cv-card p-6 sm:p-8 space-y-3">
       <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold uppercase tracking-wider">
@@ -37,7 +46,7 @@ export const OverviewOnboarding: React.FC<{
               Recommended first step
             </div>
             <h2 className="text-[17px] font-semibold text-[var(--cv-ink)]">
-              1. Import your detailed CAMS / KFintech CAS
+              1. Import your detailed CAMS / KFintech / MFCentral CAS
             </h2>
             <p className="text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
               The detailed CAS lists every purchase, sale, switch and SIP across your folios,
@@ -66,7 +75,16 @@ export const OverviewOnboarding: React.FC<{
             >
               KFintech CAS page
             </a>
-            .
+            , or{" "}
+            <a
+              href="https://www.mfcentral.com/"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[var(--cv-accent)] underline"
+            >
+              MFCentral
+            </a>{" "}
+            (Detailed CAS from 1 Jan 2023 onwards).
           </li>
           <li>
             Choose statement type <strong>Detailed</strong> — not <strong>Summary</strong> — and
@@ -138,5 +156,39 @@ export const OverviewOnboarding: React.FC<{
         </button>
       </section>
     </div>
+
+    {launchMode === "start" && (
+      <section className="cv-card p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-[2px] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)] flex items-center justify-center shrink-0">
+              <HardDrive className="w-4 h-4" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-[15px] font-semibold text-[var(--cv-ink)]">
+                Protect your data with a second backup folder
+              </h2>
+              <p className="text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed max-w-3xl">
+                Your portfolio stays on this computer. Choose a second backup folder (such as
+                iCloud Drive, Dropbox, or an external drive) in Settings → Sync &amp; Backups so a
+                lost or broken computer does not mean lost data. Second-folder copies contain the
+                database only; export an encrypted full backup there too to protect your master
+                key, configuration, and raw statements.
+              </p>
+            </div>
+          </div>
+          {onOpenBackups && (
+            <button
+              type="button"
+              onClick={onOpenBackups}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12.5px] font-medium text-[var(--cv-ink)] hover:border-[var(--cv-accent)] transition-colors"
+            >
+              <span>Set up backup folder</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </section>
+    )}
   </div>
 );

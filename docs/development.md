@@ -46,18 +46,35 @@ GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every pul
 
 ## Releases
 
-Releases are created by pushing a version tag; nothing is published from a branch. Update `CHANGELOG.md` with a concise release section for the version, keep the version in sync in `pyproject.toml`, `uv.lock`, `src/chavanni/__init__.py`, and `frontend/package.json`, commit to `main` after CI passes, then push the tag:
+Releases are created by pushing a version tag; nothing is published from a branch. Update `CHANGELOG.md` with a concise release section for the version (crediting external PR contributors by name/handle on the changes they contributed, since that section is used as the GitHub Release notes), keep the version in sync in `pyproject.toml`, `uv.lock`, `src/chavanni/__init__.py`, and `frontend/package.json`, commit to `main` after CI passes, then push the tag:
 
 ```bash
-git tag -a v0.3.4 -m "Chavanni 0.3.4"
-git push origin v0.3.4
+git tag -a v0.4.0 -m "Chavanni 0.4.0"
+git push origin v0.4.0
 ```
 
 Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:
 
 1. Refuses unless the tag matches all version declarations and `CHANGELOG.md` has a bulleted section for that version.
-2. Builds and pushes a multi-arch (`linux/amd64`, `linux/arm64`) image to `ghcr.io/shantanugoel/chavanni`, tagged with version, `MAJOR.MINOR`, and `latest` (prerelease tags skip `latest`).
-3. Ensures the GHCR package is publicly pullable by verifying an anonymous image pull.
-4. Creates the GitHub Release with that version's changelog highlights and pull command.
+2. Runs the full `CI` workflow (`.github/workflows/ci.yml`) on the tagged commit in parallel with desktop builds, gating GHCR image publishing and the final GitHub Release on CI passing.
+3. Builds and pushes a multi-arch (`linux/amd64`, `linux/arm64`) image to `ghcr.io/shantanugoel/chavanni`, tagged with version, `MAJOR.MINOR`, and `latest` (prerelease tags skip `latest`), and verifies anonymous pullability.
+4. Builds, signs/notarizes, and smoke-tests the macOS arm64 DMG (`Chavanni-<version>-macos-arm64.dmg`) and builds/smoke-tests the Linux x86_64 `.deb` and `.tar.gz` packages.
+5. Creates the GitHub Release with that version's changelog highlights, container pull command, desktop artifacts, and `SHA256SUMS.txt`.
 
-A failed verification or image job stops the release before the GitHub Release is created.
+A failed verification, CI, image, or desktop packaging job stops the release before the GitHub Release is created.
+
+### Desktop packaging
+
+Packaging scripts build self-contained desktop bundles with a standalone `uv`-managed Python 3.12 runtime and the compiled frontend:
+
+- **macOS (arm64):** `desktop/macos/build_macos.sh` builds `dist/macos/Chavanni.app` and `dist/macos/Chavanni-<version>-macos-arm64.dmg`. Pass `--adhoc` for local unsigned testing, or `--sign-identity "<identity>" --notarize` for Developer ID signing and Apple notarization.
+- **Linux (x86_64):** `desktop/linux/build_linux.sh` builds `dist/linux/Chavanni-<version>-linux-x86_64.tar.gz` and `dist/linux/Chavanni-<version>-linux-x86_64.deb` (pass `--tar-only` to skip `.deb`).
+
+Signed and notarized macOS releases in `.github/workflows/release.yml` require these GitHub Actions repository secrets:
+
+- `MACOS_CERTIFICATE_P12_BASE64` — base64-encoded Developer ID Application `.p12` certificate
+- `MACOS_CERTIFICATE_PASSWORD` — password for the `.p12` certificate
+- `MACOS_CODESIGN_IDENTITY` — signing identity string (e.g., `Developer ID Application: ...`)
+- `APPLE_NOTARY_KEY_BASE64` — base64-encoded App Store Connect API `.p8` private key
+- `APPLE_NOTARY_KEY_ID` — App Store Connect API Key ID
+- `APPLE_NOTARY_ISSUER_ID` — App Store Connect API Issuer ID (UUID)

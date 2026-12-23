@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import re
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -34,10 +35,23 @@ from chavanni.core.ingest.models import (
     compute_dedup_key,
 )
 from chavanni.core.ingest.parsers.interface import Detection, Parser
+from chavanni.core.ingest.parsers.mfcentral_cas import (
+    MFCENTRAL_PARSER_VERSION,
+    MFCENTRAL_SUMMARY_MESSAGE,
+    diagnose_mfcentral_failure,
+    parse_mfcentral_detailed_cas,
+    probe_mfcentral_document,
+)
 from chavanni.core.ledger.disclosure_rows import isin_security_kind
 from chavanni.core.ledger.models import is_etf_instrument
 
 PARSER_VERSION = "cas-v3"
+CORE_CAS_SOURCE_KINDS: frozenset[str] = frozenset(
+    {"cas_cams", "cas_kfintech", "cas_mfcentral", "cas_nsdl", "cas_cdsl"}
+)
+CORE_CAS_PARSER_VERSIONS: frozenset[str] = frozenset(
+    {PARSER_VERSION, MFCENTRAL_PARSER_VERSION}
+)
 _FOF_NAME_RE = re.compile(r"\b(?:fof|fund\s+of\s+funds?|fund-of-funds?|feeder)\b", re.IGNORECASE)
 
 TXN_MAP: dict[str, str] = {
@@ -766,39 +780,6 @@ _ORIGINAL_READ_CAS_PDF = casparser.read_cas_pdf
 _PASSWORD_MESSAGE = (
     "Incorrect or missing CAS PDF password. Enter the password or save it in Settings."
 )
-_MF_CENTRAL_MESSAGE = (
-    "MFCentral CAS PDFs are not supported yet. Request a Detailed CAS PDF directly "
-    "from CAMS or KFintech instead."
-)
-
-
-def _looks_like_mfcentral_pdf(data: bytes, password: str) -> bool:
-    """Whether the PDF identifies itself as an MFCentral statement (unsupported template)."""
-    try:
-        import pypdfium2 as pdfium
-
-        doc = pdfium.PdfDocument(io.BytesIO(data), password=password)
-    except Exception:  # noqa: BLE001 - a PDF we cannot inspect is simply not identified
-        return False
-    try:
-        for idx in range(min(len(doc), 2)):
-            page = doc[idx]
-            try:
-                textpage = page.get_textpage()
-                try:
-                    text = textpage.get_text_bounded() or ""
-                finally:
-                    textpage.close()
-            finally:
-                page.close()
-            low = text.casefold()
-            if "mfcentral" in low or "mf central" in low:
-                return True
-    except Exception:  # noqa: BLE001 - an unreadable page is simply not identified
-        return False
-    finally:
-        doc.close()
-    return False
 
 
 def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatement:
@@ -829,7 +810,9 @@ def parse_cas_pdf(data: bytes, *, password: str | None = None) -> ParsedStatemen
 
 
 NAME = "cas_pdf"
-_EXPLICIT_KINDS = frozenset({"cas", "cas_cams", "cas_kfintech", "cas_nsdl", "cas_cdsl"})
+_EXPLICIT_KINDS = frozenset(
+    {"cas", "cas_cams", "cas_kfintech", "cas_mfcentral", "cas_nsdl", "cas_cdsl"}
+)
 
 
 def detect(data: bytes, filename: str, source_kind: str | None = None) -> Detection | None:
@@ -856,25 +839,106 @@ def parse(
 PARSER = Parser(NAME, detect, parse)
 
 
+def _is_pdf_password_protected(data: bytes, password: str | None) -> bool:
+    """True ONLY when empty-password open fails with FPDF_ERR_PASSWORD and `password` is non-empty."""
+    if not password:
+        return False
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_raw
+
+    empty_doc = None
+    try:
+        empty_doc = pdfium.PdfDocument(io.BytesIO(data), password="")
+        return False
+    except pdfium.PdfiumError as exc:
+        if getattr(exc, "err_code", None) != pdfium_raw.FPDF_ERR_PASSWORD:
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        if empty_doc is not None:
+            empty_doc.close()
+
+    pw_doc = None
+    try:
+        pw_doc = pdfium.PdfDocument(io.BytesIO(data), password=password)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+    finally:
+        if pw_doc is not None:
+            pw_doc.close()
+
+
 def _parse_cas_pdf_local(data: bytes, *, password: str | None = None) -> ParsedStatement:
     """Parse the PDF bytes inside the limited child process."""
     if password and "\x00" in password:
         raise PasswordRequiredError(_PASSWORD_MESSAGE)
+
+    pw_protected = _is_pdf_password_protected(data, password)
+
+    if casparser.read_cas_pdf is _ORIGINAL_READ_CAS_PDF:
+        import pypdfium2 as pdfium
+        import pypdfium2.raw as pdfium_raw
+
+        doc = None
+        try:
+            doc = pdfium.PdfDocument(io.BytesIO(data), password=password or "")
+        except pdfium.PdfiumError as exc:
+            err_code = getattr(exc, "err_code", None)
+            if err_code == pdfium_raw.FPDF_ERR_PASSWORD or "password" in str(exc).lower():
+                raise PasswordRequiredError(_PASSWORD_MESSAGE) from exc
+            doc = None
+        except Exception:  # noqa: BLE001 - fall through cleanly to casparser
+            doc = None
+
+        if doc is not None:
+            try:
+                try:
+                    mf_kind = probe_mfcentral_document(doc)
+                except Exception:  # noqa: BLE001 - probe failure falls through to casparser
+                    mf_kind = None
+                if mf_kind == "summary":
+                    raise IngestionError(MFCENTRAL_SUMMARY_MESSAGE)
+                if mf_kind == "detailed":
+                    cas_data = parse_mfcentral_detailed_cas(doc)
+                    stmt = _parse_mf_cas(
+                        cas_data,
+                        source_kind="cas_mfcentral",
+                        parser_version=MFCENTRAL_PARSER_VERSION,
+                    )
+                    return dataclasses.replace(stmt, password_protected=pw_protected)
+            finally:
+                doc.close()
+
     try:
         raw_obj = casparser.read_cas_pdf(io.BytesIO(data), password=password or "", output="dict")
     except IncorrectPasswordError as exc:
         raise PasswordRequiredError(_PASSWORD_MESSAGE) from exc
     except (CASParseError, ParserException, ValueError, RuntimeError) as exc:
-        if _looks_like_mfcentral_pdf(data, password or ""):
-            raise IngestionError(_MF_CENTRAL_MESSAGE) from exc
+        mf_msg = diagnose_mfcentral_failure(data, password or "")
+        if mf_msg is not None:
+            raise IngestionError(mf_msg) from exc
         raise IngestionError(f"Could not parse CAS PDF: {exc}") from exc
     cas_data = _as_dict(raw_obj)
     file_type = _enum_name(cas_data.get("file_type") or "CAMS")
 
     if "accounts" in cas_data or file_type in ("NSDL", "CDSL"):
-        return _parse_demat_cas(cas_data, file_type)
+        stmt = _parse_demat_cas(cas_data, file_type)
+        return dataclasses.replace(stmt, password_protected=pw_protected)
 
     source_kind = "cas_kfintech" if "KFIN" in file_type else "cas_cams"
+    stmt = _parse_mf_cas(cas_data, source_kind=source_kind, parser_version=PARSER_VERSION)
+    return dataclasses.replace(stmt, password_protected=pw_protected)
+
+
+def _parse_mf_cas(
+    cas_data: dict[str, Any],
+    *,
+    source_kind: str,
+    parser_version: str,
+) -> ParsedStatement:
+    """Convert casparser-shaped mutual fund CAS dict into a ParsedStatement."""
     cas_type = _enum_name(cas_data.get("cas_type") or "")
     is_summary = "SUMMARY" in cas_type
 
@@ -890,6 +954,7 @@ def _parse_cas_pdf_local(data: bytes, *, password: str | None = None) -> ParsedS
     snapshots: list[ParsedSnapshot] = []
     warnings: list[str] = list(cas_data.get("parse_warnings") or [])
     seen_occ_by_acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    has_period_opening = False
 
     if is_summary:
         warnings.append(
@@ -1206,6 +1271,51 @@ def _parse_cas_pdf_local(data: bytes, *, password: str | None = None) -> ParsedS
                     raw_val_date = cov_end
                 snap_date = raw_val_date or cov_end
 
+                open_dec = _dec(scheme.get("open"))
+                if source_kind == "cas_mfcentral" and not is_summary and open_dec > Decimal("0"):
+                    txn_dates = [
+                        d
+                        for d in (_parse_date(t.get("date")) for t in txns)
+                        if d is not None
+                    ]
+                    if cov_start is not None:
+                        open_date: date | None = cov_start - timedelta(days=1)
+                    elif txn_dates:
+                        open_date = min(txn_dates) - timedelta(days=1)
+                    else:
+                        open_date = snap_date
+                    if open_date is not None:
+                        dkey = compute_dedup_key(
+                            event_type="OPENING_LOT",
+                            instrument_key=inst_key,
+                            trade_date=open_date,
+                            quantity=open_dec,
+                            amount=Decimal("0"),
+                        )
+                        occ = seen_occ[dkey]
+                        seen_occ[dkey] += 1
+                        events.append(
+                            ParsedEvent(
+                                account_key=acc_key,
+                                instrument_key=inst_key,
+                                event_type="OPENING_LOT",
+                                trade_date=open_date,
+                                settle_date=None,
+                                quantity=open_dec,
+                                price=Decimal("0"),
+                                amount=Decimal("0"),
+                                dedup_key=dkey,
+                                occurrence_index=occ,
+                                detail={
+                                    "opening_balance_only": True,
+                                    "period_opening_balance": True,
+                                    **_opening_quality(cost_known=False),
+                                },
+                                description=f"MFCentral opening balance {scheme_name}",
+                            )
+                        )
+                        has_period_opening = True
+
                 if is_summary and emitted_for_scheme == 0 and close_units is not None and snap_date is not None:
                     close_dec = abs(_dec(close_units))
                     if close_dec > Decimal("0"):
@@ -1260,9 +1370,17 @@ def _parse_cas_pdf_local(data: bytes, *, password: str | None = None) -> ParsedS
                         )
                     )
 
+    if has_period_opening:
+        warnings.append(
+            "One or more schemes have an Opening Unit Balance from before the statement start "
+            "date; these opening lots carry no purchase dates or cost and add only units not "
+            "already covered by earlier statements in the same folio. Watch for unlinked broker "
+            "overlaps or import an earlier CAMS/KFintech Detailed CAS for full cost basis."
+        )
+
     return ParsedStatement(
         source_kind=source_kind,
-        parser_version=PARSER_VERSION,
+        parser_version=parser_version,
         accounts=list(accounts_by_key.values()),
         instruments=instruments,
         events=events,

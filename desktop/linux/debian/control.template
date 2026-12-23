@@ -1,0 +1,13 @@
+Package: chavanni
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: amd64
+Installed-Size: @INSTALLED_SIZE@
+Maintainer: Shantanu Goel <shantanu@chavanni.in>
+Depends: libgtk-3-0t64 | libgtk-3-0
+Recommends: libayatana-appindicator3-1 | libappindicator3-1, xdg-utils
+Description: Local-first Indian stocks and mutual funds portfolio and tax workbench
+ Chavanni is a local-first portfolio tracker and capital gains tax workbench
+ for Indian equities and mutual funds. It runs completely locally on your
+ machine with a bundled Python runtime and opens in your default web browser.

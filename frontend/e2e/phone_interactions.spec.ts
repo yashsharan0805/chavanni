@@ -661,7 +661,7 @@ test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ 
 
     // Import preview with PAN question and conflict select.
     await p.goto(`${server.url}/inbox`);
-    await expect(p.getByRole("heading", { name: "Imports" })).toBeVisible();
+    await expect(p.getByRole("heading", { name: "Inbox" })).toBeVisible();
     await ensureTheme(p, theme);
     await p.locator('input[type="file"]').setInputFiles({
       name: "pan-and-conflict.csv",
@@ -721,7 +721,7 @@ test("a whole import (choose file, answer PAN and conflicts, commit) works with 
 }) => {
   test.setTimeout(120_000);
   await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
   // Choose a file with the keyboard only (Enter on the upload button opens the file chooser).

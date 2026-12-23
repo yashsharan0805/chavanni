@@ -545,6 +545,20 @@ class DataModeController:
                 self._switching = False
                 self._cond.notify_all()
 
+    def reload_after_restore(self, new_real_config: Config) -> None:
+        """Reset real config and ledger cache after an in-app backup restore."""
+        with self._cond:
+            self.real_config = new_real_config
+            self._mode = "real"
+            self._generation += 1
+            self.real_cache.close()
+            self.real_cache._db_path = new_real_config.db_path
+            sample_cache = self._sample_cache
+            self._sample_cache = None
+            self._cond.notify_all()
+        if sample_cache is not None:
+            sample_cache.close()
+
     def close(self) -> None:
         with self._cond:
             cache = self._sample_cache

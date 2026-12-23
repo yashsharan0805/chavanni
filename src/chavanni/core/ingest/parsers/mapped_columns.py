@@ -146,6 +146,7 @@ class LoadedTable:
     kind: str  # csv | excel
     kind_label: str
     columns: list[str] = field(default_factory=list)
+    raw_columns: list[str] = field(default_factory=list)
     rows: list[RawRow] = field(default_factory=list)
     header_row: int | None = None
     sheets: list[dict[str, Any]] = field(default_factory=list)
@@ -377,6 +378,18 @@ def _table_from_raw_rows(
     )
     if width <= 0:
         return LoadedTable(kind=kind, kind_label=label)
+    raw_columns = [
+        (
+            header.cells[idx]
+            .lstrip("\ufeff")
+            .replace("\r\n", " ")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            if idx < len(header.cells)
+            else ""
+        )
+        for idx in range(width)
+    ]
     normalized_header = RawRow(
         row_number=header.row_number,
         cells=normalize_heading_cells(header.cells),
@@ -404,6 +417,7 @@ def _table_from_raw_rows(
         kind=kind,
         kind_label=label,
         columns=columns,
+        raw_columns=raw_columns,
         rows=padded_rows,
         header_row=header.row_number,
     )

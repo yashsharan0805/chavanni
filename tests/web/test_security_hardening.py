@@ -1072,7 +1072,7 @@ def test_failing_top_level_folder_chmod_is_warned_once(
 def test_passkey_removal_confirm_is_a_full_width_row() -> None:
     root = Path(__file__).resolve().parents[2]
     source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
+    passkeys = source[source.index("matchingPasskeys.map"):]
     assert "<td colSpan={4}" in passkeys
     assert "whitespace-nowrap" in passkeys
     assert "max-w-[calc(100vw-92px)]" in passkeys
@@ -1273,7 +1273,7 @@ def test_a_second_web_server_on_the_same_data_folder_is_refused(tmp_path: Path) 
 def test_each_passkey_remove_button_has_its_own_accessible_name() -> None:
     root = Path(__file__).resolve().parents[2]
     source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
+    passkeys = source[source.index("matchingPasskeys.map"):]
     label = (
         "aria-label={`Remove passkey ${pk.label}, "
         "created ${formatIst(pk.created_at, { seconds: true })}`}"
@@ -1454,7 +1454,7 @@ def test_double_encoded_token_prefix_is_not_skipped_by_fast_path(encoded: str) -
 def test_passkey_confirmation_row_sticks_to_the_left_edge() -> None:
     root = Path(__file__).resolve().parents[2]
     source = (root / "frontend" / "src" / "components" / "settings" / "SettingsPasskeysCard.tsx").read_text(encoding="utf-8")
-    passkeys = source[source.index("passkeys.map"):]
+    passkeys = source[source.index("matchingPasskeys.map"):]
     assert "sticky left-3" in passkeys
     assert "<td colSpan={4}" in passkeys
     assert "max-w-[calc(100vw-92px)]" in passkeys

@@ -116,8 +116,8 @@ test("import preview and commit update Holdings and Overview without reloading",
     inr(holdingCost(HOLDING.initialUnits))
   );
 
-  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await page.evaluate(() => {
     (window as unknown as { __chavanniSamePage?: string }).__chavanniSamePage = "kept";
   });
@@ -152,8 +152,8 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   let holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   await expect(holdingRow).toContainText(unitsLabel(HOLDING.initialUnits));
 
-  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await uploadCsv(page, "chavanni-e2e-add.csv", ADD_BUY_CSV);
 
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
@@ -161,8 +161,8 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   const newUnits = HOLDING.initialUnits + HOLDING.addUnits;
   await expect(holdingRow).toContainText(unitsLabel(newUnits));
 
-  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
-  await page.getByRole("button", { name: /Import history/ }).click();
+  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
+  await page.getByRole("button", { name: /^History \(/ }).click();
   const importRow = page.getByRole("row", { name: /chavanni-e2e-add\.csv/ });
   await expect(importRow).toContainText("committed");
   await importRow.getByRole("button", { name: "Reverse" }).click();
@@ -185,8 +185,8 @@ test("a skipped conflict is remembered and shown as skipped before", async ({
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 
   const header = "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees";
   const conflictRow = `${HOLDING.account},${HOLDING.pan},equity,,${HOLDING.ticker},${HOLDING.name},BUY,${HOLDING.buyDate},${HOLDING.initialUnits},105.00,${(
@@ -227,7 +227,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   await selectPan(page, panLabel(HOLDING.pan));
-  await primaryNav(page).getByRole("button", { name: "Imports" }).click();
+  await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
 
   const name = "read-again.csv";
   const csv = [
@@ -244,7 +244,7 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await page.getByRole("button", { name: /Commit 0 transactions/ }).click();
   await expect(page.getByText(/Committed 1 file: 0 transactions inserted/)).toBeVisible();
 
-  await page.getByRole("button", { name: /Import history/ }).click();
+  await page.getByRole("button", { name: /^History \(/ }).click();
   await page
     .getByRole("row", { name: new RegExp(name) })
     .getByRole("button", { name: /Read .*again/ })
@@ -283,9 +283,9 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await signInWithCreateSession(appServer, page.context());
   await page.goto(appServer.url);
   const nav = primaryNav(page);
-  await nav.getByRole("button", { name: "Imports" }).focus();
+  await nav.getByRole("button", { name: "Inbox" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 
   const name = "mapped-e2e.csv";
   const csv = [
@@ -367,9 +367,9 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await expect(page.getByRole("row", { name: /2026-06-07/ })).toBeVisible();
 
   // Undo the mapped import from Import history, by keyboard.
-  await nav.getByRole("button", { name: "Imports" }).focus();
+  await nav.getByRole("button", { name: "Inbox" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /Import history/ }).focus();
+  await page.getByRole("button", { name: /^History \(/ }).focus();
   await page.keyboard.press("Enter");
   const importRow = page.getByRole("row", { name: new RegExp(name) });
   await expect(importRow).toContainText("committed");
@@ -635,7 +635,7 @@ test("loads every page from the navigation", async ({ page, appServer }) => {
   const pages: Array<[string, string]> = [
     ["Holdings", "Positions ("],
     ["Quality", "Quality"],
-    ["Imports", "Imports"],
+    ["Inbox", "Inbox"],
     ["Tax", "Tax & Schedule 112A"],
     ["Reconcile", "Reconcile statements vs computed ledger"],
     ["Look-through", "Look-through"],

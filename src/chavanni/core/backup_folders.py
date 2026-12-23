@@ -38,6 +38,9 @@ SECOND_DAILY_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})(?:-\d+)?\.db$")
 SECOND_MONTHLY_RE = re.compile(r"^chavanni-(\d{4}-\d{2})(?:-\d+)?\.db$")
 SECOND_DAILY_BASE_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})\.db$")
 SECOND_MONTHLY_BASE_RE = re.compile(r"^chavanni-(\d{4}-\d{2})\.db$")
+ALLOWED_BACKUP_KINDS = frozenset(
+    {"daily", "monthly", "pre-migration", "pre-upgrade", "pre-restore"}
+)
 
 
 class SecondBackupError(RuntimeError):
@@ -406,6 +409,7 @@ def list_backup_files(config: Config) -> list[dict[str, object]]:
         *,
         name: str | None = None,
         verified: bool = True,
+        is_bundle: bool = False,
         command_path: Path | None = None,
         size_bytes: int | None = None,
         modified_at: str | None = None,
@@ -430,6 +434,7 @@ def list_backup_files(config: Config) -> list[dict[str, object]]:
                     else None
                 ),
                 "verified": verified,
+                "is_bundle": is_bundle,
                 "_mtime_ns": mtime_ns if mtime_ns is not None else st.st_mtime_ns,
             }
         )
@@ -448,6 +453,13 @@ def list_backup_files(config: Config) -> list[dict[str, object]]:
         for path in sorted(pre_migration.glob("*.db"), reverse=True):
             if path.is_file() and not path.is_symlink():
                 add(path, "pre-migration")
+    except OSError:
+        pass
+    pre_upgrade = backups_dir / "pre-upgrade"
+    try:
+        for path in sorted(pre_upgrade.glob("*.db"), reverse=True):
+            if path.is_file() and not path.is_symlink():
+                add(path, "pre-upgrade")
     except OSError:
         pass
     pre_restore = backups_dir / "pre-restore"
@@ -497,14 +509,64 @@ def list_backup_files(config: Config) -> list[dict[str, object]]:
                 "pre-restore",
                 name=item.name,
                 verified=verified,
+                is_bundle=True,
                 size_bytes=total,
                 modified_at=datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat(),
                 mtime_ns=st.st_mtime_ns,
             )
         elif item.is_file() and item.suffix == ".db":
             verified = "-unverified" not in item.name
-            add(item, "pre-restore", verified=verified)
+            add(item, "pre-restore", verified=verified, is_bundle=False)
     entries.sort(key=lambda e: (str(e["modified_at"]), int(e["_mtime_ns"])), reverse=True)
     for entry in entries:
         entry.pop("_mtime_ns", None)
     return entries
+
+
+def resolve_backup_entry(config: Config, kind: str, name: str) -> tuple[Path, bool]:
+    """Resolve one verified local backup entry by `(kind, name)`, refusing traversal or symlinks."""
+    from chavanni.core.db.restore import RestoreError
+
+    if kind not in ALLOWED_BACKUP_KINDS:
+        raise RestoreError(f"Unknown backup tier '{kind}'. Nothing was changed.")
+    if (
+        not isinstance(name, str)
+        or not name
+        or "\x00" in name
+        or "/" in name
+        or "\\" in name
+        or name in (".", "..")
+        or name.startswith(".")
+    ):
+        raise RestoreError("Invalid backup file name. Nothing was changed.")
+    backups_dir = Path(config.backups_dir)
+    kind_dir = backups_dir / kind
+    if kind_dir.is_symlink() or not kind_dir.is_dir():
+        raise RestoreError(f"Backup '{name}' was not found. Nothing was changed.")
+    candidate = kind_dir / name
+    if candidate.is_symlink():
+        raise RestoreError(
+            f"Backup '{name}' is a symbolic link and cannot be restored. Nothing was changed."
+        )
+    try:
+        resolved_root = kind_dir.resolve()
+        resolved_candidate = candidate.resolve()
+    except OSError as exc:
+        raise RestoreError(f"Could not inspect backup '{name}' ({exc}). Nothing was changed.") from exc
+    if resolved_candidate.parent != resolved_root or resolved_candidate.name != name:
+        raise RestoreError("Invalid backup path. Nothing was changed.")
+    if not candidate.exists():
+        raise RestoreError(f"Backup '{name}' was not found. Nothing was changed.")
+
+    matched: dict[str, object] | None = None
+    for entry in list_backup_files(config):
+        if entry["kind"] == kind and entry["name"] == name:
+            matched = entry
+            break
+    if matched is None:
+        raise RestoreError(f"Backup '{name}' is not a restorable backup entry. Nothing was changed.")
+    if not bool(matched.get("verified", False)):
+        raise RestoreError(
+            f"Backup '{name}' is unverified and cannot be restored in-app. Nothing was changed."
+        )
+    return candidate, bool(matched.get("is_bundle", False))

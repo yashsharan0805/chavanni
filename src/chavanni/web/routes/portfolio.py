@@ -422,6 +422,11 @@ def get_meta(request: Request, conn: DbDep) -> MetaResponse:
         first_yr = min(first_yr, int(indian_fy(date.fromisoformat(first)).split("-")[0]))
     fys = [f"{y}-{(y + 1) % 100:02d}" for y in range(cur_yr, first_yr - 1, -1)]
     controller = request.app.state.data_mode
+    from chavanni.core.alerts import alerts_status
+    from chavanni.core.review_queue import queue_status
+
+    pending_review_count, review_queue_version = queue_status(conn)
+    active_alert_count, alerts_version = alerts_status(conn)
     return MetaResponse(
         pans=pans,
         accounts=accounts,
@@ -431,6 +436,10 @@ def get_meta(request: Request, conn: DbDep) -> MetaResponse:
         data_mode=controller.current_mode(),
         corporate_action_allotment_lead_days=corp_actions.MAX_ALLOTMENT_LEAD_DAYS,
         ledger_version=ledger_cache.version(),
+        pending_review_count=pending_review_count,
+        review_queue_version=review_queue_version,
+        active_alert_count=active_alert_count,
+        alerts_version=alerts_version,
     )
 
 
@@ -500,7 +509,14 @@ def get_data_health(
             today.isoformat(),
             table_stamp(
                 conn,
-                ("app_settings", "job_runs", "price_feed_candidates", "candidate_instruments"),
+                (
+                    "app_settings",
+                    "job_runs",
+                    "price_feed_candidates",
+                    "candidate_instruments",
+                    "mcp_tokens",
+                    "connected_app_runs",
+                ),
             ),
             backup_state_stamp(conn, cfg),
             tuple(sorted(cfg.staleness_days.items())),
@@ -520,6 +536,7 @@ def get_data_health(
             family_scope="Family",
             today=today,
             replay=ledger_cache.replay(ledger),
+            include_token_warnings=True,
         ),
         key_check=key_fn,
     )
@@ -924,6 +941,14 @@ def get_holding_detail(
         bonus_notes = statement_bonus_difference_notes(
             ledger, rep, pan=pan or None
         )
+        reconcile_ca_hint = next(
+            (
+                r.corporate_action_hint
+                for r in rec_rows
+                if r.instrument_id == instrument_id and r.corporate_action_hint
+            ),
+            None,
+        )
 
         return HoldingDetailResponse(
             holding=_holding_dto(
@@ -948,6 +973,7 @@ def get_holding_detail(
             fmv_2018_entered_by_user=fmv18_source == FMV_USER_SOURCE,
             fmv_2018_applicable=instrument_fmv_2018_applicable(ledger, rep, instrument_id),
             fmv_2018_split=fmv_2018_split_label(ledger, instrument_id),
+            reconcile_corporate_action_hint=reconcile_ca_hint,
         )
 
     return ledger_cache.derived(ledger, key, build, key_check=key_check)
@@ -969,16 +995,15 @@ def _bank_account_rows(
         account = ledger.accounts.get(account_id)
         if instrument.kind not in BANK_LEDGER_KINDS or account is None or (pan and account.owner_pan != pan):
             continue
-        terms = deposit_terms(instrument.metadata)
+        identity = deposit_terms(instrument.metadata)
         summary = is_summary_deposit(instrument.kind, instrument.metadata)
-        if summary:
-            terms = {**terms, **state.fd_summary_terms}
+        terms = state.fd_summary_terms if summary else identity
         events = history.get((account_id, iid), [])
         as_of = state.valuation_date if summary else max((ev.trade_date for ev in events), default=None)
         row = BankBalanceDto(
             account_id=account_id,
             account_label=account.display_label,
-            reference_masked=masked_reference(terms.get("reference", "")),
+            reference_masked=masked_reference(identity.get("reference", "")),
             rate_pct=terms.get("rate_pct"),
             maturity_date=terms.get("maturity_date"),
             principal=format_event_decimal(state.total_contributions, 2) if state.total_contributions else None,
@@ -1042,6 +1067,8 @@ def update_fixed_deposit(
         with write_tx(conn):
             instrument = deposit_for_account(conn, body.account_id, instrument_id)
             previous = deposit_terms(instrument["metadata"])
+            if previous.get("tracking") == "summary":
+                raise ValueError("Upload a corrected FD snapshot to change a summary fixed deposit.")
             values = {**previous, **body.model_dump(exclude_unset=True)}
             terms = fixed_deposit_terms(
                 values.get("reference"), values.get("rate_pct"), values.get("maturity_date")
@@ -1880,6 +1907,7 @@ def add_manual_event(body: ManualEventRequest, request: Request, conn: DbDep) ->
                     )
                     if body.fd_instrument_id is not None:
                         inst = deposit_for_account(conn, acc_id, body.fd_instrument_id)
+                        ensure_deposit_tracking(inst, summary=False)
                         if terms["reference"] and terms["reference"] != deposit_terms(inst["metadata"]).get("reference"):
                             raise ValueError("The FD reference does not match the selected deposit.")
                     else:

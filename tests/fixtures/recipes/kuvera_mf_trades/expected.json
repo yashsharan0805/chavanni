@@ -1,0 +1,19 @@
+{
+  "recipe_id": "kuvera_mf_trades",
+  "events": [
+    {
+      "event_type": "BUY",
+      "isin": "INF000A01017",
+      "trade_date": "2025-04-15",
+      "quantity": "100",
+      "amount": "12550.00"
+    },
+    {
+      "event_type": "SELL",
+      "isin": "INF000A01017",
+      "trade_date": "2025-05-20",
+      "quantity": "25",
+      "amount": "3300.00"
+    }
+  ]
+}

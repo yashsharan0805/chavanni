@@ -971,6 +971,7 @@ def load_ledger(
                      CASE source
                          WHEN 'amfi_nav' THEN 3
                          WHEN 'nse_bhavcopy' THEN 3
+                         WHEN 'bse_bhavcopy' THEN 3
                          WHEN 'protean_nps_nav' THEN 3
                          WHEN 'mfapi_nifty50_tri' THEN 2
                          ELSE 1
@@ -1119,7 +1120,8 @@ def load_ledger(
         marks = ",".join("?" for _ in loaded_ids)
         for r in conn.execute(
             f"""
-            SELECT s.* FROM statement_snapshots s
+            SELECT s.*, COALESCE(json_extract(f.summary, '$.transcribed_by_agent'), 0) AS transcribed_by_agent
+            FROM statement_snapshots s
             JOIN import_files f ON f.id = s.import_file_id
             WHERE f.status = 'committed' AND s.as_of <= ?
               AND s.instrument_id IN ({marks})
@@ -1139,6 +1141,7 @@ def load_ledger(
                         Decimal(r["reported_value"]) if r["reported_value"] is not None else None
                     ),
                     source_kind=r["source_kind"],
+                    transcribed_by_agent=bool(r["transcribed_by_agent"]),
                 )
             )
 
@@ -5364,6 +5367,7 @@ def _replay_core(
         account_id, instrument_id = key
         raw_evs = grouped_events[key]
         inst = ledger.instruments[instrument_id]
+        summary_deposit = is_summary_deposit(inst.kind, inst.metadata)
         acc = ledger.accounts[account_id]
         owner_pan = acc.owner_pan
         # Two or more stated balances on one day: decide once here which counts (the last entered
@@ -5555,7 +5559,7 @@ def _replay_core(
                 if summary_deposit:
                     state.invested_known = False
                     state.returns_unknown = True
-                    state.fd_summary_terms.update(ev.detail.get("fd_summary_terms", {}))
+                    state.fd_summary_terms = dict(ev.detail.get("fd_summary_terms", {}))
                 elif state.valuation_offset != ZERO:
                     state.invested_known = False
                     state.returns_unknown = True
@@ -9229,6 +9233,7 @@ def compute_holdings(
         ).reasons.get(inst_id, ())
         if inst_id in cash_by_inst:
             states = cash_by_inst[inst_id]
+            summary_deposit = is_summary_deposit(inst.kind, inst.metadata)
             total_val = sum((s.balance for s in states), ZERO)
             cost_known = all(s.invested_known for s in states)
             cost: Decimal | None = (
@@ -9245,7 +9250,6 @@ def compute_holdings(
                 if own_left
                 else xirr_for_instrument(ledger, inst_id, pan=pan, current_value=total_val)
             )
-            summary_deposit = is_summary_deposit(inst.kind, inst.metadata)
             missing_deposit_principal = inst.kind in BANK_LEDGER_KINDS and not summary_deposit and any(
                 not s.invested_known and not s.over_withdrawn_event_ids for s in states
             )
@@ -9275,8 +9279,10 @@ def compute_holdings(
                     cost_basis=cost,
                     tax_cost_basis=cost,
                     latest_price=total_val,
-                    price_date=max((s.valuation_date for s in states if s.valuation_date), default=None)
-                    if summary_deposit else ledger.as_of,
+                    price_date=(
+                        max((s.valuation_date for s in states if s.valuation_date), default=None)
+                        if summary_deposit else ledger.as_of
+                    ),
                     price_source="ledger",
                     prev_close=None,
                     market_value=total_val,
@@ -9292,6 +9298,7 @@ def compute_holdings(
                     scheme_basis_source=SOURCE_KIND,
                     cost_known=cost_known,
                     acquired_known=True,
+                    balance_only=summary_deposit,
                     quality_note=_join_notes(
                         UNMATCHED_SALE_NOTE if unmatched_by_inst.get(inst_id) else None,
                         (
@@ -9506,7 +9513,10 @@ def compute_holdings(
                 if prev_pt is not None and prev_pt.price > ZERO:
                     prev_price = prev_pt.price
             elif display_pt.prev_close is not None and display_pt.prev_close > ZERO:
-                prev_price = display_pt.prev_close
+                ex_mult = _ex_date_prev_close_multiplier(ledger, inst_id, display_pt.as_of)
+                prev_price = (
+                    display_pt.prev_close / ex_mult if ex_mult > ZERO else display_pt.prev_close
+                )
             if prev_price is not None:
                 day_chg = (display_pt.price - prev_price) * valued_units
                 day_chg_pct = (display_pt.price - prev_price) / prev_price * HUNDRED
@@ -9950,6 +9960,7 @@ def compute_reconcile(
                         scope="account",
                         breakdown=(),
                         note=note,
+                        transcribed_by_agent=sn.transcribed_by_agent,
                     )
                 )
             continue
@@ -10144,6 +10155,7 @@ def compute_reconcile(
                         scope="pan",
                         breakdown=parts,
                         note=note,
+                        transcribed_by_agent=any(s.transcribed_by_agent for s in sns),
                     ),
                     sns,
                 ))
@@ -10192,6 +10204,7 @@ def compute_reconcile(
                         scope="pan",
                         breakdown=parts,
                         note=note,
+                        transcribed_by_agent=any(s.transcribed_by_agent for s in sns),
                     ),
                     sns,
                 ))
@@ -10246,6 +10259,7 @@ def compute_reconcile(
             status=status,
             scope=kind,
             breakdown=parts,
+            transcribed_by_agent=any(s.transcribed_by_agent for s in sns),
         )
         rows.append(_with_open_questions(row, sns) if kind == "pan" else row)
 
@@ -10307,7 +10321,7 @@ def compute_reconcile(
                 note=(f"{row.note} {note}" if row.note else note),
             )
         adjusted_rows.append(row)
-    rows = adjusted_rows
+    rows = _attach_reconcile_ca_hints(ledger, adjusted_rows)
     rows.sort(
         key=lambda r: (
             0 if r.status == "mismatch" else 1 if r.status == "can't compare" else 2,
@@ -10316,3 +10330,44 @@ def compute_reconcile(
         )
     )
     return rows
+
+
+def _ex_date_prev_close_multiplier(ledger: Ledger, inst_id: int, price_date: date) -> Decimal:
+    """Unit multiplier from approved SPLIT/BONUS actions effective on `price_date`.
+
+    Exchange bhavcopy `prev_close` on an ex-date is published unadjusted (pre-split/pre-bonus).
+    Dividing `prev_close` by this multiplier aligns it with the post-action close price so day
+    change reflects actual market movement rather than the corporate-action ratio.
+    """
+    mult = ONE
+    for ca in ledger.corporate_actions.get(inst_id, ()):
+        if ca.ex_date != price_date:
+            continue
+        if ca.action_kind == "SPLIT" and ca.ratio_den > ZERO and ca.ratio_num > ZERO:
+            mult *= ca.ratio_num / ca.ratio_den
+        elif ca.action_kind == "BONUS" and ca.ratio_den > ZERO and ca.ratio_num > ZERO:
+            mult *= (ca.ratio_num + ca.ratio_den) / ca.ratio_den
+    return mult
+
+
+def _attach_reconcile_ca_hints(ledger: Ledger, rows: list[ReconcileRow]) -> list[ReconcileRow]:
+    """Attach read-only clean-ratio corporate-action hints to mismatched equity/ETF rows."""
+    from chavanni.core.feeds.ca_ratios import format_reconcile_ratio_hint, match_clean_unit_ratio
+
+    out: list[ReconcileRow] = []
+    for row in rows:
+        hint: str | None = None
+        if (
+            row.status == "mismatch"
+            and row.reported_units > ZERO
+            and row.computed_units > ZERO
+        ):
+            inst = ledger.instruments.get(row.instrument_id)
+            if inst is not None and inst.effective_kind in ("equity", "etf"):
+                match = match_clean_unit_ratio(row.reported_units, row.computed_units)
+                if match is not None:
+                    hint = format_reconcile_ratio_hint(
+                        row.reported_units, row.computed_units, match
+                    )
+        out.append(replace(row, corporate_action_hint=hint) if hint else row)
+    return out

@@ -84,9 +84,14 @@ jobs:
           print(f"CHANGELOG.md has release highlights for {expected}.")
           PY
 
+  ci:
+    name: Run CI
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
   image:
     name: Publish public GHCR image
-    needs: verify
+    needs: [verify, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -187,9 +192,508 @@ jobs:
           echo "::error::${image}:${tag} is not publicly pullable; check GHCR package visibility" >&2
           exit 1
 
+  macos-arm64:
+    name: Build macOS arm64 DMG
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - name: Check signing and notarization secrets
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for var in \
+            MACOS_CERTIFICATE_P12_BASE64 \
+            MACOS_CERTIFICATE_PASSWORD \
+            MACOS_CODESIGN_IDENTITY \
+            APPLE_NOTARY_KEY_BASE64 \
+            APPLE_NOTARY_KEY_ID \
+            APPLE_NOTARY_ISSUER_ID; do
+            if [ -z "${!var:-}" ]; then
+              missing+=("$var")
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required macOS signing/notarization secret(s): ${missing[*]}" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install managed Python 3.12
+        run: uv python install 3.12
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Ensure ImageMagick is installed
+        run: |
+          if ! command -v magick >/dev/null 2>&1; then
+            brew install imagemagick
+          fi
+
+      - name: Import signing certificate and notarization key
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/chavanni-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -base64 32)"
+          CERT_P12="$RUNNER_TEMP/chavanni-signing.p12"
+          NOTARY_KEY="$RUNNER_TEMP/apple-notary-key.p8"
+
+          printf '%s' "$MACOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$CERT_P12"
+          chmod 0600 "$CERT_P12"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$CERT_P12" \
+            -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -A \
+            -t cert \
+            -f pkcs12 \
+            -k "$KEYCHAIN_PATH"
+          rm -f "$CERT_P12"
+
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -k "$KEYCHAIN_PASS" \
+            "$KEYCHAIN_PATH"
+          # Prepend ephemeral keychain to the user search list.
+          existing_keychains=()
+          while IFS= read -r kc; do
+            kc="$(printf '%s' "$kc" | sed -E 's/^[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/')"
+            [ -n "$kc" ] && existing_keychains+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${existing_keychains[@]}"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+
+          printf '%s' "$APPLE_NOTARY_KEY_BASE64" | base64 --decode > "$NOTARY_KEY"
+          chmod 0600 "$NOTARY_KEY"
+
+          {
+            echo "SIGNING_KEYCHAIN_PATH=$KEYCHAIN_PATH"
+            echo "APPLE_NOTARY_KEY_PATH=$NOTARY_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile --allow-build=esbuild
+
+      - name: Build, sign, and notarize macOS DMG
+        env:
+          MACOS_CODESIGN_IDENTITY: ${{ secrets.MACOS_CODESIGN_IDENTITY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: desktop/macos/build_macos.sh --sign-identity "$MACOS_CODESIGN_IDENTITY" --notarize
+
+      - name: Smoke-test packaged macOS app and DMG
+        run: |
+          set -euo pipefail
+          APP_DIR="dist/macos/Chavanni.app"
+          BUNDLED_PYTHON="$APP_DIR/Contents/Resources/Python/bin/python3.12"
+          DMG_PATH="$(ls dist/macos/Chavanni-*-macos-arm64.dmg | head -n 1)"
+
+          codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+          xcrun stapler validate "$DMG_PATH"
+
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          export CHAVANNI_DATA_DIR="$SMOKE_DIR/data"
+          export CHAVANNI_CONFIG_DIR="$SMOKE_DIR/config"
+          export PYTHONDONTWRITEBYTECODE=1
+
+          PATHS_JSON="$("$BUNDLED_PYTHON" -I -B -m chavanni desktop-helper paths)"
+          echo "desktop-helper paths: $PATHS_JSON"
+
+          "$BUNDLED_PYTHON" -I -B - "$PATHS_JSON" <<'PY'
+          import io
+          import json
+          import sys
+          import openpyxl
+          import pypdfium2
+          from chavanni.core.ingest.limited_child import run_limited_job
+
+          paths = json.loads(sys.argv[1])
+          assert paths.get("data_dir") and paths.get("version"), paths
+
+          # Excel parse via limited_child
+          wb = openpyxl.Workbook()
+          ws = wb.active
+          ws.append(["Symbol", "Qty"])
+          ws.append(["INFY", 10])
+          xbuf = io.BytesIO()
+          wb.save(xbuf)
+          xlsx_res = run_limited_job(
+              "xlsx_mapped",
+              xbuf.getvalue(),
+              refusal_message="xlsx smoke failed",
+          )
+          assert xlsx_res.get("rows"), xlsx_res
+
+          # PDF load + limited_child inspection via pypdfium2
+          doc = pypdfium2.PdfDocument.new()
+          doc.new_page(200, 200)
+          pbuf = io.BytesIO()
+          doc.save(pbuf)
+          doc.close()
+          pdf_bytes = pbuf.getvalue()
+
+          doc2 = pypdfium2.PdfDocument(pdf_bytes)
+          assert len(doc2) == 1
+          doc2.close()
+
+          pdf_res = run_limited_job(
+              "inspect_file",
+              pdf_bytes,
+              options={"kind": "pdf", "filename": "smoke.pdf"},
+              refusal_message="pdf smoke failed",
+          )
+          assert pdf_res.get("kind") == "pdf", pdf_res
+          print("Packaged macOS helper & parser smoke test passed.")
+          PY
+
+          # Live smoke test of the native Swift launcher + clean SIGTERM shutdown + pre-upgrade backup
+          LAUNCHER_DIR="$SMOKE_DIR/launcher"
+          mkdir -p "$LAUNCHER_DIR/data" "$LAUNCHER_DIR/config"
+          CHAVANNI_DATA_DIR="$LAUNCHER_DIR/data" \
+          CHAVANNI_CONFIG_DIR="$LAUNCHER_DIR/config" \
+          CHAVANNI_NO_UPDATE_CHECK=1 \
+          "$APP_DIR/Contents/MacOS/Chavanni" --no-browser &
+          LAUNCHER_PID=$!
+
+          "$BUNDLED_PYTHON" -I -B - "$LAUNCHER_DIR/data/locks/web.runtime.json" "$LAUNCHER_PID" <<'PY'
+          import http.client
+          import json
+          import os
+          import signal
+          import sys
+          import time
+          from pathlib import Path
+
+          rt_path = Path(sys.argv[1])
+          launcher_pid = int(sys.argv[2])
+
+          runtime = None
+          deadline = time.monotonic() + 30.0
+          while time.monotonic() < deadline:
+              if rt_path.is_file():
+                  try:
+                      data = json.loads(rt_path.read_text(encoding="utf-8"))
+                      if data.get("status") == "ready":
+                          runtime = data
+                          break
+                  except (OSError, ValueError):
+                      pass
+              time.sleep(0.2)
+          assert runtime is not None, f"Timed out waiting for {rt_path} status==ready"
+          server_pid = int(runtime["pid"])
+          port = int(runtime["port"])
+          host_header = f"{runtime.get('host', 'chavanni.localhost')}:{port}"
+
+          conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+          try:
+              conn.request("GET", "/api/health", headers={"Host": host_header})
+              resp = conn.getresponse()
+              assert resp.status == 200, (resp.status, resp.read())
+          finally:
+              conn.close()
+
+          os.kill(launcher_pid, signal.SIGTERM)
+
+          deadline = time.monotonic() + 15.0
+          while time.monotonic() < deadline:
+              launcher_alive = True
+              server_alive = True
+              try:
+                  os.kill(launcher_pid, 0)
+              except ProcessLookupError:
+                  launcher_alive = False
+              try:
+                  os.kill(server_pid, 0)
+              except ProcessLookupError:
+                  server_alive = False
+              if not launcher_alive and not server_alive and not rt_path.exists():
+                  break
+              time.sleep(0.2)
+
+          for name, pid in (("Chavanni launcher", launcher_pid), ("Python server", server_pid)):
+              try:
+                  os.kill(pid, 0)
+              except ProcessLookupError:
+                  pass
+              else:
+                  raise SystemExit(f"{name} (pid={pid}) did not exit cleanly after SIGTERM")
+          assert not rt_path.exists(), f"{rt_path} was not removed on shutdown"
+          print("Native macOS launcher lifecycle smoke test passed.")
+          PY
+          wait "$LAUNCHER_PID" || true
+
+          # Verify simulated version upgrade creates a checked pre-upgrade backup
+          "$BUNDLED_PYTHON" -I -B - "$LAUNCHER_DIR/data" "$LAUNCHER_DIR/config" <<'PY'
+          import sqlite3
+          import sys
+          from pathlib import Path
+          from chavanni import __version__
+          from chavanni.cli.start import LAST_STARTED_VERSION_KEY, PRE_UPGRADE_DIRNAME, ensure_upgrade_backup
+          from chavanni.core.config import Config
+          from chavanni.core.db.backup import integrity_problems
+          from chavanni.core.db.connect import connect_rw, write_tx
+
+          cfg = Config.load(data_dir=Path(sys.argv[1]), config_dir=Path(sys.argv[2]))
+          conn = connect_rw(cfg.db_path)
+          try:
+              with write_tx(conn):
+                  conn.execute(
+                      "INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                      (LAST_STARTED_VERSION_KEY, "0.0.1", "2026-01-01T00:00:00+00:00"),
+                  )
+          finally:
+              conn.close()
+
+          backup_path = ensure_upgrade_backup(
+              cfg, is_new_db=False, migration_backed_up=False, current_version=__version__
+          )
+          assert backup_path is not None and backup_path.is_file(), backup_path
+          assert backup_path.parent == cfg.backups_dir / PRE_UPGRADE_DIRNAME
+          bconn = sqlite3.connect(str(backup_path))
+          try:
+              assert integrity_problems(bconn) == []
+          finally:
+              bconn.close()
+          print(f"Pre-upgrade backup smoke test passed: {backup_path.name}")
+          PY
+
+          codesign --verify --deep --strict "$APP_DIR"
+
+          PYCACHE_COUNT="$(find "$APP_DIR" \( -type d -name "__pycache__" -o -type f -name "*.pyc" -o -type f -name "*.pyo" \) | wc -l | tr -d ' ')"
+          if [ "$PYCACHE_COUNT" != "0" ]; then
+            echo "::error::Found $PYCACHE_COUNT bytecode/__pycache__ entries inside $APP_DIR after smoke test" >&2
+            find "$APP_DIR" \( -type d -name "__pycache__" -o -type f -name "*.pyc" -o -type f -name "*.pyo" \) >&2
+            exit 1
+          fi
+
+      - name: Clean up signing keychain and notarization key
+        if: always()
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN_PATH:-}" ] && [ -f "$SIGNING_KEYCHAIN_PATH" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN_PATH" || rm -f "$SIGNING_KEYCHAIN_PATH"
+          fi
+          if [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
+            rm -f "$APPLE_NOTARY_KEY_PATH"
+          fi
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-arm64
+          path: dist/macos/Chavanni-*-macos-arm64.dmg
+          if-no-files-found: error
+
+  linux-x86_64:
+    name: Build Linux x86_64 packages
+    needs: verify
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-dev \
+            librsvg2-bin \
+            imagemagick \
+            desktop-file-utils \
+            dpkg \
+            pkg-config \
+            build-essential
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install managed Python 3.12
+        run: uv python install 3.12
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.29.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm --dir frontend install --frozen-lockfile --allow-build=esbuild
+
+      - name: Build Linux .deb and .tar.gz packages
+        run: desktop/linux/build_linux.sh
+
+      - name: Smoke-test packaged Linux .deb
+        run: |
+          set -euo pipefail
+          DEB_PATH="$(ls ./dist/linux/Chavanni-*-linux-x86_64.deb | head -n 1)"
+
+          dpkg-deb --info "$DEB_PATH"
+          dpkg-deb --contents "$DEB_PATH" | sed -n '1,40p'
+
+          sudo apt-get update
+          sudo apt-get install -y "$DEB_PATH"
+
+          # Verify native GTK3 launcher binary has no unresolved shared library dependencies
+          if ldd /opt/chavanni/bin/chavanni-desktop | grep -q "not found"; then
+            echo "::error::Unresolved shared library dependencies in /opt/chavanni/bin/chavanni-desktop" >&2
+            ldd /opt/chavanni/bin/chavanni-desktop >&2
+            exit 1
+          fi
+
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          export CHAVANNI_DATA_DIR="$SMOKE_DIR/data"
+          export CHAVANNI_CONFIG_DIR="$SMOKE_DIR/config"
+          export PYTHONDONTWRITEBYTECODE=1
+
+          PATHS_JSON="$(/opt/chavanni/python/bin/python3.12 -I -B -m chavanni desktop-helper paths)"
+          echo "desktop-helper paths: $PATHS_JSON"
+
+          /opt/chavanni/python/bin/python3.12 -I -B - "$PATHS_JSON" <<'PY'
+          import io
+          import json
+          import sys
+          import openpyxl
+          import pypdfium2
+          from chavanni.core.ingest.limited_child import run_limited_job
+
+          paths = json.loads(sys.argv[1])
+          assert paths.get("data_dir") and paths.get("version"), paths
+
+          # Excel parse via limited_child
+          wb = openpyxl.Workbook()
+          ws = wb.active
+          ws.append(["Symbol", "Qty"])
+          ws.append(["INFY", 10])
+          xbuf = io.BytesIO()
+          wb.save(xbuf)
+          xlsx_res = run_limited_job(
+              "xlsx_mapped",
+              xbuf.getvalue(),
+              refusal_message="xlsx smoke failed",
+          )
+          assert xlsx_res.get("rows"), xlsx_res
+
+          # PDF load + limited_child inspection via pypdfium2
+          doc = pypdfium2.PdfDocument.new()
+          doc.new_page(200, 200)
+          pbuf = io.BytesIO()
+          doc.save(pbuf)
+          doc.close()
+          pdf_bytes = pbuf.getvalue()
+
+          doc2 = pypdfium2.PdfDocument(pdf_bytes)
+          assert len(doc2) == 1
+          doc2.close()
+
+          pdf_res = run_limited_job(
+              "inspect_file",
+              pdf_bytes,
+              options={"kind": "pdf", "filename": "smoke.pdf"},
+              refusal_message="pdf smoke failed",
+          )
+          assert pdf_res.get("kind") == "pdf", pdf_res
+
+          # Verify simulated version upgrade creates a checked pre-upgrade backup
+          import sqlite3
+          from pathlib import Path
+          from chavanni import __version__
+          from chavanni.cli.start import LAST_STARTED_VERSION_KEY, PRE_UPGRADE_DIRNAME, ensure_upgrade_backup
+          from chavanni.core.config import Config
+          from chavanni.core.db.backup import integrity_problems
+          from chavanni.core.db.connect import connect_rw, write_tx
+          from chavanni.core.db.migrate import migrate
+
+          cfg = Config.load(data_dir=Path(paths["data_dir"]), config_dir=Path(paths["config_dir"]))
+          cfg.ensure_dirs()
+          migrate(cfg.db_path)
+          conn = connect_rw(cfg.db_path)
+          try:
+              with write_tx(conn):
+                  conn.execute(
+                      "INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                      (LAST_STARTED_VERSION_KEY, "0.0.1", "2026-01-01T00:00:00+00:00"),
+                  )
+          finally:
+              conn.close()
+          backup_path = ensure_upgrade_backup(
+              cfg, is_new_db=False, migration_backed_up=False, current_version=__version__
+          )
+          assert backup_path is not None and backup_path.is_file(), backup_path
+          assert backup_path.parent == cfg.backups_dir / PRE_UPGRADE_DIRNAME
+          bconn = sqlite3.connect(str(backup_path))
+          try:
+              assert integrity_problems(bconn) == []
+          finally:
+              bconn.close()
+          print(f"Packaged Linux smoke test passed (upgrade backup: {backup_path.name}).")
+          PY
+
+          desktop-file-validate /usr/share/applications/chavanni.desktop
+
+          sudo apt-get remove -y chavanni
+          test ! -e /opt/chavanni/bin/chavanni-desktop
+          test ! -e /usr/share/applications/chavanni.desktop
+
+      - name: Upload Linux package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-x86_64
+          path: |
+            dist/linux/Chavanni-*-linux-x86_64.deb
+            dist/linux/Chavanni-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
   release:
     name: Create GitHub Release
-    needs: [verify, image]
+    needs: [verify, ci, image, macos-arm64, linux-x86_64]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -198,6 +702,27 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Download macOS desktop artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-macos-arm64
+          path: release-assets
+
+      - name: Download Linux desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-linux-x86_64
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          (
+            cd release-assets
+            sha256sum Chavanni-* > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
 
       - name: Create release from CHANGELOG.md
         env:
@@ -243,4 +768,5 @@ jobs:
           gh release create "$TAG" \
             --title "Chavanni ${version}" \
             --verify-tag \
-            --notes-file "$notes"
+            --notes-file "$notes" \
+            release-assets/*

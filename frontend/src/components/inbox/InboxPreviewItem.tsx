@@ -8,6 +8,22 @@ import type { BatchItem, DiffFilter } from "../../lib/inbox";
 import { UnknownFileGuidance } from "./UnknownFileGuidance";
 import { ColumnMappingPanel } from "./ColumnMappingPanel";
 
+function recipeStatusLabel(status: string): string {
+  if (status === "confirmed") return "Confirmed";
+  if (status === "community") return "Community";
+  return "Unverified";
+}
+
+function recipeStatusBadgeClass(status: string): string {
+  if (status === "confirmed") {
+    return "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]";
+  }
+  if (status === "unverified") {
+    return "border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]";
+  }
+  return "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)]";
+}
+
 export const InboxPreviewItem: React.FC<{
   item: BatchItem;
   privacy: boolean;
@@ -15,6 +31,7 @@ export const InboxPreviewItem: React.FC<{
   setDiffFilter: React.Dispatch<React.SetStateAction<Record<string, DiffFilter>>>;
   diffFilter: Record<string, DiffFilter>;
   previewWithMapping?: InboxImportState["previewWithMapping"];
+  previewWithRecipe?: InboxImportState["previewWithRecipe"];
   previewBusy?: boolean;
 }> = ({
   item,
@@ -23,6 +40,7 @@ export const InboxPreviewItem: React.FC<{
   setDiffFilter,
   diffFilter,
   previewWithMapping,
+  previewWithRecipe,
   previewBusy,
 }) => {
   const [mappingOpen, setMappingOpen] = useState(false);
@@ -44,7 +62,48 @@ export const InboxPreviewItem: React.FC<{
                     : [];
   return (
                         <div className="p-3.5 pt-3 border-t border-[var(--cv-rule)] space-y-3 bg-[var(--cv-surface-raised)]">
-                          {item.unknownFile ? (
+                          {item.recipeAmbiguous ? (
+                            <div
+                              role="alert"
+                              className="p-3 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2.5"
+                            >
+                              <div className="font-semibold text-[var(--cv-warning)]">
+                                {item.recipeAmbiguous.message}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {item.recipeAmbiguous.recipes.map((r) => (
+                                  <button
+                                    key={r.id}
+                                    type="button"
+                                    disabled={previewBusy || !previewWithRecipe}
+                                    onClick={() => {
+                                      void previewWithRecipe?.(item.id, r.id)?.catch(() => {});
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
+                                  >
+                                    <span>Use {r.name}</span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold ${recipeStatusBadgeClass(
+                                        r.status
+                                      )}`}
+                                    >
+                                      {recipeStatusLabel(r.status)}
+                                    </span>
+                                  </button>
+                                ))}
+                                {previewWithMapping &&
+                                  item.recipeAmbiguous.can_match_columns !== false && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setMappingOpen((v) => !v)}
+                                      className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold"
+                                    >
+                                      Match the columns yourself
+                                    </button>
+                                  )}
+                              </div>
+                            </div>
+                          ) : item.unknownFile ? (
                             <UnknownFileGuidance
                               info={item.unknownFile}
                               onMatchColumns={
@@ -76,7 +135,60 @@ export const InboxPreviewItem: React.FC<{
                               </div>
                             )
                           )}
+                          {prev?.transcribed_by_agent && (
+                            <div
+                              role="status"
+                              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)] font-semibold"
+                            >
+                              Transcribed by an agent — check every row, date, and amount before
+                              adding to your ledger.
+                            </div>
+                          )}
+                          {prev?.recipe && (
+                            <div
+                              role="status"
+                              className={`p-2.5 rounded-[2px] border text-[12px] flex flex-wrap items-center justify-between gap-2 ${
+                                prev.recipe.status === "unverified"
+                                  ? "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)]"
+                                  : "border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                              }`}
+                            >
+                              <div className="space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>
+                                    Matched recipe:{" "}
+                                    <strong className="text-[var(--cv-ink)]">
+                                      {prev.recipe.name}
+                                    </strong>
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-[2px] border text-[11px] font-semibold ${recipeStatusBadgeClass(
+                                      prev.recipe.status
+                                    )}`}
+                                  >
+                                    {recipeStatusLabel(prev.recipe.status)}
+                                  </span>
+                                </div>
+                                {prev.recipe.status === "unverified" && (
+                                  <div className="text-[11px] text-[var(--cv-warning)]">
+                                    This user-loaded recipe is unverified. Check every row, date,
+                                    and total below before adding to your ledger.
+                                  </div>
+                                )}
+                              </div>
+                              {previewWithMapping && !mappingOpen && (
+                                <button
+                                  type="button"
+                                  onClick={() => setMappingOpen(true)}
+                                  className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                                >
+                                  Match the columns yourself
+                                </button>
+                              )}
+                            </div>
+                          )}
                           {prev?.source_kind === "column_mapping" &&
+                            !prev?.recipe &&
                             previewWithMapping &&
                             !mappingOpen && (
                               <div>
@@ -95,6 +207,7 @@ export const InboxPreviewItem: React.FC<{
                               fileName={maskPanText(item.fileName ?? item.file.name)}
                               initialMapping={
                                 item.mapping ??
+                                item.unknownFile?.recipe_mapping ??
                                 (prev?.column_mapping as Record<string, unknown> | null | undefined) ??
                                 null
                               }

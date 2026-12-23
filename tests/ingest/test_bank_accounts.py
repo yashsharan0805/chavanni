@@ -95,9 +95,10 @@ def test_fd_snapshot_and_detailed_stay_distinct_and_round_trip(tmp_path):
         holding = next(row for row in holdings if row["instrument_id"] == summary["instrument_id"])
         assert holding["price_date"] == summary["as_of"]
         assert holding["cost_basis"] is holding["xirr_pct"] is None
-        assert fd_balance_estimate_reason(
+        estimate = fd_balance_estimate_reason(
             load_ledger(conn), summary["instrument_id"], as_of=date(2028, 1, 1)
-        ) is None
+        )
+        assert estimate and "Maturity date" in estimate
         mismatch = movement(
             client,
             kind="fixed_deposit",

@@ -3,7 +3,7 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { ApiError, type Shortfall } from "../../lib/api";
 import { eventFormValues, type EventEditPayload, type EventFormValues } from "../../lib/eventEdit";
-import { needsCostOrDate, showsEventAmount } from "../../lib/holdingsPanel";
+import { eventEditDisabledReason, isFdSnapshot, needsCostOrDate, showsEventAmount } from "../../lib/holdingsPanel";
 import { QualityBadge } from "../common/QualityBadge";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { Money } from "../money/Money";
@@ -141,10 +141,7 @@ export const HoldingDetailTransactions: React.FC<{
                           {ev.trade_date}
                         </td>
                         <td className="text-[10.5px] sm:text-[11px]">
-                          <span className="break-words">
-                            {detail.holding.kind === "fixed_deposit" && ev.event_type === "VALUATION"
-                              ? "Bank balance" : ev.event_type}
-                          </span>
+                          <span className="break-words">{isFdSnapshot(ev) ? "Bank balance" : ev.event_type}</span>
                           <span className="block text-[10px] text-[var(--cv-ink-muted)] [overflow-wrap:anywhere]">
                             {accountNameWithOwner(ev.account_label, ev.owner_pan)}
                           </span>
@@ -198,16 +195,10 @@ export const HoldingDetailTransactions: React.FC<{
                             <button
                               type="button"
                               aria-label={`Edit transaction ${ev.id}`}
-                              title={
-                                ev.nps_scheme_change
-                                  ? "Scheme change rows can't be edited; delete the change and enter it again"
-                                  : detail.holding.kind === "fixed_deposit" && ev.event_type === "VALUATION"
-                                    ? "Upload a corrected FD summary to change this balance"
-                                    : "Edit transaction"
-                              }
-                              disabled={ev.nps_scheme_change || (detail.holding.kind === "fixed_deposit" && ev.event_type === "VALUATION")}
+                              title={eventEditDisabledReason(ev) ?? "Edit transaction"}
+                              disabled={Boolean(eventEditDisabledReason(ev))}
                               onClick={() => {
-                                if (ev.nps_scheme_change) return;
+                                if (eventEditDisabledReason(ev)) return;
                                 setMutErr(null);
                                 setEditShortfall(null);
                                 setConfirmDeleteEvId(null);

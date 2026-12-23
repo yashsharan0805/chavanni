@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from chavanni.core.clock import now_ist
-from chavanni.core.config import Config
+from chavanni.core.config import Config, ConfigError, validate_config_toml_bytes
 from chavanni.core.db.backup import BackupError, fsync_dir, integrity_problems, write_checked_backup
 from chavanni.core.db.connect import SCHEMA_VERSION
 from chavanni.core.db.migrate import MigrationError, migrate
@@ -37,11 +37,12 @@ from chavanni.core.db.restore import (
     LOCK_FILENAME,
     REQUIRED_TABLES,
     RESTORE_JOURNAL_FILENAME,
+    DatabaseAccessLock,
     DatabaseInUseError,
     RestoreError,
-    _finish_running_jobs,
     _inspect,
     database_access_lock,
+    finalize_staged_database,
 )
 from chavanni.core.permissions import (
     PRIVATE_DIR_MODE,
@@ -618,6 +619,9 @@ def install_state_atomically(
     *,
     source: Path | str,
     allow_overwrite: bool,
+    validate_config: bool = True,
+    db_lock: DatabaseAccessLock | None = None,
+    post_stage_hook: Callable[[sqlite3.Connection], None] | None = None,
     _step_hook: Callable[[str], None] | None = None,
 ) -> AtomicRestoreResult:
     """Replace database, statements and config files as one journaled all-or-nothing operation."""
@@ -630,6 +634,14 @@ def install_state_atomically(
         raise RestoreError(
             "The backup file's master key is damaged (it must be 32 bytes). Nothing was changed."
         )
+    if validate_config and state.config_files.get("config.toml") is not None:
+        try:
+            validate_config_toml_bytes(
+                state.config_files["config.toml"] or b"",
+                label=f"{label}:config.toml",
+            )
+        except ConfigError as exc:
+            raise RestoreError(f"{exc} Nothing was changed.") from exc
     imports: dict[str, bytes] = {}
     for rel, content in state.imports.items():
         safe_rel = safe_import_relpath(rel)
@@ -666,7 +678,8 @@ def install_state_atomically(
         )
 
     config.ensure_dirs()
-    with database_access_lock(config, exclusive=True):
+    lock_cm = db_lock.exclusive() if db_lock is not None else database_access_lock(config, exclusive=True)
+    with lock_cm:
         _refuse_links(config)
         old_data_present = _existing_data_present(config)
         if old_data_present and not allow_overwrite:
@@ -724,7 +737,7 @@ def install_state_atomically(
                         f"{SCHEMA_VERSION}: {exc} Nothing was changed."
                     ) from exc
             _inspect(staged_db, Path(label) if label else staged_db)
-            _finish_running_jobs(staged_db)
+            finalize_staged_database(staged_db, post_stage_hook=post_stage_hook)
             conn = sqlite3.connect(str(staged_db), isolation_level=None)
             try:
                 conn.execute("PRAGMA journal_mode = WAL")
@@ -936,6 +949,8 @@ def restore_bundle_atomically(
     config: Config,
     source: Path,
     *,
+    db_lock: DatabaseAccessLock | None = None,
+    post_stage_hook: Callable[[sqlite3.Connection], None] | None = None,
     _step_hook: Callable[[str], None] | None = None,
 ) -> AtomicRestoreResult:
     state = read_bundle_state(source, str(source))
@@ -944,6 +959,8 @@ def restore_bundle_atomically(
         state,
         source=source,
         allow_overwrite=True,
+        db_lock=db_lock,
+        post_stage_hook=post_stage_hook,
         _step_hook=_step_hook,
     )
 

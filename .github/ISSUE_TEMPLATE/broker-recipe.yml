@@ -1,0 +1,88 @@
+name: Broker Recipe (Contribute or Request)
+description: Share a broker CSV/XLSX recipe or request support for a new Indian broker export format.
+title: "[Broker Recipe]: "
+labels: ["broker-recipe"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy first:** Please do **not** paste real transaction amounts, PANs, folio numbers, client IDs, or personal holdings here.
+        If you used Chavanni's **Contribute this format** tool, attach the generated `.toml` recipe and synthetic sample file (which contain zero personal data).
+
+  - type: dropdown
+    id: submission_kind
+    attributes:
+      label: Submission type
+      options:
+        - Contribute a broker recipe (.toml + synthetic sample)
+        - Request a new broker format
+    validations:
+      required: true
+
+  - type: input
+    id: broker
+    attributes:
+      label: Broker or platform name
+      placeholder: e.g. Groww, Kuvera, Upstox, Angel One, ICICI Direct
+    validations:
+      required: true
+
+  - type: input
+    id: report_name
+    attributes:
+      label: Report name
+      placeholder: e.g. Stocks Order History, Mutual Fund Trades, Equity Tradebook
+    validations:
+      required: true
+
+  - type: textarea
+    id: download_hint
+    attributes:
+      label: Where to download this file
+      description: Menu path or short steps so other users can find the same export.
+      placeholder: e.g. Reports -> Stocks -> Order History -> Download CSV
+    validations:
+      required: true
+
+  - type: dropdown
+    id: preview_matched
+    attributes:
+      label: Did Chavanni's preview row count and totals match the broker's report?
+      options:
+        - Yes — row count and totals matched
+        - No — there were differences (explain below)
+        - Not checked / requesting a new format
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reconcile_matched
+    attributes:
+      label: Did Reconcile match your CAS / depository holdings?
+      options:
+        - Yes
+        - No
+        - Not checked
+    validations:
+      required: true
+
+  - type: textarea
+    id: recipe_and_sample
+    attributes:
+      label: Recipe TOML and synthetic sample (no real amounts or personal data)
+      description: Paste the generated `.toml` recipe and synthetic sample rows (or attach both files). For format requests, paste only the column heading row and 1–2 made-up example rows.
+      placeholder: |
+        ```toml
+        schema_version = 1
+        ...
+        ```
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy confirmation
+      options:
+        - label: I confirm this submission contains no real amounts, PANs, folios, client IDs, or personal holdings.
+          required: true

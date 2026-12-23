@@ -27,14 +27,14 @@ from .test_manual_account_ownership import (
     client_for,
 )
 
-FD_ASSIGNMENTS = "007_fixed_deposit_assignments.sql"
+FD_ASSIGNMENTS = "008_fixed_deposit_assignments.sql"
 UPSTREAM_SIGNIN = "002_start_signin_and_passkey_rp_id.sql"
 TIMESTAMP = "2026-04-10T00:00:00Z"
 
 
 def _create_v2(path: Path, migration: str) -> None:
     with closing(sqlite3.connect(path)) as conn:
-        # The fork's original 002 assignment SQL ships verbatim as 007.
+        # The fork's original 002 assignment SQL ships verbatim as 008.
         for name in ("001_initial.sql", migration):
             conn.executescript((MIGRATIONS_DIR / name).read_text(encoding="utf-8"))
         conn.execute("PRAGMA user_version = 2")
@@ -56,6 +56,9 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
         # The current fork's bank API also generated these rows when it used schema v2.
         legacy.setattr(connect, "SCHEMA_VERSION", 2)
         legacy.setattr(ledger_export, "SCHEMA_VERSION", 2)
+        legacy.setattr(ledger_export, "_TABLES", {
+            table: spec for table, spec in ledger_export._TABLES.items() if table != "broker_recipes"
+        })
         with closing(connect_rw(cfg.db_path)) as conn, client_for(cfg, conn) as client:
             initial = chavanni(_fd_row("CONTRIBUTION", "2026-04-10", "10000"), header=_FD_HEADER)
             second = chavanni(
@@ -173,7 +176,7 @@ def test_failed_bridge_rolls_back_sign_in_schema_and_can_resume(tmp_path, monkey
 
     with monkeypatch.context() as patched:
         patched.setattr(migrate_mod, "MIGRATIONS_DIR", broken)
-        with pytest.raises(MigrationError, match="still at schema version 6"):
+        with pytest.raises(MigrationError, match="still at schema version 7"):
             migrate(path)
     with closing(sqlite3.connect(path)) as conn:
         assert "rp_id" not in {row[1] for row in conn.execute("PRAGMA table_info(webauthn_credentials)")}

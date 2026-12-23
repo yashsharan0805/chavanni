@@ -50,7 +50,7 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
       page.getByRole("heading", { name: "Look-through", exact: true })
     ).toBeVisible();
   } else if (path === "/inbox") {
-    await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   } else if (path === "/reconcile") {
     await expect(
       page.getByRole("heading", { name: "Reconcile statements vs computed ledger" })
@@ -113,9 +113,9 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
       tabId: "inbox",
       label: "Inbox",
       tabs: [
-        { label: "upload", button: /^Import statement$/ },
-        { label: "import history", button: /^Import history \(/ },
-        { label: "auto-sync", button: /^Auto-sync & backups/ },
+        { label: "review", button: /^To review/ },
+        { label: "upload", button: /^Import$/ },
+        { label: "history", button: /^History \(/ },
       ],
     },
     { base, path: "/reconcile", tabId: "reconcile", label: "Reconcile", tabs: [{ label: "Reconcile" }] },
@@ -140,7 +140,7 @@ function groups(server: AppServer, taxPerson?: string): Array<GroupDef & { base:
         { label: "family", button: /^Family & PANs/ },
         { label: "sync", button: /^Sync & Backups/ },
         { label: "security", button: /^Security & Secrets/ },
-        { label: "mcp", button: /^MCP & AI Agents/ },
+        { label: "mcp", button: /^Connected apps & AI/ },
       ],
     },
   ];
@@ -172,7 +172,7 @@ const NAV_LABELS: Record<NavTabId, string> = {
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look-through",
-  inbox: "Imports",
+  inbox: "Inbox",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",
@@ -182,7 +182,7 @@ const MOBILE_LABELS: Record<NavTabId, string> = {
   holdings: "Holdings",
   health: "Quality",
   overlap: "Look",
-  inbox: "Imports",
+  inbox: "Inbox",
   reconcile: "Reconcile",
   tax: "Tax",
   settings: "Settings",

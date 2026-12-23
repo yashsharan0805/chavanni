@@ -94,9 +94,9 @@ SUPPORTED_FORMATS: tuple[SupportedFormat, ...] = (
         "Zerodha Console → Reports → Tradebook, choose Segment: Equity, and export CSV or XLSX.",
     ),
     SupportedFormat(
-        "CAMS / KFintech mutual fund CAS",
+        "CAMS / KFintech / MFCentral mutual fund CAS",
         "Password-protected PDF",
-        "Request a Detailed CAS PDF from CAMS or KFintech (not Summary), and save its "
+        "Request a Detailed CAS PDF from CAMS, KFintech, or MFCentral (not Summary), and save its "
         "password in Settings → Security & Secrets.",
     ),
     SupportedFormat(
@@ -128,6 +128,7 @@ _KNOWN_BRANDS = (
     "SBI Securities",
     "CAMS",
     "KFintech",
+    "MFCentral",
     "NSDL",
     "CDSL",
 )
@@ -730,14 +731,14 @@ def _recommended_for(inspection: FileInspection) -> tuple[SupportedFormat, ...]:
     cols = " ".join(inspection.raw_columns).lower()
     if inspection.kind in ("pdf", "locked_pdf", "damaged_pdf"):
         return (
-            _BY_NAME["CAMS / KFintech mutual fund CAS"],
+            _BY_NAME["CAMS / KFintech / MFCentral mutual fund CAS"],
             _BY_NAME["NSDL / CDSL demat CAS"],
             _BY_NAME["Chavanni CSV"],
         )
     if inspection.kind in ("csv", "excel"):
         if any(word in cols for word in ("folio", "scheme", "nav", "amfi")):
             return (
-                _BY_NAME["CAMS / KFintech mutual fund CAS"],
+                _BY_NAME["CAMS / KFintech / MFCentral mutual fund CAS"],
                 _BY_NAME["Chavanni CSV"],
             )
         return (
@@ -795,7 +796,7 @@ def build_unknown_file_info(raw_bytes: bytes, filename: str) -> UnknownFileInfo:
             "Download it again from the source and import the new file."
         )
     elif inspection.kind == "pdf":
-        parts.append("It does not look like a CAMS/KFintech or NSDL/CDSL CAS statement.")
+        parts.append("It does not look like a CAMS/KFintech/MFCentral or NSDL/CDSL CAS statement.")
     if inspection.kind in ("csv", "excel"):
         parts.append('You can import this file in the Inbox with "Match the columns yourself".')
     parts.append(

@@ -56,6 +56,7 @@ from chavanni.core.ledger.quality import (
     DISCLOSURE_INVALID,
     DISCLOSURE_STALE,
     DISPOSAL_VALUE_UNKNOWN,
+    FD_SNAPSHOT_ONLY,
     NO_DISCLOSURE,
     PARTIAL_DISCLOSURE,
     PURCHASE_DATE_UNKNOWN,
@@ -96,6 +97,7 @@ __all__ = [
 SOURCE_LABELS: dict[str, str] = {
     "cas_cams": "CAMS MF CAS",
     "cas_kfintech": "KFintech MF CAS",
+    "cas_mfcentral": "MFCentral MF CAS",
     "cas_nsdl": "NSDL Demat CAS",
     "cas_cdsl": "CDSL Demat CAS",
     "zerodha_tradebook": "Zerodha tradebook",
@@ -106,6 +108,7 @@ SOURCE_LABELS: dict[str, str] = {
 FEED_LABELS: dict[str, str] = {
     "sync-nav": "AMFI NAV",
     "sync-bhavcopy": "NSE Bhavcopy",
+    "sync-corporate-actions": "Corporate actions (NSE & BSE)",
     "sync-benchmark": "Nifty 50 TRI",
 }
 
@@ -136,6 +139,7 @@ _ITEM_RANK.update(
         "backup_second_failed": len(REASON_ORDER) + 9,
         "isin_link_suggestion": len(REASON_ORDER) + 10,
         "folio_link_unverified": len(REASON_ORDER) + 11,
+        "token_expiring_soon": len(REASON_ORDER) + 12,
     }
 )
 
@@ -436,10 +440,12 @@ def _statement_sources(
 
 
 def _feed_stale_limit(job_name: str, limits: Mapping[str, int]) -> int:
-    if job_name == "sync-nav":
+    if job_name in ("sync-nav", "sync-nps-nav"):
         return int(limits["amfi_nav"])
     if job_name == "sync-bhavcopy":
         return int(limits["nse_bhavcopy"])
+    if job_name == "sync-corporate-actions":
+        return int(limits.get("corporate_actions", limits.get("nse_bhavcopy", 4)))
     return max(int(limits["amfi_nav"]), 5)
 
 
@@ -450,13 +456,21 @@ def _feed_facts(
     today: date,
     pan_id: str | None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    from chavanni.core.settings import get_app_settings
+
+    ca_sync_enabled = (
+        get_app_settings(conn).get("sched_sync_corporate_actions_enabled", "false") == "true"
+    )
     feeds: list[dict[str, Any]] = []
     items: list[dict[str, Any]] = []
     for job_name, label in FEED_LABELS.items():
         data_date = latest_feed_data_date(conn, job_name)
         age = (today - data_date).days if data_date else None
         limit = _feed_stale_limit(job_name, limits)
-        stale = age is None or age > limit
+        if job_name == "sync-corporate-actions" and not ca_sync_enabled and data_date is None:
+            stale = False
+        else:
+            stale = age is None or age > limit
         run = latest_feed_run(conn, job_name)
         success = latest_feed_check(conn, job_name)
         run_error = redact_text(run.error) if run.error else None
@@ -1336,6 +1350,72 @@ def _folio_choice_outcome(
     return outcome
 
 
+def _token_expiry_items(conn: sqlite3.Connection, *, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Warn before active, unpaused, in-use expiring connected-app tokens expire (owner-only)."""
+    from chavanni.core.clock import to_ist_date
+    from chavanni.core.settings import (
+        TOKEN_EXPIRY_WARN_DAYS,
+        TOKEN_IN_USE_WINDOW_DAYS,
+        latest_token_activity,
+        parse_utc_timestamp,
+        token_is_expiring_soon,
+    )
+
+    now_dt = now or datetime.now(UTC)
+    active_cutoff = now_dt - timedelta(days=TOKEN_IN_USE_WINDOW_DAYS)
+    rows = conn.execute(
+        """
+        SELECT t.id, t.label, t.last_used_at, t.expires_at, t.revoked_at, t.paused_at,
+               r.last_run_at
+        FROM mcp_tokens t
+        LEFT JOIN connected_app_runs r ON r.token_id = t.id
+        WHERE t.revoked_at IS NULL
+          AND t.paused_at IS NULL
+          AND t.expires_at IS NOT NULL
+        ORDER BY t.expires_at ASC, t.id ASC
+        """
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        if not token_is_expiring_soon(
+            r["expires_at"],
+            revoked_at=r["revoked_at"],
+            paused_at=r["paused_at"],
+            now=now_dt,
+            warn_days=TOKEN_EXPIRY_WARN_DAYS,
+        ):
+            continue
+        last_activity = latest_token_activity(r["last_used_at"], r["last_run_at"])
+        if last_activity is None or last_activity < active_cutoff:
+            continue
+        exp_dt = parse_utc_timestamp(r["expires_at"])
+        if exp_dt is None:
+            continue
+        days_left = max(1, (exp_dt - now_dt).days)
+        exp_ist = to_ist_date(exp_dt).isoformat()
+        label = redact_text(str(r["label"] or "Connected app"))
+        out.append(
+            _item(
+                key=f"token_expiring_soon:{int(r['id'])}",
+                category="token",
+                code="token_expiring_soon",
+                label="Connected app token expiring soon",
+                state="incomplete",
+                subject=label,
+                subject_kind="token",
+                explanation=(
+                    f"Token '{label}' is in use and expires in {days_left} day"
+                    f"{'s' if days_left != 1 else ''} ({exp_ist} IST). "
+                    "Create a replacement token in Settings → Connected apps & AI before it stops working."
+                ),
+                detail=f"Expires {exp_ist} IST ({days_left}d left)",
+                link_path="/settings?tab=mcp",
+                link_label="Open Connected apps & AI",
+            )
+        )
+    return out
+
+
 def build_data_health(
     ledger: Ledger,
     conn: sqlite3.Connection,
@@ -1348,6 +1428,7 @@ def build_data_health(
     limits: Mapping[str, int] | None = None,
     today: date | None = None,
     replay: ReplayResult | None = None,
+    include_token_warnings: bool = False,
 ) -> dict[str, Any]:
     """Build the complete Data Health payload shared by the Web API and MCP."""
     today = today or today_ist()
@@ -1464,7 +1545,11 @@ def build_data_health(
     held_with_unknown = {
         COST_UNKNOWN: {lot.instrument_id for lot in open_lots if not lot.cost_known}
         | {b.instrument_id for b in due_bonuses(ledger, rep, pan) if b.bonus_stripping_cost_unknown}
-        | {h.instrument_id for h in holdings if h.instrument_id not in with_lots and not h.cost_known},
+        | {
+            h.instrument_id
+            for h in holdings
+            if h.instrument_id not in with_lots and not h.cost_known and not h.balance_only
+        },
         PURCHASE_DATE_UNKNOWN: {lot.instrument_id for lot in open_lots if not lot.acquired_known}
         | {
             h.instrument_id
@@ -1526,6 +1611,8 @@ def build_data_health(
             details = breakdowns.get(inst_id, {})
             person_key = _instrument_people_key(ledger, inst_id, pan, pan_id)
             for code in codes:
+                if code == FD_SNAPSHOT_ONLY:
+                    continue
                 reason = details.get(code)
                 if reason is None:
                     reason = make_reason(code, count=1, value=None)
@@ -2031,7 +2118,22 @@ def build_data_health(
         items.extend(feed_items)
         items.extend(backup_items)
 
-    items = [] if empty else _sort_items(items)
+    token_items: list[dict[str, Any]] = []
+    if (
+        include_token_warnings
+        and pan is None
+        and bucket == "all"
+        and family_scope == "Family"
+        and not ledger.memo.get("mcp_restricted")
+        and not cfg.sample_mode
+    ):
+        token_items = _token_expiry_items(conn)
+
+    if empty:
+        items = _sort_items(token_items)
+    else:
+        items.extend(token_items)
+        items = _sort_items(items)
     complete_pct: str | None = None
     if priced_holdings and priced_value > ZERO:
         pct = (complete_value / priced_value) * Decimal("100")

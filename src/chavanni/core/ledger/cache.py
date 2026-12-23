@@ -144,6 +144,23 @@ def _fingerprint(conn: sqlite3.Connection) -> bytes:
     return h.digest()
 
 
+def ledger_fingerprint(conn: sqlite3.Connection) -> str:
+    """Return a hex content fingerprint of all ledger-affecting tables."""
+    return _fingerprint(conn).hex()
+
+
+def instruments_fingerprint(conn: sqlite3.Connection) -> str:
+    """Return a hex content fingerprint of the full `instruments` catalogue table.
+
+    Unlike `_fingerprint()` (which scopes `instruments` to held/referenced ids for fast cache
+    invalidation), this covers unheld catalogue instruments too so review-queue `preview_revision`
+    invalidates if a target instrument is added or edited between preview and approval.
+    """
+    h = hashlib.sha256()
+    _hash_query(h, conn, "instruments", 'SELECT * FROM "instruments" ORDER BY rowid', ())
+    return h.hexdigest()
+
+
 def _stat_identity(path: Path) -> tuple[int, int] | None:
     try:
         st = path.stat()

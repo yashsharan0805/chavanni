@@ -774,7 +774,7 @@ def test_mfcentral_pdf_says_unsupported_and_points_to_cams_or_kfintech(tmp_path:
     with pytest.raises(IngestionError) as excinfo:
         preview_import(conn, raw, "cas_detailed_report_2026_12_22_093534.pdf")
     message = str(excinfo.value)
-    assert "MFCentral CAS PDFs are not supported yet" in message
+    assert "re-printed or unsupported MFCentral PDF" in message
     assert "CAMS or KFintech" in message
     assert "column headings" not in message.lower()
     conn.close()

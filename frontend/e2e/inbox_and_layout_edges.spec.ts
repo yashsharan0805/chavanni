@@ -103,7 +103,7 @@ test("the HDFC Bank panel summary gain fits inside its box at 390px", async ({ p
 
 test("typing and choosing in the matching form keeps text and focus", async ({ page }) => {
   await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   const name = "b3-typing.csv";
   const csv = [
     "Trade Date,Type,Stock Name,Ticker,Qty,Rate,Amount",
@@ -141,7 +141,7 @@ test("typing and choosing in the matching form keeps text and focus", async ({ p
 
 test("a failed column read hides the old Still needed list until Try again succeeds", async ({ page }) => {
   await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   let failPlan = false;
   await page.route("**/api/imports/mapping/plan", async (route) => {
     if (failPlan) {
@@ -182,7 +182,7 @@ test("a failed column read hides the old Still needed list until Try again succe
 
 test("preview controls are locked while a two-file answer is pending, and a failed answer blocks Commit", async ({ page }) => {
   await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   let delayNext = false;
   let failNext = false;
   await page.route("**/api/imports/preview", async (route) => {
@@ -270,7 +270,7 @@ test("preview controls are locked while a two-file answer is pending, and a fail
 
 test("closing unchanged matching keeps Commit, and good files commit beside an unreadable one", async ({ page }) => {
   await openApp(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 
   // (c) Change a matching field, close without continuing: the earlier matching and Commit stay.
   const mappedName = "n1-mapped.csv";

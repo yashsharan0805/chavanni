@@ -37,7 +37,7 @@ test("opening every page normally shows no alert", async ({ page }) => {
     ["/holdings", async () => { await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible(); }],
     ["/health", async () => { await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible(); }],
     ["/tax", async () => { await expect(page.getByRole("heading", { name: "Tax & Schedule 112A" })).toBeVisible(); }],
-    ["/inbox", async () => { await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible(); }],
+    ["/inbox", async () => { await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible(); }],
     ["/reconcile", async () => { await expect(page.locator("main h1").first()).toBeVisible(); }],
     ["/overlap", async () => { await expect(page.getByRole("heading", { name: "Look-through", exact: true })).toBeVisible(); }],
     ["/settings", async () => { await expect(page.getByRole("heading", { name: "Add or rename family PAN" })).toBeVisible(); }],
@@ -54,7 +54,7 @@ test("a Commit click during Preview diff is never remembered after a PAN change"
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   const commits: string[] = [];
   page.on("request", (req) => {
     if (req.url().endsWith("/api/imports/commit")) commits.push(req.method());
@@ -379,7 +379,7 @@ test("a PAN glued inside a file name is masked in the upload list and preview", 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, "/inbox");
-  await expect(page.getByRole("heading", { name: "Imports" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   const csv = [
     "account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees",
     "MASK-FILE-ACCT,QQQQQ1111Q,equity,INE009A01021,NEWCO,Masking Ltd,BUY,2025-01-10,1,100,100,0",

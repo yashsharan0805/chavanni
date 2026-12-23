@@ -153,7 +153,7 @@ export const OverlapRiskPage: React.FC<OverlapRiskPageProps> = ({
             drag.
           </p>
           <p className="mt-2">
-            Import a statement or add a holding, then sync fund disclosures from Imports.
+            Import a statement or add a holding, then sync fund disclosures from Settings → Sync &amp; Backups.
           </p>
         </EmptyState>
       </div>

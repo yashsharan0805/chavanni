@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Chavanni
+Comment=Local-first Indian stocks and mutual funds portfolio and tax workbench
+Exec=@EXEC_PATH@
+TryExec=@EXEC_PATH@
+Icon=chavanni
+Terminal=false
+Categories=Office;Finance;
+StartupNotify=true
+StartupWMClass=chavanni-desktop

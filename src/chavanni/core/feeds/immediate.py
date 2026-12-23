@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 _state_lock = threading.Lock()
 _running = False
 _pending = False
+_paused = False
 _worker_thread: threading.Thread | None = None
 _exec_lock = threading.Lock()
 
@@ -311,6 +312,38 @@ def _has_work(config: Config) -> bool:
             conn.close()
 
 
+def clear_attempted_cache() -> None:
+    """Clear the per-day attempted instrument cache (used after an in-app restore)."""
+    with _attempted_lock:
+        _attempted.clear()
+
+
+def is_running() -> bool:
+    """Return True if a background immediate price refresh worker is currently running."""
+    with _state_lock:
+        return _running or (_worker_thread is not None and _worker_thread.is_alive())
+
+
+def pause_and_wait(timeout: float = 5.0) -> bool:
+    """Close admission to new background price refreshes and wait for any active worker to exit."""
+    global _paused, _pending
+    with _state_lock:
+        _paused = True
+        _pending = False
+        thread = _worker_thread
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=max(0.0, timeout))
+        return not thread.is_alive()
+    return True
+
+
+def resume() -> None:
+    """Re-open admission to background immediate price refreshes."""
+    global _paused
+    with _state_lock:
+        _paused = False
+
+
 def _worker_loop(config: Config) -> None:
     global _running, _pending, _worker_thread
     from chavanni.core.data_mode import read_active_mode
@@ -318,6 +351,12 @@ def _worker_loop(config: Config) -> None:
     while True:
         conn: sqlite3.Connection | None = None
         try:
+            with _state_lock:
+                if _paused:
+                    _running = False
+                    _pending = False
+                    _worker_thread = None
+                    return
             if config.sample_mode or read_active_mode(config) == "sample":
                 # A switch to sample data stops network work; the next real action can ask again.
                 result = {"instruments": [], "results": {}, "errors": {}}
@@ -334,8 +373,9 @@ def _worker_loop(config: Config) -> None:
             if conn is not None:
                 conn.close()
         with _state_lock:
-            if not _pending:
+            if not _pending or _paused:
                 _running = False
+                _pending = False
                 _worker_thread = None
                 return
             _pending = False
@@ -347,6 +387,8 @@ def schedule_price_refresh(config: Config) -> threading.Thread | None:
     if config.sample_mode:
         return None
     with _state_lock:
+        if _paused:
+            return None
         if _running:
             if _has_work(config):
                 _pending = True
@@ -354,6 +396,8 @@ def schedule_price_refresh(config: Config) -> threading.Thread | None:
     if not _has_work(config):
         return None
     with _state_lock:
+        if _paused:
+            return None
         if _running:
             if _has_work(config):
                 _pending = True

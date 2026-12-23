@@ -146,6 +146,7 @@ TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
         "mapping_json",
         "created_at",
     ),
+    "broker_recipes.csv": ("id", "toml_text", "created_at"),
     "ledger_events.csv": EVENT_COLUMNS,
     "statement_snapshots.csv": (
         "id",
@@ -253,6 +254,7 @@ EXPORTED_TABLES = frozenset(
         "import_file_coverage",
         "skipped_conflicts",
         "column_mappings",
+        "broker_recipes",
         "ledger_events",
         "statement_snapshots",
         "statement_account_lists",
@@ -286,8 +288,9 @@ REBUILT_FROM_FEED_TABLES: frozenset[str] = frozenset()
 LEFT_OUT_TABLES: dict[str, str] = {
     "job_runs": "Operational job history; feeds and backups rebuild their own runs after import.",
     "secrets": (
-        "Saved CAS passwords are encrypted with the master key; use the encrypted full backup "
-        "(database, master key and raw statements) to restore them, not the plain ledger export."
+        "Saved CAS passwords and alert webhook credentials are encrypted with the master key; use "
+        "the encrypted full backup (database, master key and raw statements) to restore them, not "
+        "the plain ledger export."
     ),
     "webauthn_credentials": (
         "Passkeys are authentication state tied to the address the app runs at; the encrypted full "
@@ -302,16 +305,47 @@ LEFT_OUT_TABLES: dict[str, str] = {
         "Price-file hints for Data Health suggestions; rebuilt from the next price sync and not "
         "part of the user's ledger."
     ),
-    "broker_recipes": "SQLite and full backups preserve recipe data during the fork schema upgrade.",
-    "review_items": "Operational Inbox state retained in SQLite and full backups.",
-    "review_submissions": "Producer submission receipts and retry keys retained in SQLite and full backups.",
-    "corporate_action_feed": "Exchange feed observations rebuilt from exchange syncs.",
-    "bse_scrip_registry": "BSE scrip-code mapping cache rebuilt from exchange syncs.",
-    "nse_bhavcopy_isins": "NSE bhavcopy membership cache rebuilt from exchange syncs.",
-    "alerts": "Operational Inbox alerts retained in SQLite and full backups.",
-    "alert_rules": "Local alert rules retained in SQLite and full backups.",
-    "alert_webhook_config": "Local webhook settings paired with credentials in encrypted full backups.",
-    "alert_deliveries": "Operational delivery attempts and retry state retained in SQLite and full backups.",
+    "review_items": (
+        "Operational Inbox review queue state; SQLite and encrypted full backups include it, not "
+        "the plain ledger export."
+    ),
+    "review_submissions": (
+        "Operational producer submission receipts and retry keys; SQLite and encrypted full "
+        "backups include them, not the plain ledger export."
+    ),
+    "corporate_action_feed": (
+        "Exchange corporate-action feed observations (NSE PR and BSE bhavcopy); rebuilt from "
+        "exchange syncs and not part of the user's ledger."
+    ),
+    "bse_scrip_registry": (
+        "Operational BSE scrip-code to ISIN mapping cache; rebuilt from BSE bhavcopy syncs."
+    ),
+    "nse_bhavcopy_isins": (
+        "Latest NSE bhavcopy ISIN membership cache for BSE-only detection; rebuilt from NSE syncs."
+    ),
+    "alerts": (
+        "Operational Inbox alerts; SQLite and encrypted full backups include them, not the plain "
+        "ledger export."
+    ),
+    "alert_rules": (
+        "Local alerting rules configuration; SQLite and encrypted full backups include them, not "
+        "the plain ledger export."
+    ),
+    "alert_webhook_config": (
+        "Local webhook delivery configuration paired with encrypted secrets; encrypted full "
+        "backups include both, not the plain ledger export."
+    ),
+    "alert_deliveries": (
+        "Operational webhook delivery attempts and retry state; not part of the user's ledger."
+    ),
+    "connected_app_runs": (
+        "Operational connected-app run summaries tied to local API tokens; SQLite and encrypted "
+        "full backups include them, not the plain ledger export."
+    ),
+    "review_item_files": (
+        "Raw uploaded files awaiting Inbox review; SQLite and encrypted full backups include "
+        "them, not the plain ledger export."
+    ),
 }
 
 # Cell values in CSV exports that a spreadsheet could run as a formula are prefixed with one

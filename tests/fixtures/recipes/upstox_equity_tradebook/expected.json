@@ -1,0 +1,19 @@
+{
+  "recipe_id": "upstox_equity_tradebook",
+  "events": [
+    {
+      "event_type": "BUY",
+      "isin": "INE000A01018",
+      "trade_date": "2025-04-15",
+      "quantity": "15",
+      "amount": "18000.00"
+    },
+    {
+      "event_type": "SELL",
+      "isin": "INE000A01018",
+      "trade_date": "2025-05-20",
+      "quantity": "5",
+      "amount": "6500.00"
+    }
+  ]
+}

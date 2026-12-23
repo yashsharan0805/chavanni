@@ -12,6 +12,17 @@ export function needsCostOrDate(ev: Pick<RecentEventDto, "quality_reasons">): bo
   return (ev.quality_reasons?.length ?? 0) > 0;
 }
 
+export function isFdSnapshot(ev: Pick<RecentEventDto, "event_type" | "instrument_kind">): boolean {
+  return ev.instrument_kind === "fixed_deposit" && ev.event_type === "VALUATION";
+}
+
+export function eventEditDisabledReason(
+  ev: Pick<RecentEventDto, "event_type" | "instrument_kind" | "nps_scheme_change">
+): string | undefined {
+  if (isFdSnapshot(ev)) return "Upload a corrected FD snapshot to change this balance";
+  if (ev.nps_scheme_change) return "Scheme change rows must be deleted and entered again";
+}
+
 /** Whether the Amount column should show a rupee figure rather than an em dash.
  *
  * A matched transfer or an NPS scheme change carries cost from other rows and has no amount of
@@ -19,11 +30,9 @@ export function needsCostOrDate(ev: Pick<RecentEventDto, "quality_reasons">): bo
  * priced entry is already marked cost unknown.
  */
 export function showsEventAmount(
-  ev: Pick<RecentEventDto, "amount" | "event_type" | "nps_scheme_change" | "cost_known">
+  ev: Pick<RecentEventDto, "amount" | "event_type" | "instrument_kind" | "nps_scheme_change" | "cost_known">
 ): boolean {
+  if (isFdSnapshot(ev)) return true;
   if (!ev.cost_known) return false;
-  if (Number(ev.amount) !== 0) return true;
-  // No event with a zero amount shows ₹0.00: a matched transfer, a scheme change and a nil-cost
-  // bonus credit (CAS BONUS stored as BUY, or a CDSL bonus row) show "—" alike.
-  return false;
+  return Number(ev.amount) !== 0;
 }

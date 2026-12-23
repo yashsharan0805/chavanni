@@ -42,8 +42,9 @@ TOOL_ARGS: dict[str, dict] = {
     "get_tax_harvesting": {},
     "get_look_through": {},
     "get_income_summary": {},
+    "get_corporate_action_feed": {},
 }
-PAN_TOOLS = [t for t in TOOL_ARGS if t not in ("list_pans", "get_job_status")]
+PAN_TOOLS = [t for t in TOOL_ARGS if t not in ("list_pans", "get_job_status", "get_corporate_action_feed")]
 
 
 @pytest.fixture
@@ -180,8 +181,14 @@ def test_settings_api_creates_limited_expiring_tokens(env) -> None:
     assert listed["full access"]["expires_at"] is None
     assert listed["full access"]["allowed_pans"] is None
 
-    # An unrestricted, non-expiring token is still possible, and bad input is refused.
-    ok = client.post("/api/settings/mcp-tokens", json={"label": "open"}, headers=HDRS)
+    # Omitting expires_in_days defaults to 1 year (365 days); explicit null creates a non-expiring token.
+    default_1y = client.post("/api/settings/mcp-tokens", json={"label": "default-1y"}, headers=HDRS)
+    assert default_1y.status_code == 200 and default_1y.json()["expires_at"] is not None
+    ok = client.post(
+        "/api/settings/mcp-tokens",
+        json={"label": "open", "expires_in_days": None},
+        headers=HDRS,
+    )
     assert ok.status_code == 200 and ok.json()["expires_at"] is None and ok.json()["allowed_pans"] is None
     assert client.post("/api/settings/mcp-tokens", json={"label": "x", "pan_ids": ["pNOPE"]}, headers=HDRS).status_code == 400
     assert client.post("/api/settings/mcp-tokens", json={"label": "x", "pan_ids": []}, headers=HDRS).status_code in (400, 422)
@@ -194,7 +201,12 @@ def test_settings_api_creates_limited_expiring_tokens(env) -> None:
 def test_there_are_exactly_the_thirteen_tools(env) -> None:
     r = _rpc(env["client"], env["a"], "tools/list")
     names = {t["name"] for t in r.json()["result"]["tools"]}
-    assert names == set(TOOL_ARGS)
+    assert names == set(TOOL_ARGS) | {
+        "get_statement_schema",
+        "submit_statement",
+        "propose_corporate_action",
+        "propose_transaction_changes",
+    }
 
 
 @pytest.mark.parametrize("tool", list(TOOL_ARGS))

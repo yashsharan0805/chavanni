@@ -45,6 +45,7 @@ export interface PanOption {
 export interface NavBadge {
   count: number;
   tone: "warning" | "info";
+  label?: string;
 }
 
 export interface AppShellProps {
@@ -98,7 +99,7 @@ const NAV_GROUPS: Array<{
   {
     title: "Operations",
     items: [
-      { id: "inbox", label: "Imports", shortLabel: "Imports", icon: Inbox },
+      { id: "inbox", label: "Inbox", shortLabel: "Inbox", icon: Inbox },
       { id: "reconcile", label: "Reconcile", shortLabel: "Reconcile", icon: ArrowLeftRight },
     ],
   },
@@ -272,7 +273,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 type="button"
                 title={
                   badge && badge.count > 0
-                    ? `${item.label} — ${badge.count} item${badge.count === 1 ? "" : "s"} need attention`
+                    ? `${item.label} — ${badge.label ?? `${badge.count} item${badge.count === 1 ? "" : "s"} need attention`}`
                     : item.label
                 }
                 onClick={() => onSelectTab(item.id)}
@@ -319,7 +320,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       {badge.count > 99 ? "99+" : badge.count}
                     </span>
                     <span className="sr-only">
-                      {" "}item{badge.count === 1 ? "" : "s"} need attention
+                      {" "}{badge.label ?? `item${badge.count === 1 ? "" : "s"} need attention`}
                     </span>
                   </>
                 )}
@@ -578,7 +579,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               type="button"
               title={
                 badge && badge.count > 0
-                  ? `${item.label} — ${badge.count} item${badge.count === 1 ? "" : "s"} need attention`
+                  ? `${item.label} — ${badge.label ?? `${badge.count} item${badge.count === 1 ? "" : "s"} need attention`}`
                   : item.label
               }
               onClick={() => {
@@ -605,7 +606,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     {badge.count > 99 ? "99+" : badge.count}
                   </span>
                   <span className="sr-only">
-                    {" "}item{badge.count === 1 ? "" : "s"} need attention
+                    {" "}{badge.label ?? `item${badge.count === 1 ? "" : "s"} need attention`}
                   </span>
                 </>
               )}

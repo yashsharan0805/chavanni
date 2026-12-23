@@ -1,0 +1,4 @@
+Stock name,Symbol,ISIN,Type,Quantity,Value,Exchange,Exchange Order Id,Execution date and time,Order status
+Sample Alpha Motors Ltd,SAMPLEALPHA,INE000A01018,BUY,10,12505.00,NSE,GRW-ORD-1001,15-04-2025 10:15:00,Executed
+Sample Alpha Motors Ltd,SAMPLEALPHA,INE000A01018,SELL,4,5200.00,NSE,GRW-ORD-1002,20-05-2025 14:30:00,Executed
+Sample Beta Energy Ltd,SAMPLEBETA,INE000A01026,BUY,2,4800.00,NSE,GRW-ORD-1003,22-06-2025 11:00:00,Cancelled

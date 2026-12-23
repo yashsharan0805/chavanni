@@ -1,0 +1,38 @@
+schema_version = 1
+id = "kuvera_mf_trades"
+name = "Kuvera — Mutual Fund Trades"
+broker = "Kuvera"
+report_name = "Mutual Fund Trades"
+status = "community"
+file_kind = "csv"
+kind = "mutual_fund"
+default_account = "Kuvera"
+download_hint = "Kuvera -> Reports -> Transactions -> Download CSV"
+columns = [
+  "Date",
+  "Folio Number",
+  "Name of the Fund",
+  "ISIN",
+  "Order",
+  "Units",
+  "NAV",
+  "Amount (INR)",
+]
+fields = [
+  "date",
+  "account",
+  "name",
+  "isin",
+  "type",
+  "quantity",
+  "price",
+  "amount",
+]
+date_order = "dmy"
+type_source = "column"
+amount_basis = "before_charges"
+charges_are_credits = false
+
+[words]
+buy = "buy"
+sell = "sell"

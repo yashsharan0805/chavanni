@@ -64,6 +64,7 @@ ZERO_DEC = Decimal("0")
 
 
 CHAVANNI_CSV_SOURCE = "chavanni_csv"
+STATEMENT_V1_SOURCE = "statement_v1"
 MAPPED_SOURCE = "column_mapping"
 
 
@@ -178,22 +179,27 @@ def commit_blockers(
 def _find_existing_instrument(
     conn: sqlite3.Connection, inst: ParsedInstrument, fd_account_id: int | None = None,
 ) -> sqlite3.Row | None:
-    if inst.fd_account_key is not None or inst.fd_instrument_id is not None:
-        if inst.fd_instrument_id is not None:
-            return conn.execute(
-                "SELECT * FROM instruments WHERE id = ? AND kind = ?",
-                (inst.fd_instrument_id, inst.kind),
-            ).fetchone()
+    if inst.fd_account_key is not None or inst.fd_instrument_id is not None or inst.kind == "fixed_deposit":
         from chavanni.core.ledger.fixed_deposits import (
             deposit_terms,
+            ensure_deposit_tracking,
             find_deposit,
         )
 
         terms = deposit_terms(inst.metadata)
+        summary = terms.get("tracking") == "summary"
         try:
+            if inst.fd_instrument_id is not None:
+                instrument = conn.execute(
+                    "SELECT * FROM instruments WHERE id = ? AND kind = ?",
+                    (inst.fd_instrument_id, inst.kind),
+                ).fetchone()
+                if instrument is not None and inst.kind == "fixed_deposit":
+                    ensure_deposit_tracking(instrument, summary=summary)
+                return instrument
             return find_deposit(
                 conn, fd_account_id, inst.name, terms.get("reference", ""), kind=inst.kind,
-                summary=terms.get("tracking") == "summary",
+                summary=summary,
             )
         except ValueError as exc:
             raise IngestionError(str(exc)) from exc

@@ -23,6 +23,8 @@ export interface OverviewPageProps {
   onNavigate: OverviewNavigate;
   onOpenManual: () => void;
   sampleMode?: boolean;
+  launchMode?: "start" | "web";
+  onOpenBackups?: () => void;
   onEnterSample: () => Promise<void> | void;
   onDismissNote: (noteKey: string, action: "dismiss" | "snooze") => void;
   onSyncAll: () => void;
@@ -38,6 +40,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigate,
   onOpenManual,
   sampleMode = false,
+  launchMode = "web",
+  onOpenBackups,
   onEnterSample,
   onDismissNote,
   onSyncAll,
@@ -48,6 +52,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <OverviewOnboarding
         data={data}
         syncing={syncing}
+        launchMode={launchMode}
+        onOpenBackups={onOpenBackups}
         onNavigate={onNavigate}
         onOpenManual={onOpenManual}
         onSyncAll={onSyncAll}

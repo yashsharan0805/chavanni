@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/start-signin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auth Start Signin */
+        post: operations["auth_start_signin_api_auth_start_signin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/register/options": {
         parameters: {
             query?: never;
@@ -886,6 +903,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/{import_file_id}/contribute-recipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Api Contribute Recipe */
+        post: operations["api_contribute_recipe_api_imports__import_file_id__contribute_recipe_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/{import_file_id}/reread": {
         parameters: {
             query?: never;
@@ -948,6 +982,313 @@ export interface paths {
         put?: never;
         /** Api Reverse Import */
         post: operations["api_reverse_import_api_imports__import_file_id__reverse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Api List Review Items */
+        get: operations["api_list_review_items_api_review_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Api Get Review Item */
+        get: operations["api_get_review_item_api_review_items__item_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items/{item_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Api Preview Review Item */
+        post: operations["api_preview_review_item_api_review_items__item_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items/{item_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Api Approve Review Item */
+        post: operations["api_approve_review_item_api_review_items__item_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items/{item_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Api Reject Review Item */
+        post: operations["api_reject_review_item_api_review_items__item_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items/{item_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Api Reopen Review Item */
+        post: operations["api_reopen_review_item_api_review_items__item_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/review-items/{item_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Api Undo Review Item */
+        post: operations["api_undo_review_item_api_review_items__item_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alerts */
+        get: operations["get_alerts_api_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run Alerts Now */
+        post: operations["run_alerts_now_api_alerts_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Dismiss Alert */
+        post: operations["post_dismiss_alert_api_alerts__alert_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/snooze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Snooze Alert */
+        post: operations["post_snooze_alert_api_alerts__alert_id__snooze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Reopen Alert */
+        post: operations["post_reopen_alert_api_alerts__alert_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/retry-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Retry Delivery */
+        post: operations["post_retry_delivery_api_alerts__alert_id__retry_delivery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alert Rules */
+        get: operations["get_alert_rules_api_alerts_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Alert Rule */
+        put: operations["put_alert_rule_api_alerts_rules__rule_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Webhook Config */
+        get: operations["get_webhook_config_api_alerts_webhook_get"];
+        /** Put Webhook Config */
+        put: operations["put_webhook_config_api_alerts_webhook_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/webhook/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Resume Webhook */
+        post: operations["post_resume_webhook_api_alerts_webhook_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/webhook/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Test Webhook */
+        post: operations["post_test_webhook_api_alerts_webhook_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1084,6 +1425,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/sync-corporate-actions/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Backfill Corporate Actions */
+        post: operations["backfill_corporate_actions_api_jobs_sync_corporate_actions_backfill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes/{note_key}/dismiss": {
         parameters: {
             query?: never;
@@ -1161,6 +1519,23 @@ export interface paths {
         };
         /** Get Settings Summary */
         get: operations["get_settings_summary_api_settings_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/corporate-action-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Corporate Action Feed Api */
+        get: operations["get_corporate_action_feed_api_api_corporate_action_feed_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1321,6 +1696,41 @@ export interface paths {
         post?: never;
         /** Delete Mcp Token */
         delete: operations["delete_mcp_token_api_settings_mcp_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Mcp Token */
+        patch: operations["patch_mcp_token_api_settings_mcp_tokens__token_id__patch"];
+        trace?: never;
+    };
+    "/api/settings/mcp-tokens/{token_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Pause Mcp Token */
+        post: operations["post_pause_mcp_token_api_settings_mcp_tokens__token_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/mcp-tokens/{token_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Resume Mcp Token */
+        post: operations["post_resume_mcp_token_api_settings_mcp_tokens__token_id__resume_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1501,6 +1911,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backup/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Local Backup Api */
+        post: operations["restore_local_backup_api_api_backup_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backup/restore/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Uploaded Full Backup Api */
+        post: operations["restore_uploaded_full_backup_api_api_backup_restore_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Diagnostics Api */
+        get: operations["get_diagnostics_api_api_settings_diagnostics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/diagnostics/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Diagnostics Api */
+        get: operations["download_diagnostics_api_api_settings_diagnostics_download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Broker Recipes Api */
+        get: operations["list_broker_recipes_api_api_settings_recipes_get"];
+        put?: never;
+        /** Upload Broker Recipe Api */
+        post: operations["upload_broker_recipe_api_api_settings_recipes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/recipes/{recipe_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Broker Recipe Api */
+        delete: operations["delete_broker_recipe_api_api_settings_recipes__recipe_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Broker Recipe Api */
+        patch: operations["update_broker_recipe_api_api_settings_recipes__recipe_id__patch"];
+        trace?: never;
+    };
     "/api/export/ledger.csv": {
         parameters: {
             query?: never;
@@ -1529,6 +2043,346 @@ export interface paths {
         get: operations["export_ledger_zip_api_export_ledger_zip_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/pans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext List Pans */
+        get: operations["ext_list_pans_api_ext_pans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Overview */
+        get: operations["ext_get_overview_api_ext_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/data-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Data Health */
+        get: operations["ext_get_data_health_api_ext_data_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Holdings */
+        get: operations["ext_get_holdings_api_ext_holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/unmatched-sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Unmatched Sales */
+        get: operations["ext_get_unmatched_sales_api_ext_unmatched_sales_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/lots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Lots */
+        get: operations["ext_get_lots_api_ext_lots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext List Events */
+        get: operations["ext_list_events_api_ext_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Reconcile */
+        get: operations["ext_get_reconcile_api_ext_reconcile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Jobs */
+        get: operations["ext_get_jobs_api_ext_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/realized-gains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Realized Gains */
+        get: operations["ext_get_realized_gains_api_ext_realized_gains_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/tax-harvesting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Tax Harvesting */
+        get: operations["ext_get_tax_harvesting_api_ext_tax_harvesting_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/look-through": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Look Through */
+        get: operations["ext_get_look_through_api_ext_look_through_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Income */
+        get: operations["ext_get_income_api_ext_income_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/corporate-action-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Corporate Action Feed */
+        get: operations["ext_get_corporate_action_feed_api_ext_corporate_action_feed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/statement-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ext Get Statement Schema */
+        get: operations["ext_get_statement_schema_api_ext_statement_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/submit/statement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ext Submit Statement */
+        post: operations["ext_submit_statement_api_ext_submit_statement_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/submit/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ext Submit File */
+        post: operations["ext_submit_file_api_ext_submit_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/propose/corporate-action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ext Propose Corporate Action */
+        post: operations["ext_propose_corporate_action_api_ext_propose_corporate_action_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/propose/transaction-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ext Propose Transaction Changes */
+        post: operations["ext_propose_transaction_changes_api_ext_propose_transaction_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ext/app-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ext Post App Run */
+        post: operations["ext_post_app_run_api_ext_app_runs_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1663,6 +2517,165 @@ export interface components {
              */
             instrument_id?: number | null;
         };
+        /** AlertDeliveryDto */
+        AlertDeliveryDto: {
+            /** Id */
+            id: number;
+            /** Channel */
+            channel: string;
+            /** Status */
+            status: string;
+            /** Attempt Count */
+            attempt_count: number;
+            /** Max Attempts */
+            max_attempts: number;
+            /** Next Attempt At */
+            next_attempt_at?: string | null;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Delivered At */
+            delivered_at?: string | null;
+            /** Http Status */
+            http_status?: number | null;
+            /** Last Error */
+            last_error?: string | null;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** AlertDto */
+        AlertDto: {
+            /** Id */
+            id: number;
+            /** Source */
+            source: string;
+            /** Dedup Key */
+            dedup_key: string;
+            /** Rule Id */
+            rule_id?: string | null;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "action";
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Link */
+            link?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "snoozed" | "dismissed" | "resolved";
+            /**
+             * Figure Unknown
+             * @default false
+             */
+            figure_unknown: boolean;
+            /** Snoozed Until */
+            snoozed_until?: string | null;
+            /** Dismissed At */
+            dismissed_at?: string | null;
+            /** Resolved At */
+            resolved_at?: string | null;
+            /** First Seen At */
+            first_seen_at: string;
+            /** Last Seen At */
+            last_seen_at: string;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            delivery?: components["schemas"]["AlertDeliveryDto"] | null;
+        };
+        /** AlertRuleDto */
+        AlertRuleDto: {
+            /** Rule Id */
+            rule_id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "action";
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Updated At */
+            updated_at: string;
+        };
+        /** AlertRuleUpdateRequest */
+        AlertRuleUpdateRequest: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "action";
+            /** Config */
+            config?: {
+                [key: string]: unknown;
+            };
+        };
+        /** AlertRunResponse */
+        AlertRunResponse: {
+            /** Evaluated Rules */
+            evaluated_rules: number;
+            /** Failed Rules */
+            failed_rules: number;
+            /** Created */
+            created: number;
+            /** Updated */
+            updated: number;
+            /** Reopened */
+            reopened: number;
+            /** Resolved */
+            resolved: number;
+            /** Enqueued Deliveries */
+            enqueued_deliveries: number;
+            /** Active Alert Count */
+            active_alert_count: number;
+            /** Alerts Version */
+            alerts_version: string;
+        };
+        /** AlertSnoozeRequest */
+        AlertSnoozeRequest: {
+            /** Days */
+            days?: number | null;
+            /** Until */
+            until?: string | null;
+        };
+        /** AlertsListResponse */
+        AlertsListResponse: {
+            /** Alerts */
+            alerts: components["schemas"]["AlertDto"][];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Active Alert Count */
+            active_alert_count: number;
+            /** Alerts Version */
+            alerts_version: string;
+            /** Webhook Enabled */
+            webhook_enabled: boolean;
+            /** Webhook Paused */
+            webhook_paused: boolean;
+            /** Webhook Pause Reason */
+            webhook_pause_reason?: string | null;
+            /** Webhook Preset */
+            webhook_preset: string;
+            /** Last Evaluated At */
+            last_evaluated_at?: string | null;
+        };
         /** AllocationRowDto */
         AllocationRowDto: {
             /** Label */
@@ -1718,6 +2731,30 @@ export interface components {
             unpriced_count: number;
             quality: components["schemas"]["QualityDto"];
         };
+        /**
+         * AppliedRecipeDto
+         * @description Provenance for a broker recipe that matched an uploaded file (issue #211).
+         */
+        AppliedRecipeDto: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Broker */
+            broker: string;
+            /** Report Name */
+            report_name: string;
+            /**
+             * Status
+             * @description confirmed | community | unverified
+             */
+            status: string;
+            /**
+             * Source
+             * @description bundled | user
+             */
+            source: string;
+        };
         /** AuthStatusResponse */
         AuthStatusResponse: {
             /** Authenticated */
@@ -1747,6 +2784,17 @@ export interface components {
              * @description Why passkey registration and sign-in are unavailable on this host, if they are.
              */
             webauthn_error?: string | null;
+            /**
+             * Launch Mode
+             * @default web
+             * @enum {string}
+             */
+            launch_mode: "start" | "web";
+            /**
+             * Has Legacy Passkeys
+             * @default false
+             */
+            has_legacy_passkeys: boolean;
         };
         /** BackupFileDto */
         BackupFileDto: {
@@ -1767,6 +2815,11 @@ export interface components {
              * @default true
              */
             verified: boolean;
+            /**
+             * Is Bundle
+             * @default false
+             */
+            is_bundle: boolean;
         };
         /** BankAccountDto */
         BankAccountDto: {
@@ -1841,6 +2894,8 @@ export interface components {
             account_overrides?: string | null;
             /** Mapping */
             mapping?: string | null;
+            /** Recipe Id */
+            recipe_id?: string | null;
         };
         /** Body_api_mapping_plan_api_imports_mapping_plan_post */
         Body_api_mapping_plan_api_imports_mapping_plan_post: {
@@ -1873,6 +2928,29 @@ export interface components {
              * @default true
              */
             use_saved_choices: boolean;
+        };
+        /** Body_restore_uploaded_full_backup_api_api_backup_restore_upload_post */
+        Body_restore_uploaded_full_backup_api_api_backup_restore_upload_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Passphrase */
+            passphrase: string;
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: string;
+        };
+        /** Body_upload_broker_recipe_api_api_settings_recipes_post */
+        Body_upload_broker_recipe_api_api_settings_recipes_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /**
          * BonusCreditPrefillDto
@@ -1922,6 +3000,63 @@ export interface components {
             value: string;
             /** Pct */
             pct: string;
+        };
+        /** BrokerRecipeDeleteResponse */
+        BrokerRecipeDeleteResponse: {
+            /**
+             * Deleted
+             * @default true
+             */
+            deleted: boolean;
+            /** Id */
+            id: string;
+        };
+        /** BrokerRecipeDto */
+        BrokerRecipeDto: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Broker */
+            broker: string;
+            /** Report Name */
+            report_name: string;
+            /**
+             * Status
+             * @description confirmed | community | unverified
+             */
+            status: string;
+            /**
+             * Source
+             * @description bundled | user
+             */
+            source: string;
+            /**
+             * File Kind
+             * @description csv | xlsx
+             */
+            file_kind: string;
+            /**
+             * Kind
+             * @description shares_etf | mutual_fund
+             */
+            kind: string;
+            /**
+             * Download Hint
+             * @default
+             */
+            download_hint: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Columns */
+            columns: string[];
+            /** Created At */
+            created_at?: string | null;
+        };
+        /** BrokerRecipeUpdateRequest */
+        BrokerRecipeUpdateRequest: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** BulkDeleteEventsRequest */
         BulkDeleteEventsRequest: {
@@ -2335,6 +3470,125 @@ export interface components {
              */
             confirm_lost_edits: boolean;
         };
+        /** ConnectedAppRunDto */
+        ConnectedAppRunDto: {
+            /**
+             * App Name
+             * @default
+             */
+            app_name: string;
+            /**
+             * App Version
+             * @default
+             */
+            app_version: string;
+            /** Last Run At */
+            last_run_at: string;
+            /** Last Success At */
+            last_success_at?: string | null;
+            /**
+             * Coverage
+             * @default
+             */
+            coverage: string;
+            /** Stats */
+            stats?: {
+                [key: string]: number | boolean | string;
+            };
+            /** Errors */
+            errors?: string[];
+        };
+        /** ContributeRecipeRequest */
+        ContributeRecipeRequest: {
+            /** Broker */
+            broker: string;
+            /** Report Name */
+            report_name: string;
+            /**
+             * Download Hint
+             * @default
+             */
+            download_hint: string;
+        };
+        /** ContributeRecipeResponse */
+        ContributeRecipeResponse: {
+            /** Recipe Id */
+            recipe_id: string;
+            /** Recipe Filename */
+            recipe_filename: string;
+            /** Recipe Toml */
+            recipe_toml: string;
+            /** Sample Filename */
+            sample_filename: string;
+            /** Sample Mime Type */
+            sample_mime_type: string;
+            /** Sample Base64 */
+            sample_base64: string;
+            /** Sample Preview Text */
+            sample_preview_text: string;
+            /** Issue Url */
+            issue_url: string;
+        };
+        /** CorporateActionBackfillRequest */
+        CorporateActionBackfillRequest: {
+            /**
+             * Start Date
+             * @description Start date (YYYY-MM-DD, inclusive).
+             */
+            start_date: string;
+            /**
+             * End Date
+             * @description End date (YYYY-MM-DD, inclusive).
+             */
+            end_date: string;
+        };
+        /** CorporateActionCoverageDto */
+        CorporateActionCoverageDto: {
+            /**
+             * Total Shares Checked
+             * @default 0
+             */
+            total_shares_checked: number;
+            /**
+             * Held Equity Count
+             * @default 0
+             */
+            held_equity_count: number;
+            /**
+             * Nse Official Count
+             * @default 0
+             */
+            nse_official_count: number;
+            /**
+             * Bse Price Only Count
+             * @default 0
+             */
+            bse_price_only_count: number;
+            /**
+             * Uncovered Count
+             * @default 0
+             */
+            uncovered_count: number;
+            /** Checked Through */
+            checked_through?: string | null;
+            /** Nse Membership Date */
+            nse_membership_date?: string | null;
+            /**
+             * Sync Enabled
+             * @default false
+             */
+            sync_enabled: boolean;
+            /**
+             * Proposer Enabled
+             * @default true
+             */
+            proposer_enabled: boolean;
+            /**
+             * Summary Text
+             * @default
+             */
+            summary_text: string;
+        };
         /** CorporateActionDto */
         CorporateActionDto: {
             /** Id */
@@ -2446,6 +3700,58 @@ export interface components {
              * @description Says that a fraction of a share was left out and that its cash is not counted.
              */
             note?: string | null;
+        };
+        /** CorporateActionFeedResponse */
+        CorporateActionFeedResponse: {
+            /** Rows */
+            rows: components["schemas"]["CorporateActionFeedRowDto"][];
+            /** Total Count */
+            total_count: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            coverage: components["schemas"]["CorporateActionCoverageDto"];
+        };
+        /** CorporateActionFeedRowDto */
+        CorporateActionFeedRowDto: {
+            /** Id */
+            id: number;
+            /** Source */
+            source: string;
+            /** Exchange */
+            exchange: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Ex Date */
+            ex_date: string;
+            /** Record Date */
+            record_date?: string | null;
+            /** Symbol */
+            symbol: string;
+            /** Series */
+            series: string;
+            /** Scrip Code */
+            scrip_code?: string | null;
+            /** Isin */
+            isin?: string | null;
+            /** New Isin */
+            new_isin?: string | null;
+            /** Raw Purpose */
+            raw_purpose: string;
+            /** Event Category */
+            event_category: string;
+            /** Prev Close */
+            prev_close?: string | null;
+            /** Close Price */
+            close_price?: string | null;
+            /** Source File */
+            source_file: string;
+            /** Source Url */
+            source_url: string;
+            /** Fetched At */
+            fetched_at: string;
         };
         /** CorporateActionPreviewAccountDto */
         CorporateActionPreviewAccountDto: {
@@ -3031,6 +4337,30 @@ export interface components {
              */
             sample_database_path?: string | null;
             /**
+             * Pending Review Count
+             * @description Number of pending items waiting in Inbox -> To review.
+             * @default 0
+             */
+            pending_review_count: number;
+            /**
+             * Review Queue Version
+             * @description Content version of the Inbox review queue; changes on submit/merge/resolve.
+             * @default
+             */
+            review_queue_version: string;
+            /**
+             * Active Alert Count
+             * @description Number of active alerts in Inbox -> Alerts.
+             * @default 0
+             */
+            active_alert_count: number;
+            /**
+             * Alerts Version
+             * @description Content version of Inbox alerts, deliveries, and webhook config.
+             * @default
+             */
+            alerts_version: string;
+            /**
              * Ledger Version
              * @description Content version of the active ledger; changes when a ledger input changes, so an open tab can revalidate its in-memory cache.
              */
@@ -3109,6 +4439,44 @@ export interface components {
              * @description Answer that fits when the units are already held there or at a linked broker (skip), never preselected.
              */
             suggested_answer?: string | null;
+        };
+        /** DiagnosticsResponse */
+        DiagnosticsResponse: {
+            /** Generated At */
+            generated_at: string;
+            /** App Version */
+            app_version: string;
+            /** Schema Version */
+            schema_version: number;
+            /** Db Schema Version */
+            db_schema_version?: number | null;
+            /** Python Version */
+            python_version: string;
+            /** Os */
+            os: string;
+            /** Os Release */
+            os_release: string;
+            /** Arch */
+            arch: string;
+            /** Launch Mode */
+            launch_mode: string;
+            /** Data Mode */
+            data_mode: string;
+            /** In Docker */
+            in_docker: boolean;
+            /**
+             * Log Source
+             * @enum {string}
+             */
+            log_source: "file" | "memory";
+            /** Log Source Label */
+            log_source_label: string;
+            /** Lines */
+            lines: string[];
+            /** Total Available */
+            total_available: number;
+            /** Truncated */
+            truncated: boolean;
         };
         /** DiffEventDto */
         DiffEventDto: {
@@ -3313,6 +4681,103 @@ export interface components {
              * @default false
              */
             confirm_shortfall: boolean;
+        };
+        /** ExtAppRunRequest */
+        ExtAppRunRequest: {
+            /**
+             * App Name
+             * @default
+             */
+            app_name: string;
+            /**
+             * App Version
+             * @default
+             */
+            app_version: string;
+            /**
+             * Coverage
+             * @default
+             */
+            coverage: string;
+            /** Stats */
+            stats?: {
+                [key: string]: unknown;
+            };
+            /** Errors */
+            errors?: unknown[];
+        };
+        /** ExtAppRunResponse */
+        ExtAppRunResponse: {
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
+            run: components["schemas"]["ConnectedAppRunDto"];
+        };
+        /** ExtProposeCorporateActionRequest */
+        ExtProposeCorporateActionRequest: {
+            /** Operations */
+            operations: {
+                [key: string]: unknown;
+            }[];
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            } | {
+                [key: string]: unknown;
+            }[] | null;
+            /** Choices */
+            choices?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Retry Key */
+            retry_key?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ExtProposeTransactionChangesRequest */
+        ExtProposeTransactionChangesRequest: {
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            }[];
+            /** Evidence */
+            evidence?: {
+                [key: string]: unknown;
+            } | {
+                [key: string]: unknown;
+            }[] | null;
+            /** Retry Key */
+            retry_key?: string | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ExtSubmissionReceiptDto */
+        ExtSubmissionReceiptDto: {
+            /** Submission Id */
+            submission_id: number;
+            /**
+             * State
+             * @default queued
+             */
+            state: string;
+            /**
+             * Deduplicated
+             * @default false
+             */
+            deduplicated: boolean;
+        };
+        /** ExtSubmitStatementRequest */
+        ExtSubmitStatementRequest: {
+            /** Statement */
+            statement: {
+                [key: string]: unknown;
+            };
+            /** Retry Key */
+            retry_key?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /** FixedDepositChangeResponse */
         FixedDepositChangeResponse: {
@@ -3919,6 +5384,11 @@ export interface components {
              * @description First recorded split or consolidation after 31 Jan 2018 ('split on 19 Sep 2019'). The 31-Jan-2018 value is then used only for sales before it.
              */
             fmv_2018_split?: string | null;
+            /**
+             * Reconcile Corporate Action Hint
+             * @description Read-only clean-ratio hint when a statement unit mismatch matches a split, bonus, or consolidation ratio.
+             */
+            reconcile_corporate_action_hint?: string | null;
         };
         /** HoldingDto */
         HoldingDto: {
@@ -4153,11 +5623,23 @@ export interface components {
             status: string;
             /** Event Count */
             event_count: number;
+            /**
+             * Transcribed By Agent
+             * @default false
+             */
+            transcribed_by_agent: boolean;
+            /**
+             * Auto Applied
+             * @default false
+             */
+            auto_applied: boolean;
+            /** Producer Label */
+            producer_label?: string | null;
         };
         /** ImportPreviewErrorResponse */
         ImportPreviewErrorResponse: {
             /** Detail */
-            detail: string | components["schemas"]["UnknownFileDto"] | components["schemas"]["CommitBlockedDto"] | components["schemas"]["PreviewOutdatedDto"] | components["schemas"]["MappingQuestionsDto"] | components["schemas"]["OwnerConflictDto"] | components["schemas"]["ColumnMappingSuggestedDto"];
+            detail: string | components["schemas"]["UnknownFileDto"] | components["schemas"]["CommitBlockedDto"] | components["schemas"]["PreviewOutdatedDto"] | components["schemas"]["MappingQuestionsDto"] | components["schemas"]["OwnerConflictDto"] | components["schemas"]["ColumnMappingSuggestedDto"] | components["schemas"]["RecipeAmbiguousDto"];
         };
         /** ImportPreviewResponse */
         ImportPreviewResponse: {
@@ -4175,6 +5657,11 @@ export interface components {
             already_imported: boolean;
             /** Existing Import Id */
             existing_import_id: number | null;
+            /**
+             * Transcribed By Agent
+             * @default false
+             */
+            transcribed_by_agent: boolean;
             /** New Count */
             new_count: number;
             /** Duplicate Count */
@@ -4230,6 +5717,8 @@ export interface components {
             column_mapping?: {
                 [key: string]: unknown;
             } | null;
+            /** @description Broker recipe used automatically or explicitly for this file, if any. */
+            recipe?: components["schemas"]["AppliedRecipeDto"] | null;
             /** @description Set by Read this file again: what undo+import shows and the saved starting choices. */
             reread?: components["schemas"]["RereadPreviewDto"] | null;
         };
@@ -4937,10 +6426,29 @@ export interface components {
         McpTokenCreateRequest: {
             /** Label */
             label: string;
-            /** Expires In Days */
-            expires_in_days?: number | null;
+            /**
+             * Expires In Days
+             * @default 365
+             */
+            expires_in_days: number | null;
             /** Pan Ids */
             pan_ids?: string[] | null;
+            /**
+             * Preset
+             * @description Permission preset: read_only, submit_only, or ai_agent.
+             */
+            preset?: string | null;
+            /**
+             * Permissions
+             * @description Explicit permission list from {'read', 'submit', 'propose'}.
+             */
+            permissions?: string[] | null;
+            /**
+             * Auto Apply Cas
+             * @description Opt-in auto-apply for verified, password-protected CAS PDFs (requires 'submit').
+             * @default false
+             */
+            auto_apply_cas: boolean;
         };
         /** McpTokenCreatedResponse */
         McpTokenCreatedResponse: {
@@ -4954,6 +6462,13 @@ export interface components {
             token: string;
             /** Expires At */
             expires_at?: string | null;
+            /** Permissions */
+            permissions?: string[];
+            /**
+             * Auto Apply Cas
+             * @default false
+             */
+            auto_apply_cas: boolean;
             /** Allowed Pans */
             allowed_pans?: components["schemas"]["McpTokenPanDto"][] | null;
         };
@@ -4971,6 +6486,8 @@ export interface components {
             last_used_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
+            /** Paused At */
+            paused_at?: string | null;
             /** Expires At */
             expires_at?: string | null;
             /**
@@ -4978,8 +6495,21 @@ export interface components {
              * @default false
              */
             expired: boolean;
+            /**
+             * Expiring Soon
+             * @default false
+             */
+            expiring_soon: boolean;
+            /** Permissions */
+            permissions?: string[];
+            /**
+             * Auto Apply Cas
+             * @default false
+             */
+            auto_apply_cas: boolean;
             /** Allowed Pans */
             allowed_pans?: components["schemas"]["McpTokenPanDto"][] | null;
+            last_run?: components["schemas"]["ConnectedAppRunDto"] | null;
         };
         /**
          * McpTokenPanDto
@@ -4990,6 +6520,11 @@ export interface components {
             pan_id: string;
             /** Label */
             label: string;
+        };
+        /** McpTokenUpdateRequest */
+        McpTokenUpdateRequest: {
+            /** Auto Apply Cas */
+            auto_apply_cas: boolean;
         };
         /** MetaResponse */
         MetaResponse: {
@@ -5019,6 +6554,30 @@ export interface components {
              * @description Content version of the active ledger; changes when a ledger input changes, so an open tab can baseline and revalidate its in-memory cache.
              */
             ledger_version: string;
+            /**
+             * Pending Review Count
+             * @description Number of pending items waiting in Inbox -> To review.
+             * @default 0
+             */
+            pending_review_count: number;
+            /**
+             * Review Queue Version
+             * @description Content version of the Inbox review queue; changes on submit/merge/resolve.
+             * @default
+             */
+            review_queue_version: string;
+            /**
+             * Active Alert Count
+             * @description Number of active alerts in Inbox -> Alerts.
+             * @default 0
+             */
+            active_alert_count: number;
+            /**
+             * Alerts Version
+             * @description Content version of Inbox alerts, deliveries, and webhook config.
+             * @default
+             */
+            alerts_version: string;
         };
         /** MonthlyCashflowDto */
         MonthlyCashflowDto: {
@@ -5581,6 +7140,13 @@ export interface components {
             created_at: string;
             /** Last Used At */
             last_used_at: string | null;
+            /** Rp Id */
+            rp_id?: string | null;
+            /**
+             * Matches Current Host
+             * @default true
+             */
+            matches_current_host: boolean;
         };
         /**
          * PendingBonusDto
@@ -6040,6 +7606,26 @@ export interface components {
              */
             statement_note?: string | null;
         };
+        /**
+         * RecipeAmbiguousDto
+         * @description Multiple enabled broker recipes match the file's exact raw headings.
+         */
+        RecipeAmbiguousDto: {
+            /**
+             * Code
+             * @default recipe_ambiguous
+             */
+            code: string;
+            /** Message */
+            message: string;
+            /** Recipes */
+            recipes: components["schemas"]["AppliedRecipeDto"][];
+            /**
+             * Can Match Columns
+             * @default true
+             */
+            can_match_columns: boolean;
+        };
         /** ReconcileAccountPartDto */
         ReconcileAccountPartDto: {
             /** Account Label */
@@ -6102,6 +7688,13 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Transcribed By Agent
+             * @default false
+             */
+            transcribed_by_agent: boolean;
+            /** Corporate Action Hint */
+            corporate_action_hint?: string | null;
             quality: components["schemas"]["QualityDto"];
         };
         /** RecoveryKeyCreatedResponse */
@@ -6216,6 +7809,60 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** RestoreLocalBackupRequest */
+        RestoreLocalBackupRequest: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Confirm */
+            confirm: boolean;
+        };
+        /** RestoreResponse */
+        RestoreResponse: {
+            /** Restored */
+            restored: boolean;
+            /** Kind */
+            kind: string;
+            /** Source Name */
+            source_name: string;
+            /** Source Version */
+            source_version: number;
+            /** Restored Version */
+            restored_version: number;
+            /** Saved Current Name */
+            saved_current_name?: string | null;
+            /**
+             * Saved Current Verified
+             * @default false
+             */
+            saved_current_verified: boolean;
+            /**
+             * Master Key Restored
+             * @default false
+             */
+            master_key_restored: boolean;
+            /**
+             * Statements Restored
+             * @default 0
+             */
+            statements_restored: number;
+            /**
+             * Config Restored
+             * @default false
+             */
+            config_restored: boolean;
+            /** Session Preserved */
+            session_preserved: boolean;
+            /** Reauth Required */
+            reauth_required: boolean;
+            /** Has Matching Passkey */
+            has_matching_passkey: boolean;
+            /** Passkey Warning */
+            passkey_warning?: string | null;
+            /** Message */
+            message: string;
+        };
         /**
          * ReturnsLeftOutDto
          * @description One reason XIRR (and, when `twr` is true, TWR) leaves instruments out, with how many (issue #84).
@@ -6252,6 +7899,657 @@ export interface components {
             restored_events: number;
             /** Decisions */
             decisions: components["schemas"]["UndoDecisionDto"][];
+        };
+        /** ReviewAccountImpactDto */
+        ReviewAccountImpactDto: {
+            /** Account Id */
+            account_id: number;
+            /** Account Label */
+            account_label: string;
+            /** Owner Pan Masked */
+            owner_pan_masked?: string | null;
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Isin */
+            isin?: string | null;
+            /**
+             * Impact Kind
+             * @default units
+             */
+            impact_kind: string;
+            /** Before Units */
+            before_units: string;
+            /** After Units */
+            after_units: string;
+            /** Delta Units */
+            delta_units: string;
+            /** Before Cost */
+            before_cost: string;
+            /** After Cost */
+            after_cost: string;
+            /** Before Value */
+            before_value?: string | null;
+            /** After Value */
+            after_value?: string | null;
+            /** Delta Value */
+            delta_value?: string | null;
+        };
+        /** ReviewApproveRequest */
+        ReviewApproveRequest: {
+            /** Preview Revision */
+            preview_revision: string;
+            /** Owner Choices */
+            owner_choices?: {
+                [key: string]: unknown;
+            } | null;
+            /** Password */
+            password?: string | null;
+        };
+        /** ReviewChangeSetOpEffectDto */
+        ReviewChangeSetOpEffectDto: {
+            /** Index */
+            index: number;
+            /**
+             * Op
+             * @default corporate_action
+             */
+            op: string;
+            /** Action Kind */
+            action_kind: string;
+            /** Event Id */
+            event_id?: number | null;
+            /** Description */
+            description: string;
+            /** Status */
+            status: string;
+            /** Message */
+            message: string;
+            /** Trade Date */
+            trade_date?: string | null;
+            /** Event Type */
+            event_type?: string | null;
+            /** Instrument Id */
+            instrument_id?: number | null;
+            /** Instrument Name */
+            instrument_name?: string | null;
+            /** Instrument Kind */
+            instrument_kind?: string | null;
+            /** Account Label */
+            account_label?: string | null;
+            /** Owner Pan Masked */
+            owner_pan_masked?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Excluded
+             * @default false
+             */
+            excluded: boolean;
+            /** Linked Group Id */
+            linked_group_id?: string | null;
+            /** Linked Event Ids */
+            linked_event_ids?: number[];
+            /** Current Values */
+            current_values?: {
+                [key: string]: unknown;
+            } | null;
+            /** Field Diffs */
+            field_diffs?: components["schemas"]["ReviewFieldDiffDto"][];
+        };
+        /** ReviewChangeSetPreviewDto */
+        ReviewChangeSetPreviewDto: {
+            /** As Of */
+            as_of: string;
+            /** Can Apply */
+            can_apply: boolean;
+            /**
+             * Needs Details
+             * @default false
+             */
+            needs_details: boolean;
+            /** Target Instrument Id */
+            target_instrument_id?: number | null;
+            /** Blocking Errors */
+            blocking_errors?: string[];
+            /** Warnings */
+            warnings?: string[];
+            /** Operations */
+            operations?: components["schemas"]["ReviewChangeSetOpEffectDto"][];
+            /** Account Impacts */
+            account_impacts?: components["schemas"]["ReviewAccountImpactDto"][];
+            /** Gains Impacts */
+            gains_impacts?: components["schemas"]["ReviewGainsImpactDto"][];
+            overall_impact?: components["schemas"]["ReviewOverallImpactDto"] | null;
+            /** Shortfalls */
+            shortfalls?: components["schemas"]["ReviewShortfallDto"][];
+            /** Shortfall Message */
+            shortfall_message?: string | null;
+            /**
+             * Requires Shortfall Confirmation
+             * @default false
+             */
+            requires_shortfall_confirmation: boolean;
+            /**
+             * Shortfalls Signature
+             * @default
+             */
+            shortfalls_signature: string;
+            /**
+             * Selected Count
+             * @default 0
+             */
+            selected_count: number;
+            /**
+             * Stale Count
+             * @default 0
+             */
+            stale_count: number;
+        };
+        /** ReviewEvidenceDto */
+        ReviewEvidenceDto: {
+            /** Source */
+            source: string;
+            /** Url */
+            url?: string | null;
+            /** Quote */
+            quote?: string | null;
+        };
+        /** ReviewFieldDiffDto */
+        ReviewFieldDiffDto: {
+            /** Field */
+            field: string;
+            /** Before */
+            before: string;
+            /** After */
+            after: string;
+            /**
+             * Derived
+             * @default false
+             */
+            derived: boolean;
+        };
+        /** ReviewGainsImpactDto */
+        ReviewGainsImpactDto: {
+            /** Fy */
+            fy: string;
+            /** Owner Pan Masked */
+            owner_pan_masked: string;
+            /** Before Realized Gain */
+            before_realized_gain: string;
+            /** After Realized Gain */
+            after_realized_gain: string;
+            /** Delta Realized Gain */
+            delta_realized_gain: string;
+            /** Before Estimated Tax */
+            before_estimated_tax: string;
+            /** After Estimated Tax */
+            after_estimated_tax: string;
+            /** Delta Estimated Tax */
+            delta_estimated_tax: string;
+            /**
+             * Before Excluded Sales Count
+             * @default 0
+             */
+            before_excluded_sales_count: number;
+            /**
+             * After Excluded Sales Count
+             * @default 0
+             */
+            after_excluded_sales_count: number;
+            /**
+             * Totals Complete
+             * @default true
+             */
+            totals_complete: boolean;
+            /** Estimate Note */
+            estimate_note?: string | null;
+        };
+        /** ReviewItemDetailDto */
+        ReviewItemDetailDto: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Change Set Kind */
+            change_set_kind?: string | null;
+            /** State */
+            state: string;
+            /** Producer */
+            producer: string;
+            /** Producer Label */
+            producer_label: string;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Source Count
+             * @default 1
+             */
+            source_count: number;
+            /**
+             * Transcribed By Agent
+             * @default false
+             */
+            transcribed_by_agent: boolean;
+            /**
+             * Out Of Scope Pan
+             * @default false
+             */
+            out_of_scope_pan: boolean;
+            /** Storage */
+            storage?: string | null;
+            /**
+             * Auto Apply Attempted
+             * @default false
+             */
+            auto_apply_attempted: boolean;
+            /** Auto Apply Reasons */
+            auto_apply_reasons?: string[];
+            /**
+             * Option Count
+             * @default 0
+             */
+            option_count: number;
+            /**
+             * Inferred From Prices
+             * @default false
+             */
+            inferred_from_prices: boolean;
+            /**
+             * Needs Details
+             * @default false
+             */
+            needs_details: boolean;
+            /** Proposal Warnings */
+            proposal_warnings?: string[];
+            /** Target Instrument Id */
+            target_instrument_id?: number | null;
+            /** Applied Result */
+            applied_result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Resolved At */
+            resolved_at?: string | null;
+            /** Sources */
+            sources?: components["schemas"]["ReviewSourceDto"][];
+            /** Owner Choices */
+            owner_choices?: {
+                [key: string]: unknown;
+            };
+            /** Preview Revision */
+            preview_revision?: string | null;
+            /** Evidence */
+            evidence?: components["schemas"]["ReviewEvidenceDto"][];
+            /** Options */
+            options?: components["schemas"]["ReviewOptionDto"][];
+            /** Filename */
+            filename?: string | null;
+        };
+        /** ReviewItemListResponse */
+        ReviewItemListResponse: {
+            /** Items */
+            items: components["schemas"]["ReviewItemSummaryDto"][];
+            /** Pending Count */
+            pending_count: number;
+            /** Review Queue Version */
+            review_queue_version: string;
+        };
+        /** ReviewItemSummaryDto */
+        ReviewItemSummaryDto: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Change Set Kind */
+            change_set_kind?: string | null;
+            /** State */
+            state: string;
+            /** Producer */
+            producer: string;
+            /** Producer Label */
+            producer_label: string;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /**
+             * Source Count
+             * @default 1
+             */
+            source_count: number;
+            /**
+             * Transcribed By Agent
+             * @default false
+             */
+            transcribed_by_agent: boolean;
+            /**
+             * Out Of Scope Pan
+             * @default false
+             */
+            out_of_scope_pan: boolean;
+            /** Storage */
+            storage?: string | null;
+            /**
+             * Auto Apply Attempted
+             * @default false
+             */
+            auto_apply_attempted: boolean;
+            /** Auto Apply Reasons */
+            auto_apply_reasons?: string[];
+            /**
+             * Option Count
+             * @default 0
+             */
+            option_count: number;
+            /**
+             * Inferred From Prices
+             * @default false
+             */
+            inferred_from_prices: boolean;
+            /**
+             * Needs Details
+             * @default false
+             */
+            needs_details: boolean;
+            /** Proposal Warnings */
+            proposal_warnings?: string[];
+            /** Target Instrument Id */
+            target_instrument_id?: number | null;
+            /** Applied Result */
+            applied_result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Resolved At */
+            resolved_at?: string | null;
+        };
+        /** ReviewOptionDto */
+        ReviewOptionDto: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Operations */
+            operations?: {
+                [key: string]: unknown;
+            }[];
+            /** Evidence */
+            evidence?: components["schemas"]["ReviewEvidenceDto"][];
+            /** Producer Label */
+            producer_label?: string | null;
+            /**
+             * Inferred From Prices
+             * @default false
+             */
+            inferred_from_prices: boolean;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** ReviewOverallImpactDto */
+        ReviewOverallImpactDto: {
+            /**
+             * Holdings Affected
+             * @default 0
+             */
+            holdings_affected: number;
+            /**
+             * Before Cost
+             * @default 0.00
+             */
+            before_cost: string;
+            /**
+             * After Cost
+             * @default 0.00
+             */
+            after_cost: string;
+            /**
+             * Delta Cost
+             * @default 0.00
+             */
+            delta_cost: string;
+            /**
+             * Before Realized Gain
+             * @default 0.00
+             */
+            before_realized_gain: string;
+            /**
+             * After Realized Gain
+             * @default 0.00
+             */
+            after_realized_gain: string;
+            /**
+             * Delta Realized Gain
+             * @default 0.00
+             */
+            delta_realized_gain: string;
+            /**
+             * Before Estimated Tax
+             * @default 0.00
+             */
+            before_estimated_tax: string;
+            /**
+             * After Estimated Tax
+             * @default 0.00
+             */
+            after_estimated_tax: string;
+            /**
+             * Delta Estimated Tax
+             * @default 0.00
+             */
+            delta_estimated_tax: string;
+            /** Affected Fys */
+            affected_fys?: string[];
+            /**
+             * Has Incomplete Gains
+             * @default false
+             */
+            has_incomplete_gains: boolean;
+        };
+        /** ReviewPreviewRequest */
+        ReviewPreviewRequest: {
+            /** Owner Choices */
+            owner_choices?: {
+                [key: string]: unknown;
+            } | null;
+            /** Password */
+            password?: string | null;
+        };
+        /** ReviewPreviewResponse */
+        ReviewPreviewResponse: {
+            /** Item Id */
+            item_id: number;
+            /** Kind */
+            kind: string;
+            /** State */
+            state: string;
+            /** Preview Revision */
+            preview_revision: string;
+            /** Owner Choices */
+            owner_choices?: {
+                [key: string]: unknown;
+            };
+            /** Selected Option Id */
+            selected_option_id?: string | null;
+            statement_preview?: components["schemas"]["ReviewStatementPreviewDto"] | null;
+            change_set_preview?: components["schemas"]["ReviewChangeSetPreviewDto"] | null;
+        };
+        /** ReviewRejectRequest */
+        ReviewRejectRequest: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** ReviewShortfallDto */
+        ReviewShortfallDto: {
+            /** Instrument Id */
+            instrument_id: number;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Account Id */
+            account_id: number;
+            /** Account Label */
+            account_label: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Units Short */
+            units_short: string;
+        };
+        /** ReviewSourceDto */
+        ReviewSourceDto: {
+            /** Producer */
+            producer?: string | null;
+            /** Producer Label */
+            producer_label?: string | null;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Evidence */
+            evidence?: components["schemas"]["ReviewEvidenceDto"][];
+            /**
+             * Inferred From Prices
+             * @default false
+             */
+            inferred_from_prices: boolean;
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** ReviewStatementDiffEventDto */
+        ReviewStatementDiffEventDto: {
+            /** Row Index */
+            row_index: number;
+            /** Conflicting Event Id */
+            conflicting_event_id?: number | null;
+            /**
+             * Skipped Before
+             * @default false
+             */
+            skipped_before: boolean;
+            /** Status */
+            status: string;
+            /** Reason */
+            reason: string;
+            /** Account Key */
+            account_key: string;
+            /** Account Label */
+            account_label: string;
+            /** Instrument Name */
+            instrument_name: string;
+            /** Isin */
+            isin?: string | null;
+            /** Event Type */
+            event_type: string;
+            /** Trade Date */
+            trade_date: string;
+            /** Quantity */
+            quantity: string;
+            /** Price */
+            price: string;
+            /** Amount */
+            amount: string;
+            /** Fees */
+            fees: string;
+        };
+        /** ReviewStatementPreviewDto */
+        ReviewStatementPreviewDto: {
+            /** File Sha256 */
+            file_sha256: string;
+            /** Filename */
+            filename: string;
+            /** Source Kind */
+            source_kind: string;
+            /** Parser Version */
+            parser_version: string;
+            /** Already Imported */
+            already_imported: boolean;
+            /** Existing Import Id */
+            existing_import_id?: number | null;
+            /**
+             * Transcribed By Agent
+             * @default true
+             */
+            transcribed_by_agent: boolean;
+            /**
+             * Out Of Scope Pan
+             * @default false
+             */
+            out_of_scope_pan: boolean;
+            /** New Count */
+            new_count: number;
+            /** Duplicate Count */
+            duplicate_count: number;
+            /** Conflict Count */
+            conflict_count: number;
+            /**
+             * Skipped Before Count
+             * @default 0
+             */
+            skipped_before_count: number;
+            /** Snapshot Count */
+            snapshot_count: number;
+            /** Unconfirmed Accounts */
+            unconfirmed_accounts?: components["schemas"]["ReviewStatementUnconfirmedAccountDto"][];
+            /** Diff Events */
+            diff_events?: components["schemas"]["ReviewStatementDiffEventDto"][];
+            /** Depository Groups */
+            depository_groups?: components["schemas"]["DepositoryGroupDto"][];
+            /** Settled Depository */
+            settled_depository?: components["schemas"]["SettledDepositoryRowDto"][];
+            /** Auto Apply Reasons */
+            auto_apply_reasons?: string[];
+            /** Warnings */
+            warnings?: string[];
+        };
+        /** ReviewStatementUnconfirmedAccountDto */
+        ReviewStatementUnconfirmedAccountDto: {
+            /** Account Key */
+            account_key: string;
+            /** Institution */
+            institution: string;
+            /** External Id */
+            external_id: string;
+            /** Kind */
+            kind: string;
+            /** Detected Pan */
+            detected_pan?: string | null;
+            /** Existing Pan */
+            existing_pan?: string | null;
+            /** Holding Pattern */
+            holding_pattern: string;
+            /** Needs Confirmation */
+            needs_confirmation: boolean;
+            /** Is Secondary Joint Copy */
+            is_secondary_joint_copy: boolean;
+            /**
+             * Pan Required
+             * @default false
+             */
+            pan_required: boolean;
+            /** Pan Required Message */
+            pan_required_message?: string | null;
+            /** Confirmed Pan */
+            confirmed_pan?: string | null;
+            /**
+             * Owner Conflict
+             * @default false
+             */
+            owner_conflict: boolean;
+            /**
+             * Owner Choice Required
+             * @default false
+             */
+            owner_choice_required: boolean;
         };
         /** RiskNoteDto */
         RiskNoteDto: {
@@ -6431,6 +8729,7 @@ export interface components {
              */
             raw_statements_size_bytes: number;
             second_backup?: components["schemas"]["SecondBackupFolderDto"] | null;
+            corporate_action_coverage?: components["schemas"]["CorporateActionCoverageDto"] | null;
         };
         /**
          * SettledDepositoryRowDto
@@ -7009,9 +9308,23 @@ export interface components {
             can_match_columns: boolean;
             /**
              * Mapping Missing
-             * @description Open questions of a saved column mapping that fits this file.
+             * @description Open questions of a saved column mapping or matched recipe that fits this file.
              */
             mapping_missing?: string[];
+            /**
+             * Mapping Errors
+             * @description Row-level parse errors from a matched recipe or saved column mapping.
+             */
+            mapping_errors?: string[];
+            /** @description Matched broker recipe when it still needs extra answers before preview. */
+            matched_recipe?: components["schemas"]["AppliedRecipeDto"] | null;
+            /**
+             * Recipe Mapping
+             * @description Prefilled column mapping from the matched recipe when extra answers are needed.
+             */
+            recipe_mapping?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * UnmatchedSaleDto
@@ -7063,6 +9376,204 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** WebhookConfigDto */
+        WebhookConfigDto: {
+            /** Enabled */
+            enabled: boolean;
+            /** Paused */
+            paused: boolean;
+            /** Paused At */
+            paused_at?: string | null;
+            /** Pause Reason */
+            pause_reason?: string | null;
+            /**
+             * Preset
+             * @enum {string}
+             */
+            preset: "telegram" | "ntfy" | "discord" | "slack" | "custom";
+            /**
+             * Min Severity
+             * @enum {string}
+             */
+            min_severity: "info" | "warning" | "action";
+            /**
+             * Chat Id
+             * @default
+             */
+            chat_id: string;
+            /**
+             * Server Url
+             * @default https://ntfy.sh
+             */
+            server_url: string;
+            /**
+             * Custom Auth Header Name
+             * @default Authorization
+             */
+            custom_auth_header_name: string;
+            /** Body Template */
+            body_template?: string | null;
+            /**
+             * Content Type
+             * @default application/json
+             * @enum {string}
+             */
+            content_type: "application/json" | "text/plain";
+            /**
+             * Allow Local Address
+             * @default false
+             */
+            allow_local_address: boolean;
+            /**
+             * Has Telegram Bot Token
+             * @default false
+             */
+            has_telegram_bot_token: boolean;
+            /**
+             * Has Ntfy Topic
+             * @default false
+             */
+            has_ntfy_topic: boolean;
+            /**
+             * Has Ntfy Token
+             * @default false
+             */
+            has_ntfy_token: boolean;
+            /**
+             * Has Discord Url
+             * @default false
+             */
+            has_discord_url: boolean;
+            /**
+             * Has Slack Url
+             * @default false
+             */
+            has_slack_url: boolean;
+            /**
+             * Has Custom Url
+             * @default false
+             */
+            has_custom_url: boolean;
+            /**
+             * Has Custom Auth Header
+             * @default false
+             */
+            has_custom_auth_header: boolean;
+            /** Last Test At */
+            last_test_at?: string | null;
+            /** Last Test Status */
+            last_test_status?: ("ok" | "failed") | null;
+            /** Last Test Error */
+            last_test_error?: string | null;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** WebhookConfigUpdateRequest */
+        WebhookConfigUpdateRequest: {
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /**
+             * Preset
+             * @default custom
+             * @enum {string}
+             */
+            preset: "telegram" | "ntfy" | "discord" | "slack" | "custom";
+            /**
+             * Min Severity
+             * @default warning
+             * @enum {string}
+             */
+            min_severity: "info" | "warning" | "action";
+            /** Chat Id */
+            chat_id?: string | null;
+            /** Server Url */
+            server_url?: string | null;
+            /** Custom Auth Header Name */
+            custom_auth_header_name?: string | null;
+            /** Body Template */
+            body_template?: string | null;
+            /**
+             * Content Type
+             * @default application/json
+             * @enum {string}
+             */
+            content_type: "application/json" | "text/plain";
+            /** Allow Local Address */
+            allow_local_address?: boolean | null;
+            /**
+             * Reconfirm Credentials
+             * @default false
+             */
+            reconfirm_credentials: boolean;
+            /**
+             * Resume
+             * @default false
+             */
+            resume: boolean;
+            /** Telegram Bot Token */
+            telegram_bot_token?: string | null;
+            /**
+             * Clear Telegram Bot Token
+             * @default false
+             */
+            clear_telegram_bot_token: boolean;
+            /** Ntfy Topic */
+            ntfy_topic?: string | null;
+            /**
+             * Clear Ntfy Topic
+             * @default false
+             */
+            clear_ntfy_topic: boolean;
+            /** Ntfy Token */
+            ntfy_token?: string | null;
+            /**
+             * Clear Ntfy Token
+             * @default false
+             */
+            clear_ntfy_token: boolean;
+            /** Discord Url */
+            discord_url?: string | null;
+            /**
+             * Clear Discord Url
+             * @default false
+             */
+            clear_discord_url: boolean;
+            /** Slack Url */
+            slack_url?: string | null;
+            /**
+             * Clear Slack Url
+             * @default false
+             */
+            clear_slack_url: boolean;
+            /** Custom Url */
+            custom_url?: string | null;
+            /**
+             * Clear Custom Url
+             * @default false
+             */
+            clear_custom_url: boolean;
+            /** Custom Auth Header */
+            custom_auth_header?: string | null;
+            /**
+             * Clear Custom Auth Header
+             * @default false
+             */
+            clear_custom_auth_header: boolean;
+        };
+        /** WebhookTestResponse */
+        WebhookTestResponse: {
+            /** Delivered */
+            delivered: boolean;
+            /** Status Code */
+            status_code?: number | null;
+            /** Error */
+            error?: string | null;
+            /** Tested At */
+            tested_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -7108,6 +9619,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthStatusResponse"];
+                };
+            };
+        };
+    };
+    auth_start_signin_api_auth_start_signin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -8849,6 +11380,41 @@ export interface operations {
             };
         };
     };
+    api_contribute_recipe_api_imports__import_file_id__contribute_recipe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContributeRecipeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContributeRecipeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_reread_import_api_imports__import_file_id__reread_post: {
         parameters: {
             query?: never;
@@ -8973,6 +11539,562 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_list_review_items_api_review_items_get: {
+        parameters: {
+            query?: {
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_get_review_item_api_review_items__item_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemDetailDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_preview_review_item_api_review_items__item_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_approve_review_item_api_review_items__item_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemDetailDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_reject_review_item_api_review_items__item_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRejectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemDetailDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_reopen_review_item_api_review_items__item_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemDetailDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_undo_review_item_api_review_items__item_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewItemDetailDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_alerts_api_alerts_get: {
+        parameters: {
+            query?: {
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertsListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_alerts_now_api_alerts_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRunResponse"];
+                };
+            };
+        };
+    };
+    post_dismiss_alert_api_alerts__alert_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_snooze_alert_api_alerts__alert_id__snooze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertSnoozeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_reopen_alert_api_alerts__alert_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_retry_delivery_api_alerts__alert_id__retry_delivery_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_alert_rules_api_alerts_rules_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleDto"][];
+                };
+            };
+        };
+    };
+    put_alert_rule_api_alerts_rules__rule_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertRuleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertRuleDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_webhook_config_api_alerts_webhook_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookConfigDto"];
+                };
+            };
+        };
+    };
+    put_webhook_config_api_alerts_webhook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookConfigUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookConfigDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_resume_webhook_api_alerts_webhook_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookConfigDto"];
+                };
+            };
+        };
+    };
+    post_test_webhook_api_alerts_webhook_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookTestResponse"];
                 };
             };
         };
@@ -9265,6 +12387,41 @@ export interface operations {
             };
         };
     };
+    backfill_corporate_actions_api_jobs_sync_corporate_actions_backfill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorporateActionBackfillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dismiss_note_api_notes__note_key__dismiss_post: {
         parameters: {
             query?: never;
@@ -9415,6 +12572,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsSummaryResponse"];
+                };
+            };
+        };
+    };
+    get_corporate_action_feed_api_api_corporate_action_feed_get: {
+        parameters: {
+            query?: {
+                isin?: string | null;
+                symbol?: string | null;
+                exchange?: string | null;
+                category?: string | null;
+                from_date?: string | null;
+                to_date?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorporateActionFeedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -9746,6 +12940,107 @@ export interface operations {
             };
         };
     };
+    patch_mcp_token_api_settings_mcp_tokens__token_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpTokenUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokenDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_pause_mcp_token_api_settings_mcp_tokens__token_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_resume_mcp_token_api_settings_mcp_tokens__token_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_sessions_api_settings_sessions_get: {
         parameters: {
             query?: never;
@@ -10042,6 +13337,253 @@ export interface operations {
             };
         };
     };
+    restore_local_backup_api_api_backup_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreLocalBackupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_uploaded_full_backup_api_api_backup_restore_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_restore_uploaded_full_backup_api_api_backup_restore_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_diagnostics_api_api_settings_diagnostics_get: {
+        parameters: {
+            query?: {
+                lines?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiagnosticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_diagnostics_api_api_settings_diagnostics_download_get: {
+        parameters: {
+            query?: {
+                lines?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_broker_recipes_api_api_settings_recipes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerRecipeDto"][];
+                };
+            };
+        };
+    };
+    upload_broker_recipe_api_api_settings_recipes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_broker_recipe_api_api_settings_recipes_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerRecipeDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_broker_recipe_api_api_settings_recipes__recipe_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerRecipeDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_broker_recipe_api_api_settings_recipes__recipe_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recipe_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrokerRecipeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerRecipeDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_ledger_csv_api_export_ledger_csv_get: {
         parameters: {
             query?: {
@@ -10091,6 +13633,667 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_list_pans_api_ext_pans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    ext_get_overview_api_ext_overview_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_data_health_api_ext_data_health_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_holdings_api_ext_holdings_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_unmatched_sales_api_ext_unmatched_sales_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_lots_api_ext_lots_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                instrument_id?: number | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_list_events_api_ext_events_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                instrument_id?: number | null;
+                event_type?: string | null;
+                from_date?: string | null;
+                to_date?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_reconcile_api_ext_reconcile_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_jobs_api_ext_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_realized_gains_api_ext_realized_gains_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                fy?: string | null;
+                include_rows?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_tax_harvesting_api_ext_tax_harvesting_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                fy?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_look_through_api_ext_look_through_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                bucket?: "all" | "mutual_funds" | "stocks" | "etfs" | "equity" | "nps" | "fixed_gold";
+                as_of?: string | null;
+                top_n?: number;
+                min_overlap_pct?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_income_api_ext_income_get: {
+        parameters: {
+            query?: {
+                pan_id?: string | null;
+                fy?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_corporate_action_feed_api_ext_corporate_action_feed_get: {
+        parameters: {
+            query?: {
+                isin?: string | null;
+                symbol?: string | null;
+                exchange?: ("NSE" | "BSE") | null;
+                category?: string | null;
+                from_date?: string | null;
+                to_date?: string | null;
+                held_only?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_get_statement_schema_api_ext_statement_schema_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    ext_submit_statement_api_ext_submit_statement_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtSubmitStatementRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtSubmissionReceiptDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_submit_file_api_ext_submit_file_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtSubmissionReceiptDto"];
+                };
+            };
+        };
+    };
+    ext_propose_corporate_action_api_ext_propose_corporate_action_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtProposeCorporateActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtSubmissionReceiptDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_propose_transaction_changes_api_ext_propose_transaction_changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtProposeTransactionChangesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtSubmissionReceiptDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ext_post_app_run_api_ext_app_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtAppRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtAppRunResponse"];
                 };
             };
             /** @description Validation Error */

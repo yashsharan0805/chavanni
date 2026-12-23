@@ -61,6 +61,7 @@ const ManualEventPanel = React.lazy(() =>
 );
 
 type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
+type RestoreResponse = components["schemas"]["RestoreResponse"];
 
 type ReverseImportDto = components["schemas"]["ReverseImportDto"];
 type ImportPreviewResponse = components["schemas"]["ImportPreviewResponse"];
@@ -170,7 +171,7 @@ const NAV_TABS: readonly NavTab[] = [
   "settings",
 ];
 
-type SettingsSubTab = "family" | "system" | "security" | "mcp";
+type SettingsSubTab = "family" | "system" | "extensions" | "security" | "mcp";
 
 function settingsPathParts(hash: string): {
   tab: SettingsSubTab | null;
@@ -185,7 +186,11 @@ function settingsPathParts(hash: string): {
   const instrument = search.get("instrument") ?? hashQuery?.get("instrument");
   return {
     tab:
-      tabParam === "family" || tabParam === "system" || tabParam === "security" || tabParam === "mcp"
+      tabParam === "family" ||
+      tabParam === "system" ||
+      tabParam === "extensions" ||
+      tabParam === "security" ||
+      tabParam === "mcp"
         ? tabParam
         : null,
     account: account && /^\d+$/.test(account) ? Number(account) : null,
@@ -193,7 +198,24 @@ function settingsPathParts(hash: string): {
   };
 }
 
+function isLegacyInboxJobsUrl(hash: string, searchText: string, pathname = ""): boolean {
+  const hashBase = hash.replace("#", "").split("?")[0];
+  const pathBase = pathname.replace(/^\/+/, "").split("/")[0];
+  if (hashBase !== "inbox" && (hashBase !== "" || pathBase !== "inbox")) return false;
+  const search = new URLSearchParams(searchText);
+  const hashQuery = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
+  const tabParam = search.get("tab") ?? hashQuery?.get("tab");
+  const jobParam = search.get("job") ?? hashQuery?.get("job");
+  return tabParam === "jobs" || Boolean(jobParam);
+}
+
 function initialTab(): NavTab {
+  if (
+    typeof window !== "undefined" &&
+    isLegacyInboxJobsUrl(INITIAL_URL_STATE.hash, window.location.search, window.location.pathname)
+  ) {
+    return "settings";
+  }
   const fromHash = INITIAL_URL_STATE.hash.replace("#", "").split("?")[0] as NavTab;
   if (NAV_TABS.includes(fromHash)) return fromHash;
   const fromPath =
@@ -249,12 +271,20 @@ export const App: React.FC = () => {
     const hashQuery = window.location.hash.includes("?")
       ? new URLSearchParams(window.location.hash.split("?")[1])
       : null;
-    if (search.get("job") || hashQuery?.get("job")) return "jobs";
     const tab = search.get("tab") ?? hashQuery?.get("tab");
-    if (tab === "upload" || tab === "history" || tab === "jobs") return tab;
+    if (tab === "review" || tab === "alerts" || tab === "upload" || tab === "history") return tab;
     return "upload";
   });
   const [inboxSourceKind, setInboxSourceKind] = useState("");
+  const [inboxSubTabExplicit, setInboxSubTabExplicit] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const search = new URLSearchParams(window.location.search);
+    const hashQuery = window.location.hash.includes("?")
+      ? new URLSearchParams(window.location.hash.split("?")[1])
+      : null;
+    const tab = search.get("tab") ?? hashQuery?.get("tab");
+    return tab === "review" || tab === "alerts" || tab === "upload" || tab === "history";
+  });
   const [inboxJob, setInboxJob] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const hashQuery = window.location.hash.includes("?")
@@ -262,9 +292,15 @@ export const App: React.FC = () => {
       : null;
     return new URLSearchParams(window.location.search).get("job") ?? hashQuery?.get("job") ?? null;
   });
-  const [settingsSubTabRequest, setSettingsSubTabRequest] = useState<SettingsSubTab | null>(
-    () => settingsPathParts(typeof window === "undefined" ? "" : window.location.hash).tab
-  );
+  const [settingsSubTabRequest, setSettingsSubTabRequest] = useState<SettingsSubTab | null>(() => {
+    if (
+      typeof window !== "undefined" &&
+      isLegacyInboxJobsUrl(INITIAL_URL_STATE.hash, window.location.search, window.location.pathname)
+    ) {
+      return "system";
+    }
+    return settingsPathParts(typeof window === "undefined" ? "" : window.location.hash).tab;
+  });
   const [settingsAccountRequest, setSettingsAccountRequest] = useState<number | null>(
     () => settingsPathParts(typeof window === "undefined" ? "" : window.location.hash).account
   );
@@ -287,6 +323,7 @@ export const App: React.FC = () => {
 
   const [privacy, setPrivacy] = useState(false);
   const [bannerError, setBannerErrorState] = useState<string | null>(null);
+  const [restoreBanner, setRestoreBanner] = useState<RestoreResponse | null>(null);
   const setBannerError = useCallback((message: string | null) => setBannerErrorState(message), []);
   const { themeMode, resolvedTheme, cycleTheme } = useThemeMode();
   const { auth, authError, loadAuth } = useAuthStatus(setBannerError);
@@ -349,6 +386,44 @@ export const App: React.FC = () => {
   const noteLedgerVersionRef = useRef(noteLedgerVersion);
   noteLedgerVersionRef.current = noteLedgerVersion;
 
+  const [polledPendingReviewCount, setPolledPendingReviewCount] = useState<number | null>(null);
+  const [polledReviewQueueVersion, setPolledReviewQueueVersion] = useState<string>("");
+  const [polledActiveAlertCount, setPolledActiveAlertCount] = useState<number | null>(null);
+  const [polledAlertsVersion, setPolledAlertsVersion] = useState<string>("");
+  const pendingReviewCount = polledPendingReviewCount ?? meta?.pending_review_count ?? 0;
+  const reviewQueueVersion = polledReviewQueueVersion || meta?.review_queue_version || "";
+  const activeAlertCount = polledActiveAlertCount ?? meta?.active_alert_count ?? 0;
+  const alertsVersion = polledAlertsVersion || meta?.alerts_version || "";
+
+  useEffect(() => {
+    if (meta?.pending_review_count !== undefined) {
+      setPolledPendingReviewCount(meta.pending_review_count);
+    }
+    if (meta?.review_queue_version) {
+      setPolledReviewQueueVersion(meta.review_queue_version);
+    }
+    if (meta?.active_alert_count !== undefined) {
+      setPolledActiveAlertCount(meta.active_alert_count);
+    }
+    if (meta?.alerts_version) {
+      setPolledAlertsVersion(meta.alerts_version);
+    }
+  }, [
+    meta?.pending_review_count,
+    meta?.review_queue_version,
+    meta?.active_alert_count,
+    meta?.alerts_version,
+  ]);
+
+  useEffect(() => {
+    if (inboxSubTabExplicit) return;
+    if (pendingReviewCount > 0) {
+      setInboxSubTab("review");
+    } else if (activeAlertCount > 0) {
+      setInboxSubTab("alerts");
+    }
+  }, [inboxSubTabExplicit, pendingReviewCount, activeAlertCount]);
+
   // Another tab, MCP, a scheduled job or a restart can change the data set or ledger. Ask when
   // this tab regains focus and otherwise at most every 30 s; the server refuses a stale write too.
   useEffect(() => {
@@ -359,15 +434,32 @@ export const App: React.FC = () => {
       if (checking) return;
       checking = true;
       try {
-        const res = await apiJson<{ data_mode: string; ledger_version?: string }>(
-          "/api/data-mode"
-        );
+        const res = await apiJson<{
+          data_mode: string;
+          ledger_version?: string;
+          pending_review_count?: number;
+          review_queue_version?: string;
+          active_alert_count?: number;
+          alerts_version?: string;
+        }>("/api/data-mode");
         if (!stopped && res.data_mode !== dataMode) {
           window.location.reload();
           return;
         }
         if (!stopped && res.ledger_version) {
           noteLedgerVersionRef.current(res.ledger_version);
+        }
+        if (!stopped && typeof res.pending_review_count === "number") {
+          setPolledPendingReviewCount(res.pending_review_count);
+        }
+        if (!stopped && res.review_queue_version) {
+          setPolledReviewQueueVersion(res.review_queue_version);
+        }
+        if (!stopped && typeof res.active_alert_count === "number") {
+          setPolledActiveAlertCount(res.active_alert_count);
+        }
+        if (!stopped && res.alerts_version) {
+          setPolledAlertsVersion(res.alerts_version);
         }
       } catch {
         // The next poll or focus event tries again.
@@ -389,7 +481,7 @@ export const App: React.FC = () => {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [auth?.authenticated, auth?.scope, dataMode]);
+  }, [auth?.authenticated, auth?.scope, dataMode, tab]);
   useEffect(() => {
     setKnownPans((meta?.pans || []).map((p) => p.pan));
   }, [meta]);
@@ -414,13 +506,22 @@ export const App: React.FC = () => {
     if (selectedInstrumentId) params.push(`instrument=${selectedInstrumentId}`);
     if (tab === "inbox") {
       params.push(`tab=${inboxSubTab}`);
-      if (inboxJob) params.push(`job=${encodeURIComponent(inboxJob)}`);
+    }
+    if (tab === "settings") {
+      if (settingsSubTabRequest) {
+        params.push(`tab=${settingsSubTabRequest}`);
+      } else if (inboxJob) {
+        params.push("tab=system");
+      }
+      if (inboxJob && (!settingsSubTabRequest || settingsSubTabRequest === "system")) {
+        params.push(`job=${encodeURIComponent(inboxJob)}`);
+      }
     }
     const nextHash = params.length > 0 ? `${base}?${params.join("&")}` : base;
-    // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox's query state to the hash.
+    // Never carry a stale `pan=`/`pan_id=` query forward; migrate Inbox/Settings query state to the hash.
     const { search } = splitPanFromSearch(window.location.search);
     const cleanSearch = new URLSearchParams(search);
-    if (tab === "inbox") {
+    if (tab === "inbox" || tab === "settings") {
       cleanSearch.delete("tab");
       cleanSearch.delete("job");
     }
@@ -434,7 +535,7 @@ export const App: React.FC = () => {
         // Keep the current URL rather than crashing the app.
       }
     }
-  }, [tab, holdingsSubTab, selectedInstrumentId, inboxSubTab, inboxJob]);
+  }, [tab, holdingsSubTab, selectedInstrumentId, inboxSubTab, inboxJob, settingsSubTabRequest]);
 
   // Clean pasted fragments and apply any opaque scope they carry.
   const [hashPanTick, setHashPanTick] = useState(0);
@@ -466,10 +567,17 @@ export const App: React.FC = () => {
       if (nextTab === "inbox") {
         const hashJob = hashQuery?.get("job") ?? null;
         const hashTab = hashQuery?.get("tab");
-        setInboxJob(hashJob);
-        if (hashJob) setInboxSubTab("jobs");
-        else if (hashTab === "upload" || hashTab === "history" || hashTab === "jobs") {
+        if (hashJob || hashTab === "jobs") {
+          setInboxJob(hashJob);
+          setSettingsSubTabRequest("system");
+          setTab("settings");
+          setHashPanTick((n) => n + 1);
+          return;
+        }
+        setInboxJob(null);
+        if (hashTab === "review" || hashTab === "upload" || hashTab === "history") {
           setInboxSubTab(hashTab);
+          setInboxSubTabExplicit(true);
         }
       }
       if (
@@ -649,11 +757,17 @@ export const App: React.FC = () => {
     }
     if (target === "inbox") {
       const jobParam = params.get("job");
-      if (jobParam) setInboxSubTab("jobs");
-      else if (tabParam === "upload" || tabParam === "history" || tabParam === "jobs") {
-        setInboxSubTab(tabParam);
+      if (jobParam || tabParam === "jobs") {
+        setInboxJob(jobParam);
+        setSettingsSubTabRequest("system");
+        setTab("settings");
+        return;
       }
-      setInboxJob(jobParam);
+      if (tabParam === "review" || tabParam === "alerts" || tabParam === "upload" || tabParam === "history") {
+        setInboxSubTab(tabParam);
+        setInboxSubTabExplicit(true);
+      }
+      setInboxJob(null);
     } else {
       setInboxJob(null);
     }
@@ -661,6 +775,7 @@ export const App: React.FC = () => {
       if (
         tabParam === "family" ||
         tabParam === "system" ||
+        tabParam === "extensions" ||
         tabParam === "security" ||
         tabParam === "mcp"
       ) {
@@ -718,6 +833,11 @@ export const App: React.FC = () => {
     [refreshData]
   );
 
+  const handleAlertsStatus = useCallback((count: number, version: string) => {
+    setPolledActiveAlertCount(count);
+    if (version) setPolledAlertsVersion(version);
+  }, []);
+
   const qualityUi = useMemo(
     () => ({ privacy, navigate: navigateQualityPath }),
     [privacy, navigateQualityPath]
@@ -744,7 +864,21 @@ export const App: React.FC = () => {
   const navBadges = useMemo<Partial<Record<NavTab, NavBadge>>>(() => {
     const out: Partial<Record<NavTab, NavBadge>> = {};
     const staleCount = overview?.freshness_chips.filter((c) => c.stale).length || 0;
-    if (staleCount > 0) {
+    const inboxTotal = pendingReviewCount + activeAlertCount;
+    if (inboxTotal > 0) {
+      const labelParts: string[] = [];
+      if (pendingReviewCount > 0) {
+        labelParts.push(`${pendingReviewCount} item${pendingReviewCount === 1 ? "" : "s"} to review`);
+      }
+      if (activeAlertCount > 0) {
+        labelParts.push(`${activeAlertCount} active alert${activeAlertCount === 1 ? "" : "s"}`);
+      }
+      out.inbox = {
+        count: inboxTotal,
+        tone: activeAlertCount > 0 ? "warning" : "info",
+        label: labelParts.join(", "),
+      };
+    } else if (staleCount > 0) {
       out.inbox = { count: staleCount, tone: "warning" };
     }
     const reconcileMismatches = loadedTabs.reconcile
@@ -760,7 +894,7 @@ export const App: React.FC = () => {
       out.health = { count: healthCount, tone: "warning" };
     }
     return out;
-  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth]);
+  }, [overview, reconcileRows, loadedTabs.reconcile, dataHealth, pendingReviewCount, activeAlertCount]);
 
   // Escape closes a panel even while its holding detail is still loading (before the panel's
   // focus trap is mounted). When a trap is mounted it handles Escape itself as the topmost trap.
@@ -844,6 +978,8 @@ export const App: React.FC = () => {
             webauthnError={auth.webauthn_error ?? null}
             scope={auth.scope}
             dataMode={dataMode}
+            launchMode={auth.launch_mode ?? "web"}
+            hasLegacyPasskeys={Boolean(auth.has_legacy_passkeys)}
             themeMode={themeMode}
             onCycleTheme={cycleTheme}
             onAuthenticated={loadAuth}
@@ -1114,6 +1250,50 @@ export const App: React.FC = () => {
               </span>
             </div>
           )}
+          {restoreBanner && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-4 p-3 rounded-[2px] border border-[var(--cv-gain)]/60 bg-[var(--cv-gain-soft)] text-[var(--cv-ink)] text-[13px] flex flex-wrap items-start justify-between gap-3"
+            >
+              <div className="space-y-1">
+                <div className="font-semibold text-[var(--cv-gain)]">
+                  Restored backup: <span className="font-mono-code">{restoreBanner.source_name}</span>
+                </div>
+                {restoreBanner.saved_current_name && (
+                  <div className="text-[12px] text-[var(--cv-ink-muted)]">
+                    Previous state saved as{" "}
+                    <span className="font-mono-code text-[var(--cv-ink)]">
+                      {restoreBanner.saved_current_name}
+                    </span>{" "}
+                    under <span className="font-mono-code">backups/pre-restore/</span>.
+                  </div>
+                )}
+                {restoreBanner.passkey_warning && (
+                  <div className="text-[12px] text-[var(--cv-warning)] font-medium flex flex-wrap items-center gap-2">
+                    <span>{restoreBanner.passkey_warning}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsSubTabRequest("security");
+                        setTab("settings");
+                      }}
+                      className="underline font-semibold text-[var(--cv-accent)]"
+                    >
+                      Open Security &amp; Secrets
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestoreBanner(null)}
+                className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {tabError && !tabDataStaleForChoice && (
             <div
               role="alert"
@@ -1159,6 +1339,15 @@ export const App: React.FC = () => {
               selectedPeriod={selectedPeriod}
               onSelectPeriod={setSelectedPeriod}
               sampleMode={dataMode === "sample"}
+              launchMode={auth.launch_mode ?? "web"}
+              onOpenBackups={() => {
+                setSettingsSubTabRequest("system");
+                setSettingsAccountRequest(null);
+                setSettingsInstrumentRequest(null);
+                setSelectedInstrumentId(null);
+                setManualPanelOpen(false);
+                setTab("settings");
+              }}
               onOpenManual={() => {
                 setTab("holdings");
                 setSelectedInstrumentId(null);
@@ -1170,7 +1359,11 @@ export const App: React.FC = () => {
               onNavigate={(nextTab, extra) => {
                 if (extra?.panId) setSelectedPan(extra.panId);
                 if (extra?.instrumentId) setSelectedInstrumentId(extra.instrumentId);
-                if (extra?.inboxTab) setInboxSubTab(extra.inboxTab);
+                if (extra?.inboxTab) {
+                  setInboxSubTab(extra.inboxTab);
+                  setInboxSubTabExplicit(true);
+                }
+                if (extra?.settingsTab) setSettingsSubTabRequest(extra.settingsTab);
                 setInboxJob(extra?.inboxJob ?? null);
                 setTab(nextTab);
               }}
@@ -1241,6 +1434,7 @@ export const App: React.FC = () => {
               }}
               onOpenInbox={(sourceKind) => {
                 setInboxSourceKind(sourceKind ?? "");
+                setInboxSubTabExplicit(true);
                 setInboxSubTab("upload");
                 setInboxJob(null);
                 setSelectedInstrumentId(null);
@@ -1298,11 +1492,23 @@ export const App: React.FC = () => {
               staleChips={overview?.freshness_chips.filter((c) => c.stale) || []}
               activeSubTab={inboxSubTab}
               initialSourceKind={inboxSourceKind}
-              focusJob={inboxJob}
+              pendingReviewCount={pendingReviewCount}
+              reviewQueueVersion={reviewQueueVersion}
+              activeAlertCount={activeAlertCount}
+              alertsVersion={alertsVersion}
               onChangeSubTab={(next) => {
                 setInboxSubTab(next);
+                setInboxSubTabExplicit(true);
                 setInboxJob(null);
               }}
+              onReviewMutated={async () => {
+                await refreshAfterWrite();
+              }}
+              onQueueStatus={(count, version) => {
+                setPolledPendingReviewCount(count);
+                if (version) setPolledReviewQueueVersion(version);
+              }}
+              onAlertsStatus={handleAlertsStatus}
               privacy={privacy}
               sampleMode={dataMode === "sample"}
               onNavigateSettings={() => setTab("settings")}
@@ -1408,7 +1614,13 @@ export const App: React.FC = () => {
               accounts={meta?.accounts || []}
               privacy={privacy}
               dataMode={dataMode}
+              launchMode={auth.launch_mode ?? "web"}
+              currentRpId={auth.rp_id ?? null}
               initialSubTab={settingsSubTabRequest ?? undefined}
+              onChangeSubTab={(next) => {
+                setSettingsSubTabRequest(next);
+                if (next !== "system") setInboxJob(null);
+              }}
               initialAccountId={settingsAccountRequest}
               initialInstrumentId={settingsInstrumentRequest}
               onUpdatePreferences={async (prefs, confirmBackupSecondDir = false) => {
@@ -1423,7 +1635,7 @@ export const App: React.FC = () => {
                 await refreshData();
                 return res;
               }}
-              onCreateMcpToken={async (label, expiresInDays, panIds) => {
+              onCreateMcpToken={async (label, expiresInDays, panIds, preset, autoApplyCas) => {
                 const res = await apiJson<McpTokenCreatedResponse>("/api/settings/mcp-tokens", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -1431,10 +1643,28 @@ export const App: React.FC = () => {
                     label,
                     expires_in_days: expiresInDays,
                     pan_ids: panIds,
+                    ...(preset ? { preset } : {}),
+                    auto_apply_cas: Boolean(autoApplyCas),
                   }),
                 });
                 await refreshData();
                 return res;
+              }}
+              onToggleAutoApplyCas={async (id, enabled) => {
+                await apiJson(`/api/settings/mcp-tokens/${id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ auto_apply_cas: enabled }),
+                });
+                await refreshData();
+              }}
+              onPauseMcpToken={async (id) => {
+                await apiJson(`/api/settings/mcp-tokens/${id}/pause`, { method: "POST" });
+                await refreshData();
+              }}
+              onResumeMcpToken={async (id) => {
+                await apiJson(`/api/settings/mcp-tokens/${id}/resume`, { method: "POST" });
+                await refreshData();
               }}
               onRevokeMcpToken={async (id) => {
                 await apiJson(`/api/settings/mcp-tokens/${id}`, { method: "DELETE" });
@@ -1535,6 +1765,20 @@ export const App: React.FC = () => {
               onResetNotes={async () => {
                 await apiJson("/api/settings/notes/reset", { method: "POST" });
                 await refreshData();
+              }}
+              onRestored={async (res) => {
+                setSelectedPan("");
+                setSelectedBucket("all");
+                setSelectedInstrumentId(null);
+                setManualPanelOpen(false);
+                setSettingsSubTabRequest("system");
+                setBannerError(null);
+                setRestoreBanner(res);
+                resetData();
+                await loadAuth();
+                if (!res.reauth_required) {
+                  await refreshData();
+                }
               }}
               onRefresh={refreshData}
             />

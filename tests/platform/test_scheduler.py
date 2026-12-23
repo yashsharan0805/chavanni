@@ -298,7 +298,11 @@ def test_catch_up_skips_paused_jobs_and_runs_never_run_jobs_once(tmp_path: Path)
     loop = _loop(cfg, runner)
     started = loop.tick(_ist(2026, 12, 15, 10, 0))
     assert "backup" not in started
-    assert sorted(started) == sorted(s.job_name for s in SCHEDULED_JOBS if s.job_name != "backup")
+    assert sorted(started) == sorted(
+        s.job_name
+        for s in SCHEDULED_JOBS
+        if s.job_name != "backup" and s.default_enabled == "true"
+    )
     assert loop.tick(_ist(2026, 12, 15, 10, 0, 20)) == []
     assert Counter(runner.calls) == Counter(started)
 
@@ -316,7 +320,14 @@ def test_scheduled_minute_runs_once_and_suspend_gap_runs_once(tmp_path: Path) ->
     # monthly 06:00 run on the 15th. One run each on wake-up.
     assert loop.tick(_ist(2026, 12, 14, 19, 1, 0)) == []
     woke = loop.tick(_ist(2026, 12, 16, 10, 0, 0))
-    assert sorted(woke) == ["backup", "sync-benchmark", "sync-bhavcopy", "sync-mf-portfolios", "sync-nav"]
+    assert sorted(woke) == [
+        "backup",
+        "evaluate-alerts",
+        "sync-benchmark",
+        "sync-bhavcopy",
+        "sync-mf-portfolios",
+        "sync-nav",
+    ]
     assert loop.tick(_ist(2026, 12, 16, 10, 0, 20)) == []
     assert Counter(runner.calls) == Counter(["sync-bhavcopy", *woke])
 

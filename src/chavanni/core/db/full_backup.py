@@ -20,6 +20,7 @@ import sqlite3
 import struct
 import tarfile
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,7 +30,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from chavanni.core.backup_folders import write_second_copy_metadata
-from chavanni.core.config import Config
+from chavanni.core.config import Config, ConfigError, validate_config_toml_bytes
 from chavanni.core.db.atomic_restore import (
     StateToInstall,
     install_state_atomically,
@@ -39,7 +40,7 @@ from chavanni.core.db.atomic_restore import (
 )
 from chavanni.core.db.backup import BackupError, fsync_dir, integrity_problems, run_backup
 from chavanni.core.db.connect import SCHEMA_VERSION
-from chavanni.core.db.restore import RestoreError
+from chavanni.core.db.restore import DatabaseAccessLock, RestoreError
 from chavanni.core.installation import installation_id
 from chavanni.core.permissions import PRIVATE_FILE_MODE
 from chavanni.core.secrets import SecretKeyError, load_master_key, master_key_path
@@ -161,22 +162,35 @@ def encrypt_payload(payload: bytes, passphrase: str) -> bytes:
     return out.getvalue()
 
 
-def decrypt_payload(data: bytes, passphrase: str) -> bytes:
-    """Verify and decrypt a complete encrypted backup, or raise RestoreError explaining why."""
-    if not data.startswith(FULL_BACKUP_MAGIC):
+def _read_exact(fh: io.BufferedIOBase, n: int) -> bytes:
+    """Read up to `n` bytes from `fh`, looping until `n` bytes or EOF."""
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = fh.read(n - len(buf))
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def decrypt_payload_stream(fh: io.BufferedIOBase, passphrase: str) -> bytes:
+    """Stream-verify and decrypt a complete encrypted backup from a binary file object."""
+    magic = _read_exact(fh, len(FULL_BACKUP_MAGIC))
+    if magic != FULL_BACKUP_MAGIC:
         raise RestoreError("This file is not a Chavanni encrypted full backup. Nothing was changed.")
-    if len(data) < _FIXED_HEADER_SIZE:
+    rest_header = _read_exact(fh, _FIXED_HEADER_SIZE - len(FULL_BACKUP_MAGIC))
+    if len(rest_header) < _FIXED_HEADER_SIZE - len(FULL_BACKUP_MAGIC):
         raise RestoreError(
             "The backup file is cut off (incomplete) before its header ends. Nothing was changed."
         )
+    header = magic + rest_header
     prefix_end = len(FULL_BACKUP_MAGIC) + _FIXED_HEADER.size
-    salt, n, r, p, chunk_size = _FIXED_HEADER.unpack_from(data, len(FULL_BACKUP_MAGIC))
+    salt, n, r, p, chunk_size = _FIXED_HEADER.unpack_from(header, len(FULL_BACKUP_MAGIC))
     if (n, r, p, chunk_size) != (SCRYPT_N, SCRYPT_R, SCRYPT_P, CHUNK_SIZE):
         raise RestoreError(
             "The backup file header is damaged or uses unsupported encryption parameters. "
             "Nothing was changed."
         )
-    header = data[: _FIXED_HEADER_SIZE]
     verifier = header[prefix_end:]
     try:
         key = _derive_key(passphrase, salt, n, r, p)
@@ -188,18 +202,19 @@ def decrypt_payload(data: bytes, passphrase: str) -> bytes:
             "Wrong passphrase, or the backup file header has been changed. Nothing was changed."
         )
     aes = AESGCM(key)
-    pos = _FIXED_HEADER_SIZE
     expected_index = 0
     chunks: list[bytes] = []
     ended = False
     total = 0
-    while pos < len(data):
-        if pos + _RECORD_HEADER.size > len(data):
+    while True:
+        rec_hdr = _read_exact(fh, _RECORD_HEADER.size)
+        if not rec_hdr:
+            break
+        if len(rec_hdr) < _RECORD_HEADER.size:
             raise RestoreError(
                 "The backup file is cut off (incomplete) in the middle of a record. Nothing was changed."
             )
-        kind, index, length = _RECORD_HEADER.unpack_from(data, pos)
-        pos += _RECORD_HEADER.size
+        kind, index, length = _RECORD_HEADER.unpack(rec_hdr)
         if index != expected_index:
             raise RestoreError(
                 "The backup file is damaged: chunks are out of order or missing. Nothing was changed."
@@ -213,14 +228,16 @@ def decrypt_payload(data: bytes, passphrase: str) -> bytes:
             raise RestoreError(
                 "The backup file is damaged: a chunk has an impossible length. Nothing was changed."
             )
-        if pos + 12 + length > len(data):
+        nonce = _read_exact(fh, 12)
+        if len(nonce) < 12:
             raise RestoreError(
                 "The backup file is cut off (incomplete) in the middle of a chunk. Nothing was changed."
             )
-        nonce = data[pos : pos + 12]
-        pos += 12
-        ciphertext = data[pos : pos + length]
-        pos += length
+        ciphertext = _read_exact(fh, length)
+        if len(ciphertext) < length:
+            raise RestoreError(
+                "The backup file is cut off (incomplete) in the middle of a chunk. Nothing was changed."
+            )
         aad = header + struct.pack(">BQ", kind, index)
         try:
             plaintext = aes.decrypt(nonce, ciphertext, aad)
@@ -248,11 +265,25 @@ def decrypt_payload(data: bytes, passphrase: str) -> bytes:
         raise RestoreError(
             "The backup file is cut off (incomplete) before its end marker. Nothing was changed."
         )
-    if pos != len(data):
+    if fh.read(1):
         raise RestoreError(
             "The backup file is damaged: unexpected data after the end marker. Nothing was changed."
         )
     return b"".join(chunks)
+
+
+def decrypt_payload_file(path: Path, passphrase: str) -> bytes:
+    """Stream-verify and decrypt an encrypted full backup file without buffering the ciphertext."""
+    try:
+        with path.open("rb") as fh:
+            return decrypt_payload_stream(fh, passphrase)
+    except OSError as exc:
+        raise RestoreError(f"Could not read {path} ({exc}). Nothing was changed.") from exc
+
+
+def decrypt_payload(data: bytes, passphrase: str) -> bytes:
+    """Verify and decrypt a complete encrypted backup, or raise RestoreError explaining why."""
+    return decrypt_payload_stream(io.BytesIO(data), passphrase)
 
 
 def _read_master_key_for_backup(config: Config, conn: sqlite3.Connection) -> bytes | None:
@@ -571,39 +602,65 @@ def parse_full_backup_payload(payload: bytes) -> FullBackupContents:
     )
 
 
+def prepare_full_backup_state(
+    source: Path,
+    passphrase: str,
+    *,
+    validate_config: bool = True,
+) -> StateToInstall:
+    """Decrypt and validate a full backup file into a ready-to-install state before quiescing."""
+    source = source.expanduser()
+    if not source.is_file():
+        raise RestoreError(f"Backup file not found: {source}. Nothing was changed.")
+    payload = decrypt_payload_file(source, passphrase)
+    contents = parse_full_backup_payload(payload)
+    _version, secret_count = validate_db_bytes(contents.db_bytes, str(source))
+    if secret_count and contents.master_key is None:
+        raise RestoreError(
+            "The backup contains encrypted secrets but no master key, so they could not be read. "
+            "Nothing was changed."
+        )
+    if validate_config and contents.config_toml is not None:
+        try:
+            validate_config_toml_bytes(contents.config_toml, label=f"{source}:config.toml")
+        except ConfigError as exc:
+            raise RestoreError(f"{exc} Nothing was changed.") from exc
+    return StateToInstall(
+        db_bytes=contents.db_bytes,
+        imports=contents.imports,
+        config_files={
+            "master.key": contents.master_key,
+            "config.toml": contents.config_toml,
+            "installation_id": contents.installation_id,
+        },
+    )
+
+
 def restore_full_backup(
     config: Config,
     source: Path,
     passphrase: str,
     *,
     allow_overwrite: bool = False,
+    validate_config: bool | None = None,
+    db_lock: DatabaseAccessLock | None = None,
+    post_stage_hook: Callable[[sqlite3.Connection], None] | None = None,
     _step_hook=None,
 ) -> FullRestoreResult:
     """Restore database, master key, config and statements atomically from an encrypted backup."""
     source = source.expanduser()
-    if not source.is_file():
-        raise RestoreError(f"Backup file not found: {source}. Nothing was changed.")
-    try:
-        encrypted = source.read_bytes()
-    except OSError as exc:
-        raise RestoreError(f"Could not read {source} ({exc}). Nothing was changed.") from exc
-    payload = decrypt_payload(encrypted, passphrase)
-    contents = parse_full_backup_payload(payload)
-    install_id_bytes = contents.installation_id
-    state = StateToInstall(
-        db_bytes=contents.db_bytes,
-        imports=contents.imports,
-        config_files={
-            "master.key": contents.master_key,
-            "config.toml": contents.config_toml,
-            "installation_id": install_id_bytes,
-        },
+    should_validate_config = (db_lock is not None) if validate_config is None else validate_config
+    state = prepare_full_backup_state(
+        source, passphrase, validate_config=should_validate_config
     )
     result = install_state_atomically(
         config,
         state,
         source=source,
         allow_overwrite=allow_overwrite,
+        validate_config=should_validate_config,
+        db_lock=db_lock,
+        post_stage_hook=post_stage_hook,
         _step_hook=_step_hook,
     )
     return FullRestoreResult(
@@ -638,11 +695,14 @@ __all__ = [
     "create_full_backup_bytes",
     "create_full_backup_file",
     "decrypt_payload",
+    "decrypt_payload_file",
+    "decrypt_payload_stream",
     "encrypt_payload",
     "installation_id",
     "is_encrypted_full_backup_bytes",
     "is_encrypted_full_backup_file",
     "parse_full_backup_payload",
+    "prepare_full_backup_state",
     "recover_restore_journal",
     "restore_full_backup",
     "verify_full_backup_bytes",

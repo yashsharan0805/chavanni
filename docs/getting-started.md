@@ -1,8 +1,42 @@
 # Getting started
 
-Chavanni runs on Linux. Pick a direct install (`uv` + `pnpm`) or Docker Compose (`web` + `scheduler`). No paid APIs or external accounts are needed.
+Chavanni runs on macOS and Linux. For most people on a personal computer, the **Desktop app** (signed DMG on Mac, `.deb` or `.tar.gz` on Linux) is the easiest way to start — no terminal or developer tools required. Developers and server operators can also use a direct source install (`uv` + `pnpm`) or Docker Compose (`web` + `scheduler`). No paid APIs or external accounts are needed.
 
-## Requirements
+## Desktop app (Mac & Linux)
+
+Download the latest release from [GitHub Releases](https://github.com/shantanugoel/chavanni/releases) (checksums are published in `SHA256SUMS.txt`).
+
+### macOS (Apple silicon, macOS 13+)
+
+1. Download `Chavanni-<version>-macos-arm64.dmg` from GitHub Releases.
+2. Open the DMG and drag **Chavanni.app** into **Applications**.
+3. Open **Chavanni** from Applications (the app is signed and notarized with Apple).
+
+Chavanni opens your normal web browser already signed in. A menu bar icon stays running with quick actions for **Open Chavanni**, **Back up now**, **Start at login**, update notifications, **Open Data Folder**, and **Quit**.
+
+- **Uninstalling:** quit Chavanni and drag `Chavanni.app` to the Trash. Your portfolio database, backups, and settings stay untouched in `~/.local/share/chavanni` and `~/.config/chavanni`.
+- **Architecture note:** Intel Macs are not supported by the packaged DMG (use a direct source install instead).
+
+### Linux (x86_64)
+
+- **Ubuntu 22.04+, Debian, Linux Mint (`.deb`):** download `Chavanni-<version>-linux-x86_64.deb` and double-click it to install graphically (or run `sudo apt install ./Chavanni-<version>-linux-x86_64.deb`).
+- **Other Linux distributions (portable `.tar.gz`):** download and extract `Chavanni-<version>-linux-x86_64.tar.gz`, then run `./install.sh` (installs under `~/.local/opt/chavanni` without sudo).
+
+Open **Chavanni** from your applications menu. It opens your browser already signed in and adds a system tray icon (or a compact control window when your desktop environment has no tray host).
+
+- **Uninstalling:** remove the `chavanni` package (or run `~/.local/opt/chavanni/uninstall.sh` for the portable install). Uninstalling leaves `~/.local/share/chavanni` and `~/.config/chavanni` untouched and reminds you where they are.
+
+### Good to know (desktop limits)
+
+- **Background jobs need the app running:** price updates, alerts, and email imports only run while your computer is on and Chavanni is open; missed jobs catch up once on the next start.
+- **Single-computer access:** accessing Chavanni from a phone or another computer requires a server setup (`chavanni web`, Docker Compose, or systemd below).
+- **Back up off the machine:** a lost or broken computer means lost data — configure a second backup folder (such as an external drive or synced folder) in **Settings → Sync & Backups**, and periodically save an encrypted full backup so your master key, `config.toml`, and raw statements are preserved too.
+
+### Upgrading the desktop app
+
+Quit Chavanni from the menu bar or system tray icon first, then install the new version over the old one (drag the new `Chavanni.app` to Applications, install the new `.deb`, or re-run `./install.sh`) and open it. Quitting first ensures the new version starts cleanly and runs its pre-upgrade backup and any database migrations. Chavanni keeps all your data and writes a checked backup under `~/.local/share/chavanni/backups/pre-upgrade/` (or `pre-migration/` if the database schema upgraded) before starting.
+
+## Requirements (source & Docker installs)
 
 - `git`
 - Direct install: [`uv`](https://docs.astral.sh/uv/) (Python 3.12 is provisioned automatically), Node.js 24+, and [`pnpm`](https://pnpm.io/installation)
@@ -16,16 +50,25 @@ cd chavanni
 uv sync --python 3.12
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend build
+uv run chavanni start
+```
+
+`chavanni start` creates or upgrades the database, runs the web app and scheduler together, and opens `http://chavanni.localhost:8765` in your browser already signed in — no separate `migrate`, `auth bootstrap`, `CHAVANNI_COOKIE_SECURE=0`, or `chavanni scheduler` command is needed.
+
+- If port 8765 is busy, `chavanni start` automatically picks a free port.
+- Running `chavanni start` again while an instance is already running opens that existing instance in your browser.
+- Passkeys are optional in local mode and can be added any time under **Settings → Security & Secrets**.
+- Stop with Ctrl+C.
+
+For headless servers or always-on deployments, use `chavanni web` (with `chavanni auth bootstrap` and `chavanni scheduler`), Docker Compose, or native systemd below:
+
+```bash
 uv run chavanni migrate
 uv run chavanni auth bootstrap   # 15-minute, single-use registration token
 CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765
 ```
 
-Open `http://localhost:8765` — use `localhost`, not an IP address; WebAuthn rejects IP addresses as relying parties. Paste the bootstrap token, create a passkey, and save the recovery key shown once.
-
-Stop with Ctrl+C. Start later with the same `chavanni web` command. You only need a new bootstrap token if the previous one expired. Change `--port` if 8765 is busy.
-
-`CHAVANNI_COOKIE_SECURE=0` is only for local plain HTTP. Leave the default Secure cookie for HTTPS deployments.
+When using `chavanni web`, open `http://localhost:8765` (use `localhost`, not an IP address; WebAuthn rejects IP addresses as relying parties), paste the bootstrap token, create a passkey, and save the recovery key shown once. `CHAVANNI_COOKIE_SECURE=0` is only for local plain HTTP; leave the default Secure cookie for HTTPS deployments.
 
 Data defaults to `~/.local/share/chavanni` (`CHAVANNI_DATA_DIR`) and config to `~/.config/chavanni` (`CHAVANNI_CONFIG_DIR`). Set both before every command if you move them.
 
@@ -54,8 +97,8 @@ Open your configured domain and paste the token. The `web` and `scheduler` servi
 Releases publish multi-arch images (`linux/amd64`, `linux/arm64`) at `ghcr.io/shantanugoel/chavanni`, tagged with version, major/minor, and `latest`:
 
 ```bash
-docker pull ghcr.io/shantanugoel/chavanni:0.3.4
-# Set CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.4 in .env
+docker pull ghcr.io/shantanugoel/chavanni:0.4.0
+# Set CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.4.0 in .env
 docker compose up -d --no-build
 docker compose exec web chavanni auth bootstrap
 ```
@@ -88,7 +131,7 @@ For rootless Docker or Podman, use `CHAVANNI_UID=0` and `CHAVANNI_GID=0`.
 
 An empty installation starts with two choices:
 
-- **Import statements** — recommended for your own portfolio. Use a **detailed** CAMS/KFintech CAS with folio dates and transactions; a summary CAS lacks dates and prices.
+- **Import statements** — recommended for your own portfolio. Use a **detailed** CAMS/KFintech/MFCentral CAS (MFCentral Detailed CAS covers 1 Jan 2023 onwards) with folio dates and transactions; a summary CAS lacks dates and prices.
 - **Explore with sample data** — opens a made-up household portfolio with a permanent **Sample data** banner and a one-click **Leave** button.
 
 Sample data lives under `<data_dir>/sample/` with its own database, imports, backups, locks, and master key. Leaving deletes only that folder. While sample mode is active, writes, jobs, backups, and exports stay in the sample folder and feeds do not run.
@@ -137,8 +180,9 @@ systemctl --user daemon-reload
 
 ## Upgrading
 
-Only `chavanni migrate` and long-running services (`web`, `scheduler`, `mcp`, `mcp --http`) may upgrade the schema. Other commands refuse an out-of-date database and leave it untouched.
+Only `chavanni migrate` and long-running services (`start`, `web`, `scheduler`, `mcp`, `mcp --http`) may upgrade the schema. Other commands refuse an out-of-date database and leave it untouched.
 
+- **Desktop app:** quit Chavanni from the menu bar or tray icon first, then install the new DMG, `.deb`, or `.tar.gz` over the existing version and launch it. Chavanni keeps all your data and writes a checked backup under `backups/pre-upgrade/` (or `backups/pre-migration/` when the schema upgrades) before starting.
 - **Direct:** stop services, `git pull --ff-only`, `uv sync --python 3.12`, rebuild the frontend (`pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build`), then start again. Services back up and migrate on start; or run `uv run chavanni migrate` first.
 - **Docker:** `git pull --ff-only` (or pull a new image), then `docker compose up -d --build` (or `up -d`). Services upgrade on start after backing up. Explicit upgrade: `docker compose run --rm web chavanni migrate --yes`.
 - **systemd:** pull and rebuild as for a direct install, then `systemctl --user restart chavanni-web chavanni-scheduler`.

@@ -46,6 +46,9 @@ export const HoldingsPositionsTab: React.FC<{
   const totalCost = costTotals.invested;
   const totalGain = costTotals.gain;
   const totalGainPct = costTotals.gainPct;
+  const hasFdSnapshots = holdings.some((holding) =>
+    holding.xirr_left_out_reasons?.includes("fd_snapshot_only")
+  );
   const soldOutSales = useMemo(
     () => unmatchedSales.filter((s) => !s.still_held),
     [unmatchedSales]
@@ -343,7 +346,12 @@ export const HoldingsPositionsTab: React.FC<{
               </div>
             </div>
           </div>
-
+          {hasFdSnapshots && (
+            <p className="text-[12px] text-[var(--cv-ink-muted)]">
+              Current Value includes fixed-deposit snapshot balances. Invested and Unrealized P&amp;L
+              exclude them because snapshots have no transaction history.
+            </p>
+          )}
         </div>
       )}
 

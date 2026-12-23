@@ -10,59 +10,24 @@ export type FreshnessChipDto = components["schemas"]["FreshnessChipDto"];
 export type ScheduledJobDto = components["schemas"]["ScheduledJobDto"];
 export type ColumnMappingPlan = components["schemas"]["ColumnMappingPlanDto"];
 export type SavedColumnMapping = components["schemas"]["SavedColumnMappingDto"];
+export type AppliedRecipe = components["schemas"]["AppliedRecipeDto"];
+export type BrokerRecipeDto = components["schemas"]["BrokerRecipeDto"];
+export type ContributeRecipeResponse = components["schemas"]["ContributeRecipeResponse"];
 
-export type InboxSubTab = "upload" | "history" | "jobs";
+export interface RecipeAmbiguousDetail {
+  code: "recipe_ambiguous";
+  message: string;
+  recipes: AppliedRecipe[];
+  can_match_columns?: boolean;
+}
 
-const importTemplateColumns = [
-  "account", "pan", "kind", "isin", "ticker", "name", "event_type", "trade_date",
-  "quantity", "price", "amount", "fees", "scheme_code", "pension_fund_manager",
-  "asset_class", "nps_tier", "employee_amount", "employer_amount", "voluntary_amount",
-  "fd_reference", "institution", "annual_rate_pct", "opening_date", "maturity_date",
-  "principal", "projected_maturity_value",
-] as const;
+export interface ContributedFormatContext {
+  importFileId: number;
+  fileName: string;
+  kind: string | null;
+}
 
-const importTemplateRows: Partial<Record<(typeof importTemplateColumns)[number], string>>[] = [
-  {
-    account: "ZERODHA", kind: "equity", isin: "INE040A01034", ticker: "HDFCBANK",
-    name: "HDFC Bank Ltd", event_type: "BUY", trade_date: "2026-04-10",
-    quantity: "10", price: "1750.00", amount: "17500.00", fees: "18.00",
-  },
-  {
-    account: "PPF-SBI", kind: "ppf", name: "Public Provident Fund",
-    event_type: "CONTRIBUTION", trade_date: "2026-04-05",
-    quantity: "1", price: "1", amount: "150000.00",
-  },
-  {
-    account: "110000000041", kind: "nps", ticker: "SM001003", name: "SBI NPS Scheme E Tier I",
-    event_type: "BUY", trade_date: "2026-04-10", quantity: "10", price: "20.00", amount: "200.00",
-    scheme_code: "SM001003", pension_fund_manager: "SBI Pension Funds", asset_class: "E", nps_tier: "I",
-    employee_amount: "120", employer_amount: "60", voluntary_amount: "20",
-  },
-  {
-    account: "Example Bank", kind: "fixed_deposit", name: "Example Detailed FD",
-    event_type: "CONTRIBUTION", trade_date: "2026-04-10", amount: "10000.00", fd_reference: "FD-0001",
-  },
-  {
-    account: "Example Bank", kind: "fixed_deposit", name: "Example FD Snapshot",
-    event_type: "VALUATION", trade_date: "2026-04-10", amount: "10100.00", fd_reference: "FD-0002",
-    annual_rate_pct: "7.25", opening_date: "2026-03-01", maturity_date: "2027-03-01",
-    principal: "10000.00", projected_maturity_value: "10725.00",
-  },
-  {
-    account: "Savings account", kind: "savings_account", name: "Example Savings",
-    event_type: "CONTRIBUTION", trade_date: "2026-04-10", amount: "5000.00",
-  },
-];
-
-export const importCsvTemplate = [
-  importTemplateColumns,
-  ...importTemplateRows.map((fields) => {
-    const row = { pan: "ABCDE1234F", ...fields };
-    return importTemplateColumns.map((field) => row[field] ?? "");
-  }),
-].map((row) => row.map((value) =>
-  /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
-).join(",")).join("\n") + "\n";
+export type InboxSubTab = "review" | "alerts" | "upload" | "history";
 
 export interface SupportedFormatDetail {
   name: string;
@@ -82,6 +47,9 @@ export interface UnknownFileDetail {
   recommended_downloads: SupportedFormatDetail[];
   can_match_columns?: boolean;
   mapping_missing?: string[];
+  mapping_errors?: string[];
+  matched_recipe?: AppliedRecipe | null;
+  recipe_mapping?: Record<string, unknown> | null;
 }
 
 export interface ColumnMappingSuggestedDetail {
@@ -139,6 +107,7 @@ export interface BatchItem {
   conflictResolutions: Record<number, string>;
   depositoryAnswers: Record<string, string>;
   commitResult: {
+    import_file_id?: number;
     already_imported?: boolean;
     inserted_events: number;
     skipped_duplicates: number;
@@ -151,6 +120,10 @@ export interface BatchItem {
   rereadPassword?: string;
   unknownFile?: UnknownFileDetail | null;
   mappingOffer?: ColumnMappingSuggestedDetail | null;
+  recipeAmbiguous?: RecipeAmbiguousDetail | null;
+  /** Explicit provenance for column-mapped previews so PAN re-previews keep recipe_id vs manual mapping. */
+  mappingSource?: "recipe" | "manual" | null;
+  recipeId?: string | null;
   /** The column mapping used for this file, so a PAN change previews it again (issue #40). */
   mapping?: Record<string, unknown> | null;
   /** The app state number this preview answer was made for; Commit needs it to match. */
@@ -299,8 +272,14 @@ export interface InboxPageProps {
   staleChips?: FreshnessChipDto[];
   activeSubTab?: InboxSubTab;
   initialSourceKind?: string;
-  focusJob?: string | null;
+  pendingReviewCount?: number;
+  reviewQueueVersion?: string;
+  activeAlertCount?: number;
+  alertsVersion?: string;
   onChangeSubTab?: (tab: InboxSubTab) => void;
+  onReviewMutated?: () => Promise<void>;
+  onQueueStatus?: (pendingCount: number, version: string) => void;
+  onAlertsStatus?: (activeCount: number, version: string) => void;
   privacy: boolean;
   sampleMode?: boolean;
   onNavigateSettings?: () => void;
@@ -316,6 +295,7 @@ export interface InboxPageProps {
     confirmLostEdits?: boolean,
     skipRefresh?: boolean
   ) => Promise<{
+    import_file_id?: number;
     already_imported?: boolean;
     inserted_events: number;
     skipped_duplicates: number;

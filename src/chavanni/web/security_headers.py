@@ -12,6 +12,7 @@ a 500 would carry no headers. `internal_error_response` is installed as the app'
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote_to_bytes
 
@@ -169,9 +170,19 @@ class RejectPanQueryMiddleware:
 
 
 class SecurityHeadersMiddleware:
-    def __init__(self, app: Any, config: Config | None = None) -> None:
+    def __init__(
+        self,
+        app: Any,
+        config: Config | None = None,
+        *,
+        config_getter: Callable[[], Config] | None = None,
+    ) -> None:
         self.app = app
-        self.config = config
+        self._config_getter = config_getter or (lambda: config)
+
+    @property
+    def config(self) -> Config | None:
+        return self._config_getter()
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] != "http":

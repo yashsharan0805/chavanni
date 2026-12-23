@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, DecimalException, localcontext
 
 from chavanni.core.analytics.family_gifts import FamilyGiftMatch, match_family_gifts
+from chavanni.core.ledger.cash import is_summary_deposit
 from chavanni.core.ledger.engine import (
     ACQUISITION_EVENTS,
     CASH_LEDGER_KINDS,
@@ -39,6 +40,7 @@ from chavanni.core.ledger.quality import (
     COST_UNKNOWN,
     DISPOSAL_VALUE_UNKNOWN,
     FD_BALANCE_ESTIMATED,
+    FD_SNAPSHOT_ONLY,
     GIFT_MATCH_AMBIGUOUS,
     NPS_SCHEME_CHANGE,
     PRICE_MISSING,
@@ -653,7 +655,9 @@ def _scope_return_reasons(
             continue
         if not instrument_ok(inst_id):
             continue
-        if getattr(state, "returns_unknown", False):
+        if is_summary_deposit(inst.kind, inst.metadata):
+            base[inst_id].add(FD_SNAPSHOT_ONLY)
+        elif getattr(state, "returns_unknown", False):
             base[inst_id].add(
                 PROVIDENT_INVESTED_UNKNOWN if inst.kind in ("epf", "ppf") else COST_UNKNOWN
             )
@@ -1567,9 +1571,7 @@ def _portfolio_totals_impl(
 
     # A holding with no price counts only in unpriced_count, whatever its cost; unknown cost
     # then counts only priced holdings, and its value is the value of those priced holdings.
-    cost_unknown_h = [
-        h for h in holdings_list if h.market_value is not None and h.cost_basis is None
-    ]
+    cost_unknown_h = [h for h in valued if h.cost_basis is None and not h.balance_only]
     # Invested and gain cover exactly the priced holdings whose cost is known: an unpriced
     # holding's cost is left out too, never subtracted from the gain as a made-up loss.
     eligible = [h for h in valued if h.cost_basis is not None]

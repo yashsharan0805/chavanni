@@ -585,6 +585,7 @@ export const InboxPreview: React.FC<{
                           setDiffFilter={setDiffFilter}
                           diffFilter={diffFilter}
                           previewWithMapping={s.previewWithMapping}
+                          previewWithRecipe={s.previewWithRecipe}
                           previewBusy={previewing || committing}
                         />
                       )}

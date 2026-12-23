@@ -109,6 +109,8 @@ class AuthStatusResponse(BaseModel):
         default=None,
         description="Why passkey registration and sign-in are unavailable on this host, if they are.",
     )
+    launch_mode: Literal["start", "web"] = "web"
+    has_legacy_passkeys: bool = False
 
 
 class RecoveryLoginRequest(BaseModel):
@@ -240,12 +242,44 @@ class MetaResponse(BaseModel):
             "open tab can baseline and revalidate its in-memory cache."
         )
     )
+    pending_review_count: int = Field(
+        default=0,
+        description="Number of pending items waiting in Inbox -> To review.",
+    )
+    review_queue_version: str = Field(
+        default="",
+        description="Content version of the Inbox review queue; changes on submit/merge/resolve.",
+    )
+    active_alert_count: int = Field(
+        default=0,
+        description="Number of active alerts in Inbox -> Alerts.",
+    )
+    alerts_version: str = Field(
+        default="",
+        description="Content version of Inbox alerts, deliveries, and webhook config.",
+    )
 
 
 class DataModeResponse(BaseModel):
     data_mode: str = Field(description="real or sample")
     sample_database_path: str | None = Field(
         default=None, description="Where the disposable sample database lives, when active."
+    )
+    pending_review_count: int = Field(
+        default=0,
+        description="Number of pending items waiting in Inbox -> To review.",
+    )
+    review_queue_version: str = Field(
+        default="",
+        description="Content version of the Inbox review queue; changes on submit/merge/resolve.",
+    )
+    active_alert_count: int = Field(
+        default=0,
+        description="Number of active alerts in Inbox -> Alerts.",
+    )
+    alerts_version: str = Field(
+        default="",
+        description="Content version of Inbox alerts, deliveries, and webhook config.",
     )
     ledger_version: str = Field(
         description=(
@@ -1019,6 +1053,13 @@ class HoldingDetailResponse(BaseModel):
             "The 31-Jan-2018 value is then used only for sales before it."
         ),
     )
+    reconcile_corporate_action_hint: str | None = Field(
+        default=None,
+        description=(
+            "Read-only clean-ratio hint when a statement unit mismatch matches a split, bonus, "
+            "or consolidation ratio."
+        ),
+    )
 
 
 class Fmv2018Request(BaseModel):
@@ -1085,6 +1126,8 @@ class ReconcileRowDto(BaseModel):
     )
     breakdown: list[ReconcileAccountPartDto] = Field(default_factory=list)
     note: str = Field(default="", description="Why a row can't be compared, or how mixed dates were compared.")
+    transcribed_by_agent: bool = False
+    corporate_action_hint: str | None = None
     quality: QualityDto
 
 
@@ -2043,6 +2086,17 @@ class SettledDepositoryRowDto(BaseModel):
     reason: str
 
 
+class AppliedRecipeDto(BaseModel):
+    """Provenance for a broker recipe that matched an uploaded file (issue #211)."""
+
+    id: str
+    name: str
+    broker: str
+    report_name: str
+    status: str = Field(description="confirmed | community | unverified")
+    source: str = Field(description="bundled | user")
+
+
 class ImportPreviewResponse(BaseModel):
     preview_token: str
     file_sha256: str
@@ -2051,6 +2105,7 @@ class ImportPreviewResponse(BaseModel):
     parser_version: str
     already_imported: bool
     existing_import_id: int | None
+    transcribed_by_agent: bool = False
     new_count: int
     duplicate_count: int
     conflict_count: int
@@ -2085,6 +2140,10 @@ class ImportPreviewResponse(BaseModel):
         default=None,
         description="The column mapping used for this file (never row contents).",
     )
+    recipe: AppliedRecipeDto | None = Field(
+        default=None,
+        description="Broker recipe used automatically or explicitly for this file, if any.",
+    )
     reread: RereadPreviewDto | None = Field(
         default=None,
         description="Set by Read this file again: what undo+import shows and the saved starting choices.",
@@ -2118,8 +2177,70 @@ class UnknownFileDto(BaseModel):
     )
     mapping_missing: list[str] = Field(
         default_factory=list,
-        description="Open questions of a saved column mapping that fits this file.",
+        description="Open questions of a saved column mapping or matched recipe that fits this file.",
     )
+    mapping_errors: list[str] = Field(
+        default_factory=list,
+        description="Row-level parse errors from a matched recipe or saved column mapping.",
+    )
+    matched_recipe: AppliedRecipeDto | None = Field(
+        default=None,
+        description="Matched broker recipe when it still needs extra answers before preview.",
+    )
+    recipe_mapping: dict[str, Any] | None = Field(
+        default=None,
+        description="Prefilled column mapping from the matched recipe when extra answers are needed.",
+    )
+
+
+class RecipeAmbiguousDto(BaseModel):
+    """Multiple enabled broker recipes match the file's exact raw headings."""
+
+    code: str = "recipe_ambiguous"
+    message: str
+    recipes: list[AppliedRecipeDto]
+    can_match_columns: bool = True
+
+
+class ContributeRecipeRequest(BaseModel):
+    broker: str
+    report_name: str
+    download_hint: str = ""
+
+
+class ContributeRecipeResponse(BaseModel):
+    recipe_id: str
+    recipe_filename: str
+    recipe_toml: str
+    sample_filename: str
+    sample_mime_type: str
+    sample_base64: str
+    sample_preview_text: str
+    issue_url: str
+
+
+class BrokerRecipeDto(BaseModel):
+    id: str
+    name: str
+    broker: str
+    report_name: str
+    status: str = Field(description="confirmed | community | unverified")
+    source: str = Field(description="bundled | user")
+    file_kind: str = Field(description="csv | xlsx")
+    kind: str = Field(description="shares_etf | mutual_fund")
+    download_hint: str = ""
+    enabled: bool
+    columns: list[str]
+    created_at: str | None = None
+
+
+class BrokerRecipeUpdateRequest(BaseModel):
+    enabled: bool
+
+
+class BrokerRecipeDeleteResponse(BaseModel):
+    deleted: bool = True
+    id: str
 
 
 class ColumnMappingSuggestedDto(BaseModel):
@@ -2320,6 +2441,7 @@ class ImportPreviewErrorResponse(BaseModel):
         | MappingQuestionsDto
         | OwnerConflictDto
         | ColumnMappingSuggestedDto
+        | RecipeAmbiguousDto
     )
 
 
@@ -2391,6 +2513,9 @@ class ImportFileDto(BaseModel):
     imported_at: str
     status: str
     event_count: int
+    transcribed_by_agent: bool = False
+    auto_applied: bool = False
+    producer_label: str | None = None
 
 
 class UndoDecisionDto(BaseModel):
@@ -2781,6 +2906,16 @@ class McpTokenPanDto(BaseModel):
     label: str
 
 
+class ConnectedAppRunDto(BaseModel):
+    app_name: str = ""
+    app_version: str = ""
+    last_run_at: str
+    last_success_at: str | None = None
+    coverage: str = ""
+    stats: dict[str, int | float | bool | str] = Field(default_factory=dict)
+    errors: list[str] = Field(default_factory=list)
+
+
 class McpTokenDto(BaseModel):
     id: int
     label: str
@@ -2788,11 +2923,16 @@ class McpTokenDto(BaseModel):
     created_at: str
     last_used_at: str | None
     revoked_at: str | None
+    paused_at: str | None = None
     # None = the token never expires.
     expires_at: str | None = None
     expired: bool = False
+    expiring_soon: bool = False
+    permissions: list[str] = Field(default_factory=lambda: ["read"])
+    auto_apply_cas: bool = False
     # None = the token can read every PAN.
     allowed_pans: list[McpTokenPanDto] | None = None
+    last_run: ConnectedAppRunDto | None = None
 
 
 class McpTokenCreatedResponse(BaseModel):
@@ -2801,15 +2941,329 @@ class McpTokenCreatedResponse(BaseModel):
     token_prefix: str
     token: str
     expires_at: str | None = None
+    permissions: list[str] = Field(default_factory=lambda: ["read"])
+    auto_apply_cas: bool = False
     allowed_pans: list[McpTokenPanDto] | None = None
 
 
 class McpTokenCreateRequest(BaseModel):
     label: str
-    # Days until the token stops working; omit for a token that never expires.
-    expires_in_days: int | None = Field(default=None, ge=1, le=MCP_TOKEN_MAX_DAYS)
+    # Days until the token stops working; defaults to 365 days (1 year). Pass explicit null for never.
+    expires_in_days: int | None = Field(default=365, ge=1, le=MCP_TOKEN_MAX_DAYS)
     # Opaque PAN ids (from /api/meta) the token may read; omit to allow every PAN.
     pan_ids: list[str] | None = None
+    preset: str | None = Field(
+        default=None,
+        description="Permission preset: read_only, submit_only, or ai_agent.",
+    )
+    permissions: list[str] | None = Field(
+        default=None,
+        description="Explicit permission list from {'read', 'submit', 'propose'}.",
+    )
+    auto_apply_cas: bool = Field(
+        default=False,
+        description="Opt-in auto-apply for verified, password-protected CAS PDFs (requires 'submit').",
+    )
+
+
+class McpTokenUpdateRequest(BaseModel):
+    auto_apply_cas: bool
+
+
+class ExtSubmissionReceiptDto(BaseModel):
+    submission_id: int
+    state: str = "queued"
+    deduplicated: bool = False
+
+
+class ExtSubmitStatementRequest(BaseModel):
+    statement: dict[str, Any]
+    retry_key: str | None = None
+    title: str | None = None
+
+
+class ExtProposeCorporateActionRequest(BaseModel):
+    operations: list[dict[str, Any]]
+    evidence: dict[str, Any] | list[dict[str, Any]] | None = None
+    choices: list[dict[str, Any]] | None = None
+    retry_key: str | None = None
+    title: str | None = None
+
+
+class ExtProposeTransactionChangesRequest(BaseModel):
+    changes: list[dict[str, Any]]
+    evidence: dict[str, Any] | list[dict[str, Any]] | None = None
+    retry_key: str | None = None
+    title: str | None = None
+
+
+class ExtAppRunRequest(BaseModel):
+    app_name: str = ""
+    app_version: str = ""
+    coverage: str = ""
+    stats: dict[str, Any] = Field(default_factory=dict)
+    errors: list[Any] = Field(default_factory=list)
+
+
+class ExtAppRunResponse(BaseModel):
+    recorded: bool = True
+    run: ConnectedAppRunDto
+
+
+class ReviewEvidenceDto(BaseModel):
+    source: str
+    url: str | None = None
+    quote: str | None = None
+
+
+class ReviewSourceDto(BaseModel):
+    producer: str | None = None
+    producer_label: str | None = None
+    submitted_at: str | None = None
+    evidence: list[ReviewEvidenceDto] = Field(default_factory=list)
+    inferred_from_prices: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReviewOptionDto(BaseModel):
+    id: str
+    label: str
+    operations: list[dict[str, Any]] = Field(default_factory=list)
+    evidence: list[ReviewEvidenceDto] = Field(default_factory=list)
+    producer_label: str | None = None
+    inferred_from_prices: bool = False
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReviewItemSummaryDto(BaseModel):
+    id: int
+    kind: str
+    change_set_kind: str | None = None
+    state: str
+    producer: str
+    producer_label: str
+    title: str
+    summary: str
+    source_count: int = 1
+    transcribed_by_agent: bool = False
+    out_of_scope_pan: bool = False
+    storage: str | None = None
+    auto_apply_attempted: bool = False
+    auto_apply_reasons: list[str] = Field(default_factory=list)
+    option_count: int = 0
+    inferred_from_prices: bool = False
+    needs_details: bool = False
+    proposal_warnings: list[str] = Field(default_factory=list)
+    target_instrument_id: int | None = None
+    applied_result: dict[str, Any] | None = None
+    error: str | None = None
+    created_at: str
+    updated_at: str
+    resolved_at: str | None = None
+
+
+class ReviewItemListResponse(BaseModel):
+    items: list[ReviewItemSummaryDto]
+    pending_count: int
+    review_queue_version: str
+
+
+class ReviewItemDetailDto(ReviewItemSummaryDto):
+    sources: list[ReviewSourceDto] = Field(default_factory=list)
+    owner_choices: dict[str, Any] = Field(default_factory=dict)
+    preview_revision: str | None = None
+    evidence: list[ReviewEvidenceDto] = Field(default_factory=list)
+    options: list[ReviewOptionDto] = Field(default_factory=list)
+    filename: str | None = None
+
+
+class ReviewFieldDiffDto(BaseModel):
+    field: str
+    before: str
+    after: str
+    derived: bool = False
+
+
+class ReviewShortfallDto(BaseModel):
+    instrument_id: int
+    instrument_name: str
+    account_id: int
+    account_label: str
+    trade_date: str
+    units_short: str
+
+
+class ReviewGainsImpactDto(BaseModel):
+    fy: str
+    owner_pan_masked: str
+    before_realized_gain: str
+    after_realized_gain: str
+    delta_realized_gain: str
+    before_estimated_tax: str
+    after_estimated_tax: str
+    delta_estimated_tax: str
+    before_excluded_sales_count: int = 0
+    after_excluded_sales_count: int = 0
+    totals_complete: bool = True
+    estimate_note: str | None = None
+
+
+class ReviewOverallImpactDto(BaseModel):
+    holdings_affected: int = 0
+    before_cost: str = "0.00"
+    after_cost: str = "0.00"
+    delta_cost: str = "0.00"
+    before_realized_gain: str = "0.00"
+    after_realized_gain: str = "0.00"
+    delta_realized_gain: str = "0.00"
+    before_estimated_tax: str = "0.00"
+    after_estimated_tax: str = "0.00"
+    delta_estimated_tax: str = "0.00"
+    affected_fys: list[str] = Field(default_factory=list)
+    has_incomplete_gains: bool = False
+
+
+class ReviewChangeSetOpEffectDto(BaseModel):
+    index: int
+    op: str = "corporate_action"
+    action_kind: str
+    event_id: int | None = None
+    description: str
+    status: str
+    message: str
+    trade_date: str | None = None
+    event_type: str | None = None
+    instrument_id: int | None = None
+    instrument_name: str | None = None
+    instrument_kind: str | None = None
+    account_label: str | None = None
+    owner_pan_masked: str | None = None
+    reason: str | None = None
+    excluded: bool = False
+    linked_group_id: str | None = None
+    linked_event_ids: list[int] = Field(default_factory=list)
+    current_values: dict[str, Any] | None = None
+    field_diffs: list[ReviewFieldDiffDto] = Field(default_factory=list)
+
+
+class ReviewAccountImpactDto(BaseModel):
+    account_id: int
+    account_label: str
+    owner_pan_masked: str | None = None
+    instrument_id: int
+    instrument_name: str
+    isin: str | None = None
+    impact_kind: str = "units"
+    before_units: str
+    after_units: str
+    delta_units: str
+    before_cost: str
+    after_cost: str
+    before_value: str | None = None
+    after_value: str | None = None
+    delta_value: str | None = None
+
+
+class ReviewChangeSetPreviewDto(BaseModel):
+    as_of: str
+    can_apply: bool
+    needs_details: bool = False
+    target_instrument_id: int | None = None
+    blocking_errors: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    operations: list[ReviewChangeSetOpEffectDto] = Field(default_factory=list)
+    account_impacts: list[ReviewAccountImpactDto] = Field(default_factory=list)
+    gains_impacts: list[ReviewGainsImpactDto] = Field(default_factory=list)
+    overall_impact: ReviewOverallImpactDto | None = None
+    shortfalls: list[ReviewShortfallDto] = Field(default_factory=list)
+    shortfall_message: str | None = None
+    requires_shortfall_confirmation: bool = False
+    shortfalls_signature: str = ""
+    selected_count: int = 0
+    stale_count: int = 0
+
+
+class ReviewStatementUnconfirmedAccountDto(BaseModel):
+    account_key: str
+    institution: str
+    external_id: str
+    kind: str
+    detected_pan: str | None = None
+    existing_pan: str | None = None
+    holding_pattern: str
+    needs_confirmation: bool
+    is_secondary_joint_copy: bool
+    pan_required: bool = False
+    pan_required_message: str | None = None
+    confirmed_pan: str | None = None
+    owner_conflict: bool = False
+    owner_choice_required: bool = False
+
+
+class ReviewStatementDiffEventDto(BaseModel):
+    row_index: int
+    conflicting_event_id: int | None = None
+    skipped_before: bool = False
+    status: str
+    reason: str
+    account_key: str
+    account_label: str
+    instrument_name: str
+    isin: str | None = None
+    event_type: str
+    trade_date: str
+    quantity: str
+    price: str
+    amount: str
+    fees: str
+
+
+class ReviewStatementPreviewDto(BaseModel):
+    file_sha256: str
+    filename: str
+    source_kind: str
+    parser_version: str
+    already_imported: bool
+    existing_import_id: int | None = None
+    transcribed_by_agent: bool = True
+    out_of_scope_pan: bool = False
+    new_count: int
+    duplicate_count: int
+    conflict_count: int
+    skipped_before_count: int = 0
+    snapshot_count: int
+    unconfirmed_accounts: list[ReviewStatementUnconfirmedAccountDto] = Field(default_factory=list)
+    diff_events: list[ReviewStatementDiffEventDto] = Field(default_factory=list)
+    depository_groups: list[DepositoryGroupDto] = Field(default_factory=list)
+    settled_depository: list[SettledDepositoryRowDto] = Field(default_factory=list)
+    auto_apply_reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReviewPreviewRequest(BaseModel):
+    owner_choices: dict[str, Any] | None = None
+    password: str | None = None
+
+
+class ReviewPreviewResponse(BaseModel):
+    item_id: int
+    kind: str
+    state: str
+    preview_revision: str
+    owner_choices: dict[str, Any] = Field(default_factory=dict)
+    selected_option_id: str | None = None
+    statement_preview: ReviewStatementPreviewDto | None = None
+    change_set_preview: ReviewChangeSetPreviewDto | None = None
+
+
+class ReviewApproveRequest(BaseModel):
+    preview_revision: str
+    owner_choices: dict[str, Any] | None = None
+    password: str | None = None
+
+
+class ReviewRejectRequest(BaseModel):
+    reason: str | None = None
 
 
 class SessionDto(BaseModel):
@@ -2843,6 +3297,8 @@ class PasskeyDto(BaseModel):
     label: str
     created_at: str
     last_used_at: str | None
+    rp_id: str | None = None
+    matches_current_host: bool = True
 
 
 class SecretSetRequest(BaseModel):
@@ -2873,6 +3329,50 @@ class BackupFileDto(BaseModel):
     path: str | None = None
     restore_command: str | None = None
     verified: bool = True
+    is_bundle: bool = False
+
+
+class RestoreLocalBackupRequest(BaseModel):
+    kind: str
+    name: str
+    confirm: StrictBool
+
+
+class RestoreResponse(BaseModel):
+    restored: bool
+    kind: str
+    source_name: str
+    source_version: int
+    restored_version: int
+    saved_current_name: str | None = None
+    saved_current_verified: bool = False
+    master_key_restored: bool = False
+    statements_restored: int = 0
+    config_restored: bool = False
+    session_preserved: bool
+    reauth_required: bool
+    has_matching_passkey: bool
+    passkey_warning: str | None = None
+    message: str
+
+
+class DiagnosticsResponse(BaseModel):
+    generated_at: str
+    app_version: str
+    schema_version: int
+    db_schema_version: int | None = None
+    python_version: str
+    os: str
+    os_release: str
+    arch: str
+    launch_mode: str
+    data_mode: str
+    in_docker: bool
+    log_source: Literal["file", "memory"]
+    log_source_label: str
+    lines: list[str]
+    total_available: int
+    truncated: bool
 
 
 class ScheduledJobDto(BaseModel):
@@ -3085,6 +3585,52 @@ class IgnoredInstrumentDto(BaseModel):
     ignored_at: str
 
 
+class CorporateActionCoverageDto(BaseModel):
+    total_shares_checked: int = 0
+    held_equity_count: int = 0
+    nse_official_count: int = 0
+    bse_price_only_count: int = 0
+    uncovered_count: int = 0
+    checked_through: str | None = None
+    nse_membership_date: str | None = None
+    sync_enabled: bool = False
+    proposer_enabled: bool = True
+    summary_text: str = ""
+
+
+class CorporateActionBackfillRequest(BaseModel):
+    start_date: str = Field(description="Start date (YYYY-MM-DD, inclusive).")
+    end_date: str = Field(description="End date (YYYY-MM-DD, inclusive).")
+
+
+class CorporateActionFeedRowDto(BaseModel):
+    id: int
+    source: str
+    exchange: str
+    trade_date: str
+    ex_date: str
+    record_date: str | None = None
+    symbol: str
+    series: str
+    scrip_code: str | None = None
+    isin: str | None = None
+    new_isin: str | None = None
+    raw_purpose: str
+    event_category: str
+    prev_close: str | None = None
+    close_price: str | None = None
+    source_file: str
+    source_url: str
+    fetched_at: str
+
+
+class CorporateActionFeedResponse(BaseModel):
+    rows: list[CorporateActionFeedRowDto]
+    total_count: int
+    truncated: bool = False
+    coverage: CorporateActionCoverageDto
+
+
 class SettingsSummaryResponse(BaseModel):
     db_path: str
     schema_version: int
@@ -3102,6 +3648,7 @@ class SettingsSummaryResponse(BaseModel):
     raw_statements_count: int = 0
     raw_statements_size_bytes: int = 0
     second_backup: SecondBackupFolderDto | None = None
+    corporate_action_coverage: CorporateActionCoverageDto | None = None
 
 
 class PreferencesUpdateRequest(BaseModel):
@@ -3308,3 +3855,150 @@ class NpsSummaryResponse(BaseModel):
     events: list[RecentEventDto]
     tax_note: str = "NPS tax isn't supported yet"
     nav_feed_enabled: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Inbox Alerts & Phone Webhook (issue #214)
+# ---------------------------------------------------------------------------
+
+
+class AlertDeliveryDto(BaseModel):
+    id: int
+    channel: str
+    status: str
+    attempt_count: int
+    max_attempts: int
+    next_attempt_at: str | None = None
+    last_attempt_at: str | None = None
+    delivered_at: str | None = None
+    http_status: int | None = None
+    last_error: str | None = None
+    updated_at: str
+
+
+class AlertDto(BaseModel):
+    id: int
+    source: str
+    dedup_key: str
+    rule_id: str | None = None
+    severity: Literal["info", "warning", "action"]
+    title: str
+    body: str
+    link: str | None = None
+    state: Literal["active", "snoozed", "dismissed", "resolved"]
+    figure_unknown: bool = False
+    snoozed_until: str | None = None
+    dismissed_at: str | None = None
+    resolved_at: str | None = None
+    first_seen_at: str
+    last_seen_at: str
+    created_at: str
+    updated_at: str
+    delivery: AlertDeliveryDto | None = None
+
+
+class AlertsListResponse(BaseModel):
+    alerts: list[AlertDto]
+    counts: dict[str, int]
+    active_alert_count: int
+    alerts_version: str
+    webhook_enabled: bool
+    webhook_paused: bool
+    webhook_pause_reason: str | None = None
+    webhook_preset: str
+    last_evaluated_at: str | None = None
+
+
+class AlertRunResponse(BaseModel):
+    evaluated_rules: int
+    failed_rules: int
+    created: int
+    updated: int
+    reopened: int
+    resolved: int
+    enqueued_deliveries: int
+    active_alert_count: int
+    alerts_version: str
+
+
+class AlertSnoozeRequest(BaseModel):
+    days: int | None = Field(default=None, ge=1, le=365)
+    until: str | None = Field(default=None, max_length=64)
+
+
+class AlertRuleDto(BaseModel):
+    rule_id: str
+    name: str
+    description: str
+    enabled: bool
+    severity: Literal["info", "warning", "action"]
+    config: dict[str, Any]
+    updated_at: str
+
+
+class AlertRuleUpdateRequest(BaseModel):
+    enabled: bool
+    severity: Literal["info", "warning", "action"]
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class WebhookConfigDto(BaseModel):
+    enabled: bool
+    paused: bool
+    paused_at: str | None = None
+    pause_reason: str | None = None
+    preset: Literal["telegram", "ntfy", "discord", "slack", "custom"]
+    min_severity: Literal["info", "warning", "action"]
+    chat_id: str = ""
+    server_url: str = "https://ntfy.sh"
+    custom_auth_header_name: str = "Authorization"
+    body_template: str | None = None
+    content_type: Literal["application/json", "text/plain"] = "application/json"
+    allow_local_address: bool = False
+    has_telegram_bot_token: bool = False
+    has_ntfy_topic: bool = False
+    has_ntfy_token: bool = False
+    has_discord_url: bool = False
+    has_slack_url: bool = False
+    has_custom_url: bool = False
+    has_custom_auth_header: bool = False
+    last_test_at: str | None = None
+    last_test_status: Literal["ok", "failed"] | None = None
+    last_test_error: str | None = None
+    updated_at: str
+
+
+class WebhookConfigUpdateRequest(BaseModel):
+    enabled: bool = False
+    preset: Literal["telegram", "ntfy", "discord", "slack", "custom"] = "custom"
+    min_severity: Literal["info", "warning", "action"] = "warning"
+    chat_id: str | None = None
+    server_url: str | None = None
+    custom_auth_header_name: str | None = None
+    body_template: str | None = None
+    content_type: Literal["application/json", "text/plain"] = "application/json"
+    allow_local_address: bool | None = None
+    reconfirm_credentials: bool = False
+    resume: bool = False
+    # Write-only secret fields (never returned by GET, stripped from 422 errors)
+    telegram_bot_token: str | None = None
+    clear_telegram_bot_token: bool = False
+    ntfy_topic: str | None = None
+    clear_ntfy_topic: bool = False
+    ntfy_token: str | None = None
+    clear_ntfy_token: bool = False
+    discord_url: str | None = None
+    clear_discord_url: bool = False
+    slack_url: str | None = None
+    clear_slack_url: bool = False
+    custom_url: str | None = None
+    clear_custom_url: bool = False
+    custom_auth_header: str | None = None
+    clear_custom_auth_header: bool = False
+
+
+class WebhookTestResponse(BaseModel):
+    delivered: bool
+    status_code: int | None = None
+    error: str | None = None
+    tested_at: str

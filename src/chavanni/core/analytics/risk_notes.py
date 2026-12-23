@@ -408,6 +408,7 @@ def compute_risk_notes(
     source_labels = {
         "cas_cams": "CAMS mutual fund statement",
         "cas_kfintech": "KFintech mutual fund statement",
+        "cas_mfcentral": "MFCentral mutual fund statement",
         "cas_nsdl": "NSDL demat statement",
         "cas_cdsl": "CDSL demat statement",
         "zerodha_tradebook": "Zerodha tradebook",

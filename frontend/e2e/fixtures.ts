@@ -19,7 +19,7 @@ import {
   UNKNOWN_TAX_PERSON,
 } from "./testData";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const E2E_DIR = path.join(REPO_ROOT, "frontend", "e2e");
 const TEMP_PREFIX = "chavanni-e2e-";
 const OWNER_MARKER = ".chavanni-e2e-owner";
@@ -76,7 +76,7 @@ function assertOwnedTempEnvironment(temp: TempEnvironment): void {
   }
 }
 
-function createTempEnvironment(): TempEnvironment {
+export function createTempEnvironment(): TempEnvironment {
   const realTmp = fs.realpathSync(os.tmpdir());
   const root = fs.realpathSync(fs.mkdtempSync(path.join(realTmp, TEMP_PREFIX)));
   const marker = crypto.randomUUID();
@@ -112,7 +112,7 @@ function createTempEnvironment(): TempEnvironment {
   return temp;
 }
 
-function removeTempEnvironment(temp: TempEnvironment): void {
+export function removeTempEnvironment(temp: TempEnvironment): void {
   // Check again immediately before removing anything; this only ever deletes the folder made above.
   assertOwnedTempEnvironment(temp);
   fs.rmSync(temp.root, { recursive: true, force: true });
@@ -127,7 +127,7 @@ function offlineAttempts(temp: TempEnvironment): string[] {
     .filter(Boolean);
 }
 
-async function startOutsideWatcher(): Promise<OutsideWatcher> {
+export async function startOutsideWatcher(): Promise<OutsideWatcher> {
   let connections = 0;
   const server = net.createServer((socket) => {
     connections += 1;
@@ -152,7 +152,7 @@ async function startOutsideWatcher(): Promise<OutsideWatcher> {
   };
 }
 
-function applyProxyEnv(env: NodeJS.ProcessEnv, watcher: OutsideWatcher): void {
+export function applyProxyEnv(env: NodeJS.ProcessEnv, watcher: OutsideWatcher): void {
   for (const key of [
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -170,7 +170,7 @@ function applyProxyEnv(env: NodeJS.ProcessEnv, watcher: OutsideWatcher): void {
   env.no_proxy = "localhost,127.0.0.1";
 }
 
-function chavanniCommand(args: string[]): { command: string; args: string[] } {
+export function chavanniCommand(args: string[]): { command: string; args: string[] } {
   const venvBin = path.join(REPO_ROOT, ".venv", "bin", "chavanni");
   if (fs.existsSync(venvBin)) return { command: venvBin, args };
   return { command: "uv", args: ["run", "chavanni", ...args] };
@@ -304,7 +304,7 @@ export async function signInWithCreateSession(
   }
 }
 
-async function freePort(): Promise<number> {
+export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.once("error", reject);

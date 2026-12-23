@@ -1,0 +1,19 @@
+{
+  "recipe_id": "groww_stocks_order_history",
+  "events": [
+    {
+      "event_type": "BUY",
+      "isin": "INE000A01018",
+      "trade_date": "2025-04-15",
+      "quantity": "10",
+      "amount": "12505.00"
+    },
+    {
+      "event_type": "SELL",
+      "isin": "INE000A01018",
+      "trade_date": "2025-05-20",
+      "quantity": "4",
+      "amount": "5200.00"
+    }
+  ]
+}

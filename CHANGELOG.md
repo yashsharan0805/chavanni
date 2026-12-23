@@ -2,6 +2,12 @@
 
 Notable, user-readable changes for each Chavanni release, newest first. Each version's section is also used as the GitHub Release notes.
 
+## [0.4.0] - 2026-12-22
+
+### Added
+- Native desktop apps for macOS (Apple Silicon menu-bar launcher distributed as a signed, notarized `.dmg`) and Linux (`x86_64` GTK3/AppIndicator tray launcher distributed as `.deb` and `.tar.gz`), with bundled backend runtime, automatic pre-upgrade backups, update checks, and first-run onboarding.
+- `chavanni start` CLI command for single-command local startup with dual-stack loopback binding, automatic browser handoff, RP-scoped passkeys, and streamlined local auth/settings UX.
+
 ## [0.3.4] - 2026-12-22
 
 ### Added

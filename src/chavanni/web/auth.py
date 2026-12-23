@@ -11,8 +11,10 @@ import os
 import re
 import secrets
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from threading import Lock
 from typing import Any
 from urllib.parse import urlparse
@@ -41,6 +43,9 @@ from chavanni.web.rate_limit import AuthRateLimits, auth_limits, client_address,
 SESSION_TTL = timedelta(days=7)
 BOOTSTRAP_TTL = timedelta(minutes=15)
 CHALLENGE_TTL = timedelta(minutes=5)
+START_SIGNIN_TTL = timedelta(seconds=60)
+START_SIGNIN_PREFIX = "chvs_"
+LOCAL_START_HOST = "chavanni.localhost"
 
 _CHALLENGES: dict[str, tuple[bytes, datetime, str, int | None]] = {}
 _CHALLENGE_LOCK = Lock()
@@ -85,6 +90,104 @@ def issue_bootstrap_token(conn: sqlite3.Connection) -> str:
             (_hash_token(raw), now.isoformat(), exp.isoformat()),
         )
     return raw
+
+
+def issue_start_signin_code(
+    conn: sqlite3.Connection,
+    instance_id: str,
+    *,
+    handoff_file: str | None = None,
+) -> str:
+    """Create a 60-second single-use local start sign-in code bound to `instance_id`."""
+    raw = f"{START_SIGNIN_PREFIX}{secrets.token_urlsafe(32)}"
+    now = datetime.now(UTC)
+    exp = now + START_SIGNIN_TTL
+    with write_tx(conn):
+        conn.execute("DELETE FROM start_signin_codes WHERE expires_at <= ?", (now.isoformat(),))
+        conn.execute(
+            """
+            INSERT INTO start_signin_codes (
+                code_hash, instance_id, handoff_file, created_at, expires_at
+            ) VALUES (?, ?, ?, ?, ?)
+            """,
+            (_hash_token(raw), instance_id, handoff_file, now.isoformat(), exp.isoformat()),
+        )
+    return raw
+
+
+def sweep_handoff_files(
+    locks_dir: Path,
+    *,
+    max_age_seconds: float = 90.0,
+    remove_all: bool = False,
+) -> None:
+    """Safely remove stale (or all) `signin-*.html` handoff files in `locks_dir`."""
+    if not locks_dir.is_dir():
+        return
+    now = time.time()
+    try:
+        entries = list(locks_dir.glob("signin-*.html"))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if not remove_all and (now - entry.stat().st_mtime) < max_age_seconds:
+                continue
+            entry.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def redeem_start_signin_code(
+    conn: sqlite3.Connection,
+    code: str,
+    *,
+    instance_id: str,
+    user_agent: str | None,
+    locks_dir: Path | None = None,
+) -> SessionInfo | None:
+    """Atomically consume a valid start sign-in code and create a full session."""
+    cleaned = (code or "").strip()
+    if not cleaned.startswith(START_SIGNIN_PREFIX) or not instance_id:
+        return None
+    code_hash = _hash_token(cleaned)
+    now_iso = datetime.now(UTC).isoformat()
+    handoff_file: str | None = None
+    sess: SessionInfo | None = None
+    with write_tx(conn):
+        conn.execute("DELETE FROM start_signin_codes WHERE expires_at <= ?", (now_iso,))
+        row = conn.execute(
+            """
+            SELECT handoff_file FROM start_signin_codes
+            WHERE code_hash = ? AND instance_id = ? AND consumed_at IS NULL AND expires_at > ?
+            """,
+            (code_hash, instance_id, now_iso),
+        ).fetchone()
+        if row is None:
+            return None
+        cur = conn.execute(
+            """
+            UPDATE start_signin_codes
+            SET consumed_at = ?
+            WHERE code_hash = ? AND instance_id = ? AND consumed_at IS NULL AND expires_at > ?
+            """,
+            (now_iso, code_hash, instance_id, now_iso),
+        )
+        if cur.rowcount != 1:
+            return None
+        handoff_file = str(row["handoff_file"]) if row["handoff_file"] else None
+        sess = create_session(conn, scope="full", user_agent=user_agent)
+
+    if locks_dir is not None:
+        if handoff_file:
+            try:
+                (locks_dir / Path(handoff_file).name).unlink(missing_ok=True)
+            except OSError:
+                pass
+        sweep_handoff_files(locks_dir)
+    return sess
 
 
 def _consume_bootstrap_token(conn: sqlite3.Connection, token: str) -> bool:
@@ -192,6 +295,36 @@ def hash_session_id(session_id: str) -> str:
     return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
 
 
+def create_session_in_tx(
+    conn: sqlite3.Connection,
+    *,
+    scope: str = "full",
+    user_agent: str | None = None,
+    device: str | None = None,
+) -> SessionInfo:
+    """Create a session inside an already-open write transaction."""
+    sid = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    exp = now + SESSION_TTL
+    conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now.isoformat(),))
+    cur = conn.execute(
+        """
+        INSERT INTO sessions (token_hash, scope, created_at, expires_at, last_seen_at, user_agent)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            hash_session_id(sid),
+            scope,
+            now.isoformat(),
+            exp.isoformat(),
+            now.isoformat(),
+            device or summarize_user_agent(user_agent),
+        ),
+    )
+    row_id = int(cur.lastrowid)
+    return SessionInfo(session_id=sid, scope=scope, expires_at=exp.isoformat(), row_id=row_id)
+
+
 def create_session(
     conn: sqlite3.Connection,
     *,
@@ -204,27 +337,8 @@ def create_session(
     `user_agent` is the browser's header, reduced to a short summary; `device` gives the summary
     directly (for example "Command line").
     """
-    sid = secrets.token_urlsafe(32)
-    now = datetime.now(UTC)
-    exp = now + SESSION_TTL
     with write_tx(conn):
-        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (now.isoformat(),))
-        cur = conn.execute(
-            """
-            INSERT INTO sessions (token_hash, scope, created_at, expires_at, last_seen_at, user_agent)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (
-                hash_session_id(sid),
-                scope,
-                now.isoformat(),
-                exp.isoformat(),
-                now.isoformat(),
-                device or summarize_user_agent(user_agent),
-            ),
-        )
-        row_id = int(cur.lastrowid)
-    return SessionInfo(session_id=sid, scope=scope, expires_at=exp.isoformat(), row_id=row_id)
+        return create_session_in_tx(conn, scope=scope, user_agent=user_agent, device=device)
 
 
 def list_sessions(conn: sqlite3.Connection, current_row_id: int | None) -> list[dict[str, Any]]:
@@ -319,6 +433,47 @@ def clear_session_cookie(response: Response, config: Config) -> None:
 def has_passkeys(conn: sqlite3.Connection) -> bool:
     row = conn.execute("SELECT count(*) FROM webauthn_credentials").fetchone()
     return int(row[0]) > 0
+
+
+def passkeys_for_rp(
+    conn: sqlite3.Connection,
+    rp_id: str | None,
+    *,
+    launch_mode: str = "web",
+) -> list[sqlite3.Row]:
+    """Return passkey rows usable for `rp_id` in the given `launch_mode`."""
+    if rp_id is None:
+        return []
+    if launch_mode == "start" or rp_id == LOCAL_START_HOST:
+        return conn.execute(
+            "SELECT * FROM webauthn_credentials WHERE rp_id = ? ORDER BY id DESC",
+            (rp_id,),
+        ).fetchall()
+    return conn.execute(
+        "SELECT * FROM webauthn_credentials WHERE rp_id = ? OR rp_id IS NULL ORDER BY id DESC",
+        (rp_id,),
+    ).fetchall()
+
+
+def has_exact_rp_passkeys(conn: sqlite3.Connection, rp_id: str | None) -> bool:
+    if rp_id is None:
+        return False
+    return (
+        conn.execute(
+            "SELECT 1 FROM webauthn_credentials WHERE rp_id = ? LIMIT 1",
+            (rp_id,),
+        ).fetchone()
+        is not None
+    )
+
+
+def has_legacy_null_passkeys(conn: sqlite3.Connection) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM webauthn_credentials WHERE rp_id IS NULL LIMIT 1"
+        ).fetchone()
+        is not None
+    )
 
 
 def current_session(
@@ -448,6 +603,12 @@ def _require_full_session_on(
     return sess
 
 
+def clear_challenges() -> None:
+    """Drop all in-memory WebAuthn challenges (called after an in-app backup restore)."""
+    with _CHALLENGE_LOCK:
+        _CHALLENGES.clear()
+
+
 def _store_challenge(challenge: bytes, kind: str, *, owner: int | None = None) -> str:
     cid = secrets.token_urlsafe(16)
     exp = datetime.now(UTC) + CHALLENGE_TTL
@@ -566,6 +727,8 @@ def _webauthn_rp_id(request: Request, config: Config) -> tuple[str | None, str |
         return None, _ip_host_error(port, domain)
     if host == "localhost":
         return "localhost", None
+    if host == LOCAL_START_HOST:
+        return LOCAL_START_HOST, None
     if config_error is not None:
         return None, config_error
     return configured, None
@@ -601,15 +764,27 @@ def begin_registration(
     *,
     bootstrap_token: str | None = None,
     label: str = "Primary Passkey",
+    launch_mode: str = "web",
 ) -> dict[str, Any]:
     rp_id = _effective_rp_id(request, config)
     sess = current_session(request, conn, config)
-    if has_passkeys(conn):
-        if sess is None:
-            raise HTTPException(status_code=401, detail="Sign in with recovery key or passkey to add another passkey.")
-    elif sess is None or sess.scope != "full":
+    exact_registered = has_exact_rp_passkeys(conn, rp_id)
+    rp_rows = passkeys_for_rp(conn, rp_id, launch_mode=launch_mode)
+    rp_registered = len(rp_rows) > 0
+    full_session = sess is not None and sess.scope == "full"
+    recovery_session = sess is not None and sess.scope == "passkey_recovery_only"
+
+    if sess is None and exact_registered:
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in with recovery key or passkey to add another passkey.",
+        )
+    if not full_session and not (recovery_session and rp_registered):
         if not bootstrap_token:
-            raise HTTPException(status_code=400, detail="Bootstrap token required for initial passkey registration.")
+            raise HTTPException(
+                status_code=400,
+                detail="Bootstrap token required for initial passkey registration.",
+            )
         # Validate token without consuming until verify succeeds. Count the attempt before the
         # check too, so parallel guesses are refused once the allowance is used.
         reserve_attempt(request, AuthRateLimits.BOOTSTRAP)
@@ -625,7 +800,7 @@ def begin_registration(
 
     existing_creds = [
         PublicKeyCredentialDescriptor(id=bytes(r["credential_id"]))
-        for r in conn.execute("SELECT credential_id FROM webauthn_credentials").fetchall()
+        for r in rp_rows
     ]
     opts = generate_registration_options(
         rp_id=rp_id,
@@ -659,15 +834,19 @@ def complete_registration(
     credential: dict[str, Any],
     bootstrap_token: str | None = None,
     label: str = "Primary Passkey",
+    launch_mode: str = "web",
 ) -> dict[str, Any]:
     rp_id = _effective_rp_id(request, config)
     sess = current_session(request, conn, config)
-    registered = has_passkeys(conn)
+    exact_registered = has_exact_rp_passkeys(conn, rp_id)
+    rp_registered = len(passkeys_for_rp(conn, rp_id, launch_mode=launch_mode)) > 0
     full_session = sess is not None and sess.scope == "full"
+    recovery_session = sess is not None and sess.scope == "passkey_recovery_only"
 
-    if registered and sess is None:
+    if exact_registered and sess is None:
         raise HTTPException(status_code=401, detail="Session required.")
-    if not registered and not full_session:
+    needs_bootstrap = not full_session and not (recovery_session and rp_registered)
+    if needs_bootstrap:
         reserve_attempt(request, AuthRateLimits.BOOTSTRAP)
 
     challenge = _pop_challenge(
@@ -686,7 +865,8 @@ def complete_registration(
     recovery_key_display: str | None = None
     with write_tx(conn):
         now = datetime.now(UTC).isoformat()
-        still_registered = has_passkeys(conn)
+        still_exact_registered = has_exact_rp_passkeys(conn, rp_id)
+        still_rp_registered = len(passkeys_for_rp(conn, rp_id, launch_mode=launch_mode)) > 0
         if sess is not None:
             # The session may have expired, changed scope or been revoked during credential verification.
             active = conn.execute(
@@ -695,25 +875,25 @@ def complete_registration(
             ).fetchone()
             if active is None:
                 raise HTTPException(status_code=401, detail="Session required.")
-        elif still_registered:
+        elif still_exact_registered:
             raise HTTPException(status_code=401, detail="Session required.")
 
-        use_bootstrap = not still_registered and not full_session
+        use_bootstrap = not full_session and not (recovery_session and still_rp_registered)
         if use_bootstrap:
-            if registered:
+            if not needs_bootstrap:
                 # The last passkey was removed after the initial check.
                 reserve_attempt(request, AuthRateLimits.BOOTSTRAP)
             if not bootstrap_token or not _consume_bootstrap_token(conn, bootstrap_token):
                 raise HTTPException(status_code=403, detail="Bootstrap token invalid or expired.")
-        if not still_registered and not recovery_key_status(conn)["active"]:
+        if not still_rp_registered and not recovery_key_status(conn)["active"]:
             recovery_key_display = _generate_recovery_key(conn)
 
         transports = credential.get("response", {}).get("transports") or []
         conn.execute(
             """
             INSERT INTO webauthn_credentials (
-                credential_id, public_key, sign_count, transports, label, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                credential_id, public_key, sign_count, transports, label, created_at, rp_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 verified.credential_id,
@@ -722,6 +902,7 @@ def complete_registration(
                 json.dumps(transports),
                 label or "Passkey",
                 now,
+                rp_id,
             ),
         )
         if sess is not None and sess.scope == "passkey_recovery_only":
@@ -741,9 +922,15 @@ def complete_registration(
     }
 
 
-def begin_authentication(request: Request, conn: sqlite3.Connection, config: Config) -> dict[str, Any]:
+def begin_authentication(
+    request: Request,
+    conn: sqlite3.Connection,
+    config: Config,
+    *,
+    launch_mode: str = "web",
+) -> dict[str, Any]:
     rp_id = _effective_rp_id(request, config)
-    rows = conn.execute("SELECT credential_id FROM webauthn_credentials").fetchall()
+    rows = passkeys_for_rp(conn, rp_id, launch_mode=launch_mode)
     if not rows:
         raise HTTPException(status_code=400, detail="No passkeys registered yet.")
     allow = [PublicKeyCredentialDescriptor(id=bytes(r["credential_id"])) for r in rows]
@@ -764,6 +951,7 @@ def complete_authentication(
     *,
     challenge_id: str,
     credential: dict[str, Any],
+    launch_mode: str = "web",
 ) -> dict[str, Any]:
     rp_id = _effective_rp_id(request, config)
     challenge = _pop_challenge(challenge_id, "auth")
@@ -775,10 +963,17 @@ def complete_authentication(
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Malformed credential id.") from exc
     row = conn.execute(
-        "SELECT id, public_key, sign_count FROM webauthn_credentials WHERE credential_id = ?",
+        "SELECT id, public_key, sign_count, rp_id FROM webauthn_credentials WHERE credential_id = ?",
         (cred_id_bytes,),
     ).fetchone()
     if row is None:
+        raise HTTPException(status_code=401, detail="Unknown passkey credential.")
+    row_rp_id = row["rp_id"]
+    if launch_mode == "start" or rp_id == LOCAL_START_HOST:
+        allowed_row = row_rp_id == rp_id
+    else:
+        allowed_row = row_rp_id == rp_id or row_rp_id is None
+    if not allowed_row:
         raise HTTPException(status_code=401, detail="Unknown passkey credential.")
 
     try:
@@ -794,10 +989,23 @@ def complete_authentication(
         raise HTTPException(status_code=401, detail=f"Passkey verification failed: {exc}") from exc
     now = datetime.now(UTC).isoformat()
     with write_tx(conn):
-        conn.execute(
-            "UPDATE webauthn_credentials SET sign_count = ?, last_used_at = ? WHERE id = ?",
-            (verified.new_sign_count, now, row["id"]),
+        cur = conn.execute(
+            """
+            UPDATE webauthn_credentials
+            SET sign_count = ?, last_used_at = ?, rp_id = COALESCE(rp_id, ?)
+            WHERE id = ? AND credential_id = ? AND public_key = ?
+            """,
+            (
+                verified.new_sign_count,
+                now,
+                rp_id,
+                row["id"],
+                cred_id_bytes,
+                bytes(row["public_key"]),
+            ),
         )
-    sess = create_session(conn, scope="full", user_agent=request.headers.get("user-agent"))
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=401, detail="Unknown passkey credential.")
+        sess = create_session(conn, scope="full", user_agent=request.headers.get("user-agent"))
     set_session_cookie(response, config, sess)
     return {"authenticated": True}

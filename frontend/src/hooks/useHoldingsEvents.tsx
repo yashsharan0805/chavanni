@@ -5,7 +5,7 @@ import type { components } from "../api/schema";
 import type { Shortfall } from "../lib/api";
 import { eventFormValues, eventEditHint, type EventFormValues } from "../lib/eventEdit";
 import { eventTypePillClass } from "../lib/overview";
-import { showsEventAmount, type HoldingsSubTab } from "../lib/holdingsPanel";
+import { eventEditDisabledReason, showsEventAmount, type HoldingsSubTab } from "../lib/holdingsPanel";
 import { QualityBadge } from "../components/common/QualityBadge";
 import { Money } from "../components/money/Money";
 import { accountNameWithOwner } from "../lib/pan";
@@ -249,6 +249,7 @@ export function useHoldingsEvents({
         enableSorting: false,
         cell: ({ row }) => {
           const ev = row.original;
+          const editDisabledReason = eventEditDisabledReason(ev);
           return (
             <span
               className="inline-flex items-center gap-1.5"
@@ -257,16 +258,10 @@ export function useHoldingsEvents({
               <button
                 type="button"
                 aria-label={`Edit event ${ev.id}`}
-                title={
-                  ev.nps_scheme_change
-                    ? "Scheme change rows can't be edited; delete the change and enter it again"
-                    : ev.instrument_kind === "fixed_deposit" && ev.event_type === "VALUATION"
-                      ? "Upload a corrected FD summary to change this balance"
-                      : "Edit transaction"
-                }
-                disabled={ev.nps_scheme_change || (ev.instrument_kind === "fixed_deposit" && ev.event_type === "VALUATION")}
+                title={editDisabledReason ?? "Edit transaction"}
+                disabled={Boolean(editDisabledReason)}
                 onClick={() => {
-                  if (ev.nps_scheme_change) return;
+                  if (editDisabledReason) return;
                   setConfirmDeleteEvId(null);
                   setActionErr(null);
                   setActionMsg(null);

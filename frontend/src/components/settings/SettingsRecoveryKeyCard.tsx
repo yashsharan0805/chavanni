@@ -8,6 +8,7 @@ type RecoveryKeyStatusDto = components["schemas"]["RecoveryKeyStatusDto"];
 type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 
 export const SettingsRecoveryKeyCard: React.FC<{
+  launchMode?: "start" | "web";
   recoveryKeyStatus: RecoveryKeyStatusDto | null;
   newRecoveryKey: RecoveryKeyCreatedResponse | null;
   setNewRecoveryKey: React.Dispatch<React.SetStateAction<RecoveryKeyCreatedResponse | null>>;
@@ -17,6 +18,7 @@ export const SettingsRecoveryKeyCard: React.FC<{
   setIssuedPasskeyRecoveryKey: React.Dispatch<React.SetStateAction<string | null>>;
   setErrMsg: React.Dispatch<React.SetStateAction<string | null>>;
 }> = ({
+  launchMode = "web",
   recoveryKeyStatus,
   newRecoveryKey,
   setNewRecoveryKey,
@@ -36,7 +38,9 @@ export const SettingsRecoveryKeyCard: React.FC<{
                 ? `You have an unused recovery key (made ${recoveryKeyStatus.created_at ? formatIstDate(recoveryKeyStatus.created_at) : "earlier"}). It lets you sign in once if you lose every passkey.`
                 : recoveryKeyStatus?.used_at
                   ? `Your recovery key was used on ${formatIstDate(recoveryKeyStatus.used_at)} and no longer works. Create a new one so you are not locked out if you lose your passkeys.`
-                  : "You have no recovery key. Create one so you are not locked out if you lose your passkeys."}{" "}
+                  : launchMode === "start"
+                    ? "A recovery key is created automatically if you add a passkey, and you can always sign in locally by running chavanni start."
+                    : "You have no recovery key. Create one so you are not locked out if you lose your passkeys."}{" "}
               A new key replaces the old one, which then stops working. Keep it somewhere safe,
               away from this computer.
             </p>

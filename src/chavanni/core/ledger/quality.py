@@ -57,6 +57,7 @@ CUSTOM_ASSET_TAX_UNSUPPORTED = "custom_asset_tax_unsupported"
 CUSTOM_PRICE_OLD = "custom_price_old"
 # An open fixed deposit has passed maturity or has no interest recorded in over a year.
 FD_BALANCE_ESTIMATED = "fd_balance_estimated"
+FD_SNAPSHOT_ONLY = "fd_snapshot_only"
 
 # Keys in `ledger_events.detail`.
 COST_KNOWN_KEY = "cost_known"
@@ -302,7 +303,8 @@ RETURN_LEFT_OUT_LABELS = {
     CORPORATE_ACTION_SIDE: "a merger, demerger or ISIN change is counted on one side only",
     NPS_SCHEME_CHANGE: "units moved between NPS schemes",
     PROVIDENT_INVESTED_UNKNOWN: "a provident fund stated balance does not match its rows",
-    FD_BALANCE_ESTIMATED: "a fixed deposit has passed maturity or is missing recent interest",
+    FD_BALANCE_ESTIMATED: "a fixed-deposit balance may be out of date",
+    FD_SNAPSHOT_ONLY: "a fixed deposit has reported balances without transaction history",
     GIFT_MATCH_AMBIGUOUS: "a transfer between family members could not be matched clearly",
 }
 # Reasons that also leave an instrument out of TWR: the units left without a value, or with no
@@ -316,6 +318,7 @@ TWR_LEFT_OUT_REASONS = frozenset(
         CORPORATE_ACTION_SIDE,
         PROVIDENT_INVESTED_UNKNOWN,
         FD_BALANCE_ESTIMATED,
+        FD_SNAPSHOT_ONLY,
         GIFT_MATCH_AMBIGUOUS,
     }
 )
@@ -1008,10 +1011,11 @@ _TAX_CODES = _REALIZED_CODES | frozenset(
         CUSTOM_ASSET_TAX_UNSUPPORTED,
     }
 )
-_XIRR_CODES = frozenset(RETURN_LEFT_OUT_LABELS) | frozenset(
+# The snapshot tracking mode limits return coverage without creating a quality issue.
+_XIRR_CODES = (frozenset(RETURN_LEFT_OUT_LABELS) - {FD_SNAPSHOT_ONLY}) | frozenset(
     {PRICE_STALE, CUSTOM_PRICE_OLD, FD_BALANCE_ESTIMATED, UNITS_MISMATCH, SGB_PRICE_ESTIMATED}
 )
-_TWR_CODES = frozenset(TWR_LEFT_OUT_REASONS) | frozenset(
+_TWR_CODES = (TWR_LEFT_OUT_REASONS - {FD_SNAPSHOT_ONLY}) | frozenset(
     {COST_UNKNOWN, PRICE_STALE, CUSTOM_PRICE_OLD, FD_BALANCE_ESTIMATED, UNITS_MISMATCH, SGB_PRICE_ESTIMATED}
 )
 FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
@@ -2484,7 +2488,7 @@ def holding_quality(
                 )
             )
     else:
-        if not h.cost_known:
+        if not h.cost_known and not getattr(h, "balance_only", False):
             unknown_due_units = sum(
                 (e.credited_units for e in due if e.bonus_stripping_cost_unknown), _ZERO
             )

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import importCsvTemplate from "../assets/chavanni_import_template.csv?raw";
 import { ApiError } from "../lib/api";
 import { maskPanText } from "../lib/pan";
 import {
@@ -7,15 +8,29 @@ import {
   cardKey,
   choicesForFile,
   fileId,
-  importCsvTemplate,
   type BatchItem,
+  type ContributedFormatContext,
   type DiffFilter,
   type ColumnMappingSuggestedDetail,
   type ImportPreviewResponse,
   type InboxPageProps,
+  type RecipeAmbiguousDetail,
   type UndoResult,
   type UnknownFileDetail,
 } from "../lib/inbox";
+
+function recipeAmbiguousFromError(err: unknown): RecipeAmbiguousDetail | null {
+  if (!(err instanceof ApiError)) return null;
+  const detail = err.detail;
+  if (
+    detail &&
+    typeof detail === "object" &&
+    (detail as { code?: string }).code === "recipe_ambiguous"
+  ) {
+    return detail as RecipeAmbiguousDetail;
+  }
+  return null;
+}
 
 function unknownFileFromError(err: unknown): UnknownFileDetail | null {
   if (!(err instanceof ApiError)) return null;
@@ -215,6 +230,10 @@ export function useInboxImport({
   const [accountOverrides, setAccountOverrides] = useState<Record<string, number>>({});
   const [panBeforeLink, setPanBeforeLink] = useState<Record<string, string>>({});
   const [commitResult, setCommitResult] = useState<string | null>(null);
+  const [manualCommits, setManualCommits] = useState<ContributedFormatContext[]>([]);
+  const dismissManualCommit = (importFileId: number) =>
+    setManualCommits((prev) => prev.filter((c) => c.importFileId !== importFileId));
+  const dismissAllManualCommits = () => setManualCommits([]);
   const [previewFocusTick, setPreviewFocusTick] = useState(0);
   const [previewing, setPreviewing] = useState(false);
   const [previewSlow, setPreviewSlow] = useState(false);
@@ -305,9 +324,17 @@ export function useInboxImport({
         const pw = item.rereadImportId != null ? item.rereadPassword ?? password : password;
         if (pw) fd.append("password", pw);
         if (sourceKind && item.rereadImportId == null) fd.append("source_kind", sourceKind);
-        const itemMapping = item.mapping ?? current.column_mapping ?? null;
-        if (itemMapping && item.rereadImportId == null) {
-          fd.append("mapping", JSON.stringify(itemMapping));
+        if (item.rereadImportId == null) {
+          const activeRecipeId =
+            item.mappingSource === "recipe" ? item.recipeId ?? current.recipe?.id ?? null : null;
+          if (activeRecipeId) {
+            fd.append("recipe_id", activeRecipeId);
+          } else {
+            const itemMapping = item.mapping ?? current.column_mapping ?? null;
+            if (itemMapping) {
+              fd.append("mapping", JSON.stringify(itemMapping));
+            }
+          }
         }
         const { confs, links } = choicesToSend(current, nextPanMap, nextOverrides);
         if (Object.keys(confs).length > 0) {
@@ -592,6 +619,207 @@ export function useInboxImport({
     return { res, filled };
   };
 
+  const repreviewOtherBatchItems = async (
+    excludeItemId: string,
+    version: number,
+    mergedPanMap: Record<string, string>
+  ): Promise<void> => {
+    const others = batchItems.filter((it) => {
+      if (
+        it.id === excludeItemId ||
+        !it.preview ||
+        it.preview.already_imported ||
+        it.commitResult ||
+        it.previewVersion === version ||
+        it.rereadImportId != null
+      ) {
+        return false;
+      }
+      const activeRecipeId =
+        it.mappingSource === "recipe" ? it.recipeId ?? it.preview.recipe?.id ?? null : null;
+      if (
+        it.preview.source_kind === "column_mapping" &&
+        !activeRecipeId &&
+        !(it.mapping ?? it.preview.column_mapping)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    for (const other of others) {
+      if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
+      const otherCurrent = other.preview;
+      if (!otherCurrent) continue;
+      const fd = new FormData();
+      fd.append("file", other.file);
+      if (password) fd.append("password", password);
+      if (sourceKind) fd.append("source_kind", sourceKind);
+      const activeRecipeId =
+        other.mappingSource === "recipe" ? other.recipeId ?? otherCurrent.recipe?.id ?? null : null;
+      const otherMapping = activeRecipeId
+        ? null
+        : other.mapping ?? otherCurrent.column_mapping ?? null;
+      if (activeRecipeId) {
+        fd.append("recipe_id", activeRecipeId);
+      } else if (otherMapping) {
+        fd.append("mapping", JSON.stringify(otherMapping));
+      }
+      const otherChoices = choicesToSend(otherCurrent, mergedPanMap, accountOverrides);
+      if (Object.keys(otherChoices.confs).length > 0) {
+        fd.append("pan_confirmations", JSON.stringify(otherChoices.confs));
+      }
+      if (Object.keys(otherChoices.links).length > 0) {
+        fd.append("account_overrides", JSON.stringify(otherChoices.links));
+      }
+      try {
+        const otherRes = await onPreview(fd);
+        if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
+        setBatchItems((cur) =>
+          cur.map((it) =>
+            it.id === other.id
+              ? {
+                  ...it,
+                  preview: otherRes,
+                  previewVersion: version,
+                  error: null,
+                  unknownFile: null,
+                  mappingOffer: null,
+                  recipeAmbiguous: null,
+                  commitError: null,
+                  mappingSource: activeRecipeId ? "recipe" : it.mappingSource,
+                  recipeId: activeRecipeId ?? it.recipeId,
+                  mapping: activeRecipeId ? null : otherMapping ?? it.mapping ?? null,
+                  ...carryPreviewAnswers(it, otherRes),
+                }
+              : it
+          )
+        );
+      } catch (err) {
+        if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
+        setBatchItems((cur) =>
+          cur.map((it) =>
+            it.id === other.id
+              ? {
+                  ...it,
+                  preview: it.preview,
+                  error: err instanceof Error ? err.message : "Failed to parse file",
+                  unknownFile: unknownFileFromError(err) ?? it.unknownFile,
+                  mappingOffer: mappingOfferFromError(err) ?? it.mappingOffer,
+                  recipeAmbiguous: recipeAmbiguousFromError(err) ?? it.recipeAmbiguous,
+                  commitError: null,
+                }
+              : it
+          )
+        );
+      }
+    }
+  };
+
+  const previewWithRecipe = async (
+    itemId: string,
+    recipeId: string
+  ): Promise<ImportPreviewResponse> => {
+    const target = batchItems.find((it) => it.id === itemId);
+    if (!target) throw new Error("This file is no longer in the list.");
+    if (pendingPreviewsRef.current > 0) {
+      throw new Error("Wait for the preview that is running to finish.");
+    }
+    bumpPreviewState();
+    const version = previewStateVersionRef.current;
+    beginPreview();
+    setError(null);
+    setCommitResult(null);
+    setStepText(`Reading ${maskPanText(target.fileName ?? target.file.name)} & matching folios…`);
+    try {
+      const fd = new FormData();
+      fd.append("file", target.file);
+      if (password) fd.append("password", password);
+      fd.append("recipe_id", recipeId);
+      if (target.preview) {
+        const existingChoices = choicesToSend(target.preview, panMap, accountOverrides);
+        if (Object.keys(existingChoices.confs).length > 0) {
+          fd.append("pan_confirmations", JSON.stringify(existingChoices.confs));
+        }
+        if (Object.keys(existingChoices.links).length > 0) {
+          fd.append("account_overrides", JSON.stringify(existingChoices.links));
+        }
+      }
+      const res = await onPreview(fd);
+      if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
+      const nextPan: Record<string, string> = {};
+      const nextCustom: Record<string, boolean> = {};
+      for (const acc of res.unconfirmed_accounts) {
+        if (!(cardKey(acc) in panMap)) {
+          const candidate =
+            acc.owner_conflict || acc.owner_choice_required
+              ? ""
+              : acc.existing_pan ||
+                acc.detected_pan ||
+                (pans.length === 1 ? pans[0].pan : "");
+          nextPan[cardKey(acc)] = candidate;
+          if (candidate && pans.length > 0 && !pans.some((p) => p.pan === candidate)) {
+            nextCustom[cardKey(acc)] = true;
+          }
+        }
+      }
+      setBatchItems((cur) =>
+        cur.map((it) =>
+          it.id === itemId
+            ? {
+                ...it,
+                preview: res,
+                previewVersion: version,
+                error: null,
+                unknownFile: null,
+                mappingOffer: null,
+                recipeAmbiguous: null,
+                commitError: null,
+                commitResult: null,
+                conflictResolutions: initialConflictResolutions(res),
+                depositoryAnswers: {},
+                answerNotice: null,
+                mappingSource: "recipe",
+                recipeId,
+                mapping: null,
+              }
+            : it
+        )
+      );
+      setExpandedIds((prev) => ({ ...prev, [itemId]: true }));
+      const mergedPanMap = { ...panMap, ...nextPan };
+      if (Object.keys(nextPan).length > 0) {
+        setPanMap((prev) => ({ ...prev, ...nextPan }));
+      }
+      if (Object.keys(nextCustom).length > 0) {
+        setCustomPanAccounts((prev) => ({ ...nextCustom, ...prev }));
+      }
+      setConfirmLostEdits(false);
+      await repreviewOtherBatchItems(itemId, version, mergedPanMap);
+      setStepText(`Ready to review (${maskPanText(target.fileName ?? target.file.name)})`);
+      return res;
+    } catch (err) {
+      if (version === previewStateVersionRef.current) {
+        setStepText(null);
+        setBatchItems((cur) =>
+          cur.map((it) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  error: err instanceof Error ? err.message : "Failed to parse file",
+                  unknownFile: unknownFileFromError(err),
+                  mappingOffer: mappingOfferFromError(err),
+                  recipeAmbiguous: recipeAmbiguousFromError(err),
+                }
+              : it
+          )
+        );
+      }
+      throw err;
+    } finally {
+      endPreview();
+    }
+  };
+
   const previewWithMapping = async (
     itemId: string,
     mapping: Record<string, unknown>
@@ -607,7 +835,11 @@ export function useInboxImport({
     // Keep the matching that is being previewed on the card even while the answer is pending:
     // a PAN change meanwhile must re-preview with this matching, not the older one.
     setBatchItems((cur) =>
-      cur.map((it) => (it.id === itemId ? { ...it, mapping } : it))
+      cur.map((it) =>
+        it.id === itemId
+          ? { ...it, mapping, mappingSource: "manual", recipeId: null, recipeAmbiguous: null }
+          : it
+      )
     );
     setError(null);
     setCommitResult(null);
@@ -653,11 +885,14 @@ export function useInboxImport({
                 error: null,
                 unknownFile: null,
                 mappingOffer: null,
+                recipeAmbiguous: null,
                 commitError: null,
                 commitResult: null,
                 conflictResolutions: initialConflictResolutions(res),
                 depositoryAnswers: {},
                 answerNotice: null,
+                mappingSource: "manual",
+                recipeId: null,
                 mapping,
               }
             : it
@@ -670,74 +905,7 @@ export function useInboxImport({
       setConfirmLostEdits(false);
       // Other previews may have been made before this matching change raised the state number;
       // ask again with the same choices so the whole batch carries the current number.
-      const others = batchItems.filter(
-        (it) =>
-          it.id !== itemId &&
-          it.preview &&
-          !it.preview.already_imported &&
-          !it.commitResult &&
-          it.previewVersion !== version &&
-          it.rereadImportId == null &&
-          !(
-            it.preview.source_kind === "column_mapping" &&
-            !(it.mapping ?? it.preview.column_mapping)
-          )
-      );
-      for (const other of others) {
-        if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
-        const otherCurrent = other.preview;
-        if (!otherCurrent) continue;
-        const fd = new FormData();
-        fd.append("file", other.file);
-        if (password) fd.append("password", password);
-        if (sourceKind) fd.append("source_kind", sourceKind);
-        const otherMapping = other.mapping ?? otherCurrent.column_mapping ?? null;
-        if (otherMapping) fd.append("mapping", JSON.stringify(otherMapping));
-        const otherChoices = choicesToSend(otherCurrent, mergedPanMap, accountOverrides);
-        if (Object.keys(otherChoices.confs).length > 0) {
-          fd.append("pan_confirmations", JSON.stringify(otherChoices.confs));
-        }
-        if (Object.keys(otherChoices.links).length > 0) {
-          fd.append("account_overrides", JSON.stringify(otherChoices.links));
-        }
-        try {
-          const otherRes = await onPreview(fd);
-          if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
-          setBatchItems((cur) =>
-            cur.map((it) =>
-              it.id === other.id
-                ? {
-                    ...it,
-                    preview: otherRes,
-                    previewVersion: version,
-                    error: null,
-                    unknownFile: null,
-                    mappingOffer: null,
-                    commitError: null,
-                    mapping: otherMapping ?? it.mapping ?? null,
-                    ...carryPreviewAnswers(it, otherRes),
-                  }
-                : it
-            )
-          );
-        } catch (err) {
-          if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
-          setBatchItems((cur) =>
-            cur.map((it) =>
-              it.id === other.id
-                ? {
-                    ...it,
-                    preview: it.preview,
-                    error: err instanceof Error ? err.message : "Failed to parse file",
-                    unknownFile: unknownFileFromError(err) ?? it.unknownFile,
-                    mappingOffer: mappingOfferFromError(err) ?? it.mappingOffer,
-                    commitError: null,
-                  }
-                : it
-            )
-          );
-        }
-      }
+      await repreviewOtherBatchItems(itemId, version, mergedPanMap);
       if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
       setStepText("Ready to review (1 file)");
       return res;
@@ -833,6 +1001,7 @@ export function useInboxImport({
               }
             }
           }
+          const isRecipe = !!res.recipe;
           results.push({
             id,
             file: f,
@@ -842,10 +1011,17 @@ export function useInboxImport({
             error: null,
             unknownFile: null,
             mappingOffer: null,
+            recipeAmbiguous: null,
             conflictResolutions: initialConflictResolutions(res),
             depositoryAnswers: {},
             answerNotice: null,
-            mapping: res.column_mapping ?? null,
+            mappingSource: isRecipe
+              ? "recipe"
+              : res.source_kind === "column_mapping"
+              ? "manual"
+              : null,
+            recipeId: res.recipe?.id ?? null,
+            mapping: isRecipe ? null : res.column_mapping ?? null,
             commitResult: null,
             commitError: null,
           });
@@ -868,6 +1044,7 @@ export function useInboxImport({
             error: err instanceof Error ? err.message : "Failed to parse file",
             unknownFile: unknownFileFromError(err),
             mappingOffer: mappingOfferFromError(err),
+            recipeAmbiguous: recipeAmbiguousFromError(err),
             conflictResolutions: {},
             depositoryAnswers: {},
             commitResult: null,
@@ -939,6 +1116,11 @@ export function useInboxImport({
           initAnswers[g.group_key] = saved;
         }
       }
+      const rereadMapping = res.column_mapping as
+        | { used_recipe?: boolean; recipe_id?: string }
+        | null
+        | undefined;
+      const rereadUsedRecipe = !!(res.recipe || rereadMapping?.used_recipe);
       const item: BatchItem = {
         id,
         file: new File([], res.filename),
@@ -951,6 +1133,12 @@ export function useInboxImport({
         conflictResolutions: initResolutions,
         depositoryAnswers: initAnswers,
         answerNotice: null,
+        mappingSource: rereadUsedRecipe
+          ? "recipe"
+          : res.source_kind === "column_mapping"
+          ? "manual"
+          : null,
+        recipeId: res.recipe?.id ?? rereadMapping?.recipe_id ?? null,
         mapping: res.column_mapping ?? null,
         commitResult: null,
         commitError: null,
@@ -1056,7 +1244,31 @@ export function useInboxImport({
           totalSnapshots += res.inserted_snapshots;
           totalSettled += (res.settled_events ?? 0) + (res.settled_stored_rows ?? 0);
           succeededFiles += 1;
-          if (res.already_imported) alreadyImportedFiles += 1;
+          if (res.already_imported) {
+            alreadyImportedFiles += 1;
+          } else if (
+            res.import_file_id &&
+            item.preview.source_kind === "column_mapping" &&
+            item.mappingSource !== "recipe" &&
+            !item.preview.recipe &&
+            !(item.preview.column_mapping as { used_recipe?: boolean } | null)?.used_recipe
+          ) {
+            const committedId = res.import_file_id;
+            const kindVal =
+              typeof item.mapping?.kind === "string" ? item.mapping.kind : null;
+            setManualCommits((prev) =>
+              prev.some((c) => c.importFileId === committedId)
+                ? prev
+                : [
+                    ...prev,
+                    {
+                      importFileId: committedId,
+                      fileName: item.fileName ?? item.file.name,
+                      kind: kindVal,
+                    },
+                  ]
+            );
+          }
         } catch (err) {
           if (previewOutdatedFromError(err)) {
             // The records changed after this preview. Read the file again once the batch has
@@ -1091,9 +1303,19 @@ export function useInboxImport({
               : password;
           if (pw) fd.append("password", pw);
           if (sourceKind && updated[i].rereadImportId == null) fd.append("source_kind", sourceKind);
-          const itemMapping = updated[i].mapping ?? current.column_mapping ?? null;
-          if (itemMapping && updated[i].rereadImportId == null) {
-            fd.append("mapping", JSON.stringify(itemMapping));
+          if (updated[i].rereadImportId == null) {
+            const activeRecipeId =
+              updated[i].mappingSource === "recipe"
+                ? updated[i].recipeId ?? current.recipe?.id ?? null
+                : null;
+            if (activeRecipeId) {
+              fd.append("recipe_id", activeRecipeId);
+            } else {
+              const itemMapping = updated[i].mapping ?? current.column_mapping ?? null;
+              if (itemMapping) {
+                fd.append("mapping", JSON.stringify(itemMapping));
+              }
+            }
           }
           const { confs, links } = choicesToSend(current, panMap, accountOverrides);
           if (Object.keys(confs).length > 0) {
@@ -1340,6 +1562,9 @@ export function useInboxImport({
     accountOverrides,
     setAccountOverrides,
     commitResult,
+    manualCommits,
+    dismissManualCommit,
+    dismissAllManualCommits,
     previewFocusTick,
     previewing,
     previewSlow,
@@ -1373,6 +1598,7 @@ export function useInboxImport({
     clearAllFiles,
     handlePreview,
     previewWithMapping,
+    previewWithRecipe,
     startReread,
     handleCommit,
     downloadCsvTemplate,

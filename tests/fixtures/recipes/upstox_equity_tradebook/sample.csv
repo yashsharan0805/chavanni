@@ -1,0 +1,3 @@
+Trade Date,Trade Time,Scrip Name,ISIN,Exchange,Segment,Side,Quantity,Price,Trade Value,Trade Num
+15-04-2025,10:20:00,Sample Alpha Motors Ltd,INE000A01018,NSE,EQ,BUY,15,1200.00,18000.00,UPX-9001
+20-05-2025,15:10:00,Sample Alpha Motors Ltd,INE000A01018,NSE,EQ,SELL,5,1300.00,6500.00,UPX-9002

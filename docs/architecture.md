@@ -91,7 +91,7 @@ erDiagram
 2. **Preview** (`preview_import` / `preview_import_with_auto_unlock`): parses the file, resolves accounts/PANs, detects duplicates and conflicts, and builds depository groups. Nothing is written. Commit is refused until required PAN/conflict/depository answers are supplied.
 3. **Commit** (`commit_import`): runs in one `BEGIN IMMEDIATE` transaction, writes ledger events, snapshots, coverage, and `import_commits` content (parsed statement, decisions, accounts at commit, row origins, and nearby same-day rows), then saves the raw file under `imports/` named by SHA-256.
 
-Supported parsers cover CAMS/KFintech CAS PDFs, NSDL/CDSL demat CAS PDFs, Zerodha Console Tradebooks, CDSL Easi DPC9/UDiFF, Chavanni CSV, and column-mapped CSV/Excel. Depository narration short codes and settlement rules are in `core/ledger/settlement.py` and [Tax rules](tax-rules.md#depository-short-codes). Statement opening balances add only units not already explained; depository rows settle against broker trades within five calendar days by the deterministic matching in `core/ledger/settlement.py`.
+Supported parsers cover CAMS/KFintech/MFCentral CAS PDFs, NSDL/CDSL demat CAS PDFs, Zerodha Console Tradebooks, CDSL Easi DPC9/UDiFF, Chavanni CSV, and column-mapped CSV/Excel. Depository narration short codes and settlement rules are in `core/ledger/settlement.py` and [Tax rules](tax-rules.md#depository-short-codes). Statement opening balances add only units not already explained; depository rows settle against broker trades within five calendar days by the deterministic matching in `core/ledger/settlement.py`.
 
 ### Import undo
 

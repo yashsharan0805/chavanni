@@ -36,9 +36,9 @@ export const OverviewFreshness: React.FC<{
             key={chip.source_kind}
             type="button"
             onClick={() =>
-              onNavigate("inbox", {
-                inboxTab: chip.source_kind.startsWith("sync-") ? "jobs" : "upload",
-              })
+              chip.source_kind.startsWith("sync-")
+                ? onNavigate("settings", { settingsTab: "system", inboxJob: chip.source_kind })
+                : onNavigate("inbox", { inboxTab: "upload" })
             }
             className="inline-flex items-center gap-1.5 min-h-[24px] py-1 text-left text-[var(--cv-warning)] text-[11.5px] font-semibold hover:underline underline-offset-2"
           >
@@ -60,10 +60,9 @@ export const OverviewFreshness: React.FC<{
               key={chip.source_kind}
               type="button"
               onClick={() =>
-                onNavigate("inbox", {
-                  inboxTab: chip.source_kind.startsWith("sync-") ? "jobs" : "upload",
-                  inboxJob: chip.source_kind.startsWith("sync-") ? chip.source_kind : null,
-                })
+                chip.source_kind.startsWith("sync-")
+                  ? onNavigate("settings", { settingsTab: "system", inboxJob: chip.source_kind })
+                  : onNavigate("inbox", { inboxTab: "upload" })
               }
               className={`inline-flex items-center gap-1.5 text-left ${
                 chip.stale

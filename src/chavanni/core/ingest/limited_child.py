@@ -191,12 +191,14 @@ def run_limited_job(
     max_stdout = int(MAX_CHILD_STDOUT_BYTES)
     with _child_turn():
         try:
+            child_env = dict(os.environ)
+            child_env["PYTHONDONTWRITEBYTECODE"] = "1"
             proc = subprocess.Popen(
-                [sys.executable, "-P", "-c", _CHILD_CODE],
+                [sys.executable, "-P", "-B", "-c", _CHILD_CODE],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                env=dict(os.environ),
+                env=child_env,
             )
         except (OSError, ValueError):
             raise IngestionError(refusal_message) from None

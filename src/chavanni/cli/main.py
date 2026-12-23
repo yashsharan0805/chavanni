@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import getpass
 import json
+import logging
 import math
 import os
+import secrets
+import signal
+import socket
 import sqlite3
 import sys
 import warnings
 from contextlib import ExitStack
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import uvicorn
 
+from chavanni import __version__
 from chavanni.core.clock import now_utc, to_ist_date
 from chavanni.core.config import Config, ConfigError
 from chavanni.core.data_mode import DataModeError
@@ -44,6 +48,7 @@ from chavanni.core.db.migrate import (
     recover_hot_journal,
 )
 from chavanni.core.db.restore import (
+    DatabaseAccessLock,
     DatabaseInUseError,
     RestoreError,
     database_access_lock,
@@ -53,21 +58,37 @@ from chavanni.core.feeds import immediate as import_prices
 from chavanni.core.ingest.models import CommitBlockedError, IngestionError
 from chavanni.core.ingest.pipeline import commit_import, preview_import_with_auto_unlock
 from chavanni.core.ingest.pipeline.common import commit_blockers
-from chavanni.core.jobs import JOBS, run_job
+from chavanni.core.jobs import JOBS, run_corporate_actions_backfill_job, run_job
 from chavanni.core.log_redaction import redact_text, redact_text_keep_example, uvicorn_log_config
 from chavanni.core.permissions import harden_permissions, restrict_process_umask
 from chavanni.core.scheduler import run_scheduler_loop
 from chavanni.core.secrets import list_secret_names, mask_pan, set_secret
 from chavanni.core.seed_demo import seed_demo_data
 from chavanni.core.settings import (
+    MCP_PERMISSION_ORDER,
     MCP_TOKEN_MAX_DAYS,
     create_mcp_token,
     list_mcp_tokens,
+    pause_mcp_token,
+    resume_mcp_token,
     revoke_mcp_token,
 )
 from chavanni.mcp.server import run_mcp_http, run_mcp_stdio
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, issue_bootstrap_token
+from chavanni.web.runtime_state import (
+    RuntimeHeartbeat,
+    RuntimeRecord,
+    WebProcessLock,
+    detect_live_cross_host_owner,
+    read_runtime_record,
+    remove_runtime_record,
+    remove_stale_runtime_record,
+    runtime_record_path,
+    write_runtime_record,
+)
+
+log = logging.getLogger(__name__)
 
 
 def _port_number(value: str) -> int:
@@ -88,6 +109,16 @@ def _poll_seconds(value: str) -> float:
     if not math.isfinite(seconds) or seconds <= 0:
         raise argparse.ArgumentTypeError("--poll-seconds must be a positive finite number of seconds")
     return seconds
+
+
+def _positive_fd(value: str) -> int:
+    try:
+        fd = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("--status-fd must be a positive integer file descriptor") from exc
+    if fd <= 0:
+        raise argparse.ArgumentTypeError("--status-fd must be a positive integer file descriptor")
+    return fd
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -121,8 +152,48 @@ def main(argv: list[str] | None = None) -> None:
         help="Trusted reverse-proxy IPs for X-Forwarded-* headers (or CHAVANNI_FORWARDED_ALLOW_IPS)",
     )
 
-    p_mcp = sub.add_parser("mcp", help="Run read-only MCP server (stdio by default, or --http)")
+    p_start = sub.add_parser("start", help="Start Chavanni locally and open it in your browser")
+    p_start.add_argument(
+        "--port",
+        type=_port_number,
+        default=None,
+        help="Preferred local port (defaults to 8765, falling back to a free port if busy)",
+    )
+    p_start.add_argument(
+        "--log-file",
+        type=Path,
+        default=None,
+        help="Write redacted server and scheduler logs to this private file",
+    )
+    p_start.add_argument(
+        "--no-browser",
+        action="store_true",
+        default=False,
+        help="Start without opening a browser or minting a sign-in code",
+    )
+    p_start.add_argument("--host", default=None, help=argparse.SUPPRESS)
+    p_start.add_argument("--status-fd", type=_positive_fd, default=None, help=argparse.SUPPRESS)
+    p_start.add_argument(
+        "--reopen-only",
+        action="store_true",
+        default=False,
+        help=argparse.SUPPRESS,
+    )
+
+    p_dh = sub.add_parser("desktop-helper", help=argparse.SUPPRESS)
+    dh_sub = p_dh.add_subparsers(dest="helper_cmd", required=True)
+    dh_sub.add_parser("paths", help=argparse.SUPPRESS)
+    dh_sub.add_parser("backup", help=argparse.SUPPRESS)
+    p_dh_upd = dh_sub.add_parser("check-update", help=argparse.SUPPRESS)
+    p_dh_upd.add_argument("--force", action="store_true", default=False, help=argparse.SUPPRESS)
+
+    p_mcp = sub.add_parser("mcp", help="Run MCP server (stdio by default, or --http)")
     p_mcp.add_argument("--http", action="store_true", help="Serve Streamable HTTP MCP over network")
+    p_mcp.add_argument(
+        "--read-only",
+        action="store_true",
+        help="Restrict local stdio MCP to read-only tools (disables submit_statement, propose_corporate_action, and propose_transaction_changes)",
+    )
     p_mcp.add_argument(
         "--host",
         default="127.0.0.1",
@@ -134,12 +205,27 @@ def main(argv: list[str] | None = None) -> None:
     tok_sub = p_tok.add_subparsers(dest="tok_cmd", required=True)
     p_tok_c = tok_sub.add_parser("create", help="Create a new MCP Bearer token")
     p_tok_c.add_argument("--label", default="Remote AI Agent")
+    p_tok_perm = p_tok_c.add_mutually_exclusive_group()
+    p_tok_perm.add_argument(
+        "--preset",
+        choices=("read-only", "submit-only", "ai-agent"),
+        default=None,
+        help="Permission preset: read-only (default), submit-only, or ai-agent (read+submit+propose)",
+    )
+    p_tok_perm.add_argument(
+        "--permission",
+        action="append",
+        choices=MCP_PERMISSION_ORDER,
+        default=None,
+        dest="permissions",
+        help="Grant one permission (read, submit, propose); repeat for several",
+    )
     p_tok_exp = p_tok_c.add_mutually_exclusive_group()
     p_tok_exp.add_argument(
         "--expires-in-days",
         type=int,
-        default=90,
-        help=f"Days until the token stops working, 1 to {MCP_TOKEN_MAX_DAYS} (default 90)",
+        default=365,
+        help=f"Days until the token stops working, 1 to {MCP_TOKEN_MAX_DAYS} (default 365)",
     )
     p_tok_exp.add_argument(
         "--no-expiry", action="store_true", help="Create a token that never expires"
@@ -152,6 +238,10 @@ def main(argv: list[str] | None = None) -> None:
         help="Limit the token to this PAN, by its opaque pan_id (list them with `chavanni pans`); repeat for several",
     )
     tok_sub.add_parser("list", help="List MCP Bearer tokens")
+    p_tok_p = tok_sub.add_parser("pause", help="Pause an MCP Bearer token by ID")
+    p_tok_p.add_argument("token_id", type=int)
+    p_tok_res = tok_sub.add_parser("resume", help="Resume a paused MCP Bearer token by ID")
+    p_tok_res.add_argument("token_id", type=int)
     p_tok_r = tok_sub.add_parser("revoke", help="Revoke an MCP Bearer token by ID")
     p_tok_r.add_argument("token_id", type=int)
 
@@ -159,6 +249,19 @@ def main(argv: list[str] | None = None) -> None:
 
     p_run = sub.add_parser("run", help="Execute a background sync or backup job")
     p_run.add_argument("job", choices=sorted(JOBS.keys()))
+
+    p_bf = sub.add_parser(
+        "backfill-corporate-actions",
+        help="Backfill historical NSE PR corporate-action archives for a date range",
+    )
+    p_bf.add_argument("--from", dest="from_date", required=True, help="Start date (YYYY-MM-DD)")
+    p_bf.add_argument("--to", dest="to_date", required=True, help="End date (YYYY-MM-DD)")
+    p_bf.add_argument(
+        "--delay",
+        type=float,
+        default=0.25,
+        help="Seconds to pause between archive downloads (default: 0.25)",
+    )
 
     p_sched = sub.add_parser("scheduler", help="Run DB-backed IST cron scheduler loop for sync & backup jobs")
     p_sched.add_argument("--poll-seconds", type=_poll_seconds, default=20.0)
@@ -229,6 +332,15 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     args = parser.parse_args((["--sample"] if want_sample else []) + clean_argv)
+
+    def _emit_start_error_if_needed(message: str) -> None:
+        if args.command == "start" and getattr(args, "status_fd", None) is not None:
+            from chavanni.cli.start import emit_status_error
+
+            fd = args.status_fd
+            args.status_fd = None
+            emit_status_error(fd, message)
+
     try:
         if args.command == "export-openapi":
             cfg = Config.load()
@@ -241,6 +353,7 @@ def main(argv: list[str] | None = None) -> None:
             recover_restore_journal(cfg)
             cfg = Config.load()  # the recovery may have put another config.toml in place
     except (RestoreError, ConfigError) as exc:
+        _emit_start_error_if_needed(str(exc))
         print(f"Error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
@@ -252,12 +365,20 @@ def main(argv: list[str] | None = None) -> None:
                 file=sys.stderr,
             )
             raise SystemExit(1)
-        if args.command in ("web", "scheduler", "migrate", "export-openapi"):
-            print(
-                f"Error: --sample cannot be used with `chavanni {args.command}`. "
-                "Use it with data commands such as pans, import, run, secret, mcp, restore and backup.",
-                file=sys.stderr,
+        if args.command in (
+            "web",
+            "start",
+            "scheduler",
+            "migrate",
+            "export-openapi",
+            "desktop-helper",
+        ):
+            msg = (
+                f"--sample cannot be used with `chavanni {args.command}`. "
+                "Use it with data commands such as pans, import, run, secret, mcp, restore and backup."
             )
+            _emit_start_error_if_needed(msg)
+            print(f"Error: {msg}", file=sys.stderr)
             raise SystemExit(1)
         from chavanni.core.data_mode import (
             SAMPLE_MARKER_FILENAME,
@@ -299,6 +420,28 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "export-openapi":
         _run_command(args, cfg)
         return
+    if args.command == "desktop-helper":
+        if args.helper_cmd in ("paths", "check-update"):
+            _run_desktop_helper_readonly(args, cfg)
+            return
+        if args.helper_cmd == "backup":
+            from chavanni.core.data_mode import read_active_mode
+
+            if read_active_mode(cfg) == "sample":
+                print(
+                    json.dumps(
+                        {
+                            "status": "skipped",
+                            "summary": None,
+                            "error": (
+                                "Leave Sample data mode in Chavanni before backing up your "
+                                "real portfolio."
+                            ),
+                            "backups_dir": str(cfg.backups_dir),
+                        }
+                    )
+                )
+                return
     if args.command == "migrate":
         # `_run_migrate` takes the shared lock only after its refusals and confirmation prompt.
         try:
@@ -328,6 +471,40 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1) from exc
         return
 
+    if args.command == "start":
+        from chavanni.cli.start import (
+            StartError,
+            check_frontend_built,
+            has_gui_session,
+        )
+
+        if args.host is not None:
+            msg = (
+                "`chavanni start` listens on this computer only and does not accept --host. "
+                "Use `chavanni web --host ...` for network access."
+            )
+            _emit_start_error_if_needed(msg)
+            print(f"Error: {msg}", file=sys.stderr)
+            raise SystemExit(1)
+
+        try:
+            check_frontend_built()
+            if not args.no_browser and not has_gui_session():
+                raise StartError(
+                    "`chavanni start` requires a desktop GUI session to open a browser. "
+                    "On a headless or remote server, use `chavanni web` with a bootstrap token "
+                    "instead, or pass `--no-browser`."
+                )
+            if args.reopen_only:
+                from chavanni.web.runtime_state import WEB_LOCK_FILENAME
+
+                if not (cfg.locks_dir / WEB_LOCK_FILENAME).is_file():
+                    raise StartError("Chavanni is not running.")
+        except StartError as exc:
+            _emit_start_error_if_needed(str(exc))
+            print(f"Error: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+
     # Commands that are not a long-running service never upgrade an existing database. Check the
     # schema read-only before taking the lock, so a refusal creates no lock file, migration backup
     # or other change.
@@ -343,12 +520,13 @@ def main(argv: list[str] | None = None) -> None:
     # file underneath it, and so this command does not start while a restore is running.
     with ExitStack() as stack:
         try:
-            stack.enter_context(database_access_lock(cfg))
+            db_lock = stack.enter_context(database_access_lock(cfg))
         except DatabaseInUseError as exc:
+            _emit_start_error_if_needed(str(exc))
             print(f"Error: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
         try:
-            _run_command(args, cfg, initial_state)
+            _run_command(args, cfg, initial_state, db_lock=db_lock)
         except (
             MigrationError,
             SchemaVersionError,
@@ -360,7 +538,7 @@ def main(argv: list[str] | None = None) -> None:
 
 
 # Long-running services are the only commands besides `migrate` that may upgrade the schema.
-_UPGRADE_COMMANDS = frozenset({"web", "scheduler", "mcp"})
+_UPGRADE_COMMANDS = frozenset({"web", "scheduler", "mcp", "start"})
 
 
 def _existing_schema_error(cfg: Config, version: int) -> SchemaVersionError:
@@ -628,31 +806,6 @@ def _restore_full(cfg: Config, file: Path, *, allow_overwrite: bool) -> None:
         print(f"The previous config.toml was saved to {res.saved_config}")
 
 
-def _web_lock_held(cfg: Config) -> bool:
-    """Whether another process holds the web server lock for this data folder."""
-    import fcntl
-
-    from chavanni.core.permissions import ensure_private_dir, open_private_lock_file
-    from chavanni.web.app import WEB_LOCK_FILENAME
-
-    try:
-        ensure_private_dir(cfg.locks_dir)
-        fh = open_private_lock_file(cfg.locks_dir / WEB_LOCK_FILENAME, "a")
-    except OSError:
-        return False
-    try:
-        try:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        finally:
-            with contextlib.suppress(OSError):
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        return False
-    finally:
-        fh.close()
-
-
 def _browser_url(host: str, port: int) -> str:
     """The URL to open in a browser; loopback and wildcard binds are reached through localhost."""
     normalized = host.strip().strip("[]").lower()
@@ -661,6 +814,29 @@ def _browser_url(host: str, port: int) -> str:
     if ":" in host and not host.startswith("["):
         return f"http://[{host}]:{port}"
     return f"http://{host}:{port}"
+
+
+def _run_desktop_helper_readonly(args: argparse.Namespace, cfg: Config) -> None:
+    """Handle read-only `desktop-helper` subcommands with clean JSON stdout and no DB creation."""
+    if args.helper_cmd == "paths":
+        print(
+            json.dumps(
+                {
+                    "data_dir": str(cfg.data_dir),
+                    "config_dir": str(cfg.config_dir),
+                    "backups_dir": str(cfg.backups_dir),
+                    "logs_dir": str(cfg.data_dir / "logs"),
+                    "version": __version__,
+                }
+            )
+        )
+        return
+    if args.helper_cmd == "check-update":
+        from chavanni.core.updates import check_for_update
+
+        result = check_for_update(cfg, force=bool(args.force))
+        print(json.dumps(result))
+        return
 
 
 def _print_data_source(cfg: Config, *, to_stderr: bool = False) -> None:
@@ -678,7 +854,11 @@ def _print_data_source(cfg: Config, *, to_stderr: bool = False) -> None:
 
 
 def _run_command(
-    args: argparse.Namespace, cfg: Config, db_state: DatabaseInspection | None = None
+    args: argparse.Namespace,
+    cfg: Config,
+    db_state: DatabaseInspection | None = None,
+    *,
+    db_lock: DatabaseAccessLock | None = None,
 ) -> None:
     if args.command == "migrate":
         _run_migrate(args, cfg)
@@ -702,6 +882,61 @@ def _run_command(
             print(f"Error: Could not write the OpenAPI schema to {args.output}: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
         print(f"Wrote OpenAPI schema to {args.output}")
+        return
+
+    if args.command == "desktop-helper":
+        if args.helper_cmd == "backup":
+            from chavanni.core.data_mode import read_active_mode
+
+            if read_active_mode(cfg) == "sample":
+                print(
+                    json.dumps(
+                        {
+                            "status": "skipped",
+                            "summary": None,
+                            "error": (
+                                "Leave Sample data mode in Chavanni before backing up your "
+                                "real portfolio."
+                            ),
+                            "backups_dir": str(cfg.backups_dir),
+                        }
+                    )
+                )
+                return
+            _prepare_nonservice_database(cfg, state=db_state)
+            try:
+                res = run_job(cfg, "backup")
+            except (
+                RuntimeError,
+                DataModeError,
+                BackupError,
+                ValueError,
+                OSError,
+                sqlite3.Error,
+            ) as exc:
+                print(
+                    json.dumps(
+                        {
+                            "status": "failed",
+                            "summary": None,
+                            "error": str(exc),
+                            "backups_dir": str(cfg.backups_dir),
+                        }
+                    )
+                )
+                raise SystemExit(1) from exc
+            print(
+                json.dumps(
+                    {
+                        "status": res.status,
+                        "summary": res.summary,
+                        "error": None,
+                        "backups_dir": str(cfg.backups_dir),
+                    }
+                )
+            )
+            return
+        _run_desktop_helper_readonly(args, cfg)
         return
 
     if args.command == "mcp":
@@ -746,32 +981,127 @@ def _run_command(
         )
         return
 
+    if args.command == "start":
+        from chavanni.cli.start import run_start_command
+
+        run_start_command(
+            cfg,
+            port=args.port,
+            log_file=args.log_file,
+            no_browser=args.no_browser,
+            status_fd=args.status_fd,
+            reopen_only=args.reopen_only,
+            held_db_lock=db_lock,
+        )
+        return
+
     if args.command == "web":
         cfg.ensure_dirs()
-        migrate(cfg.db_path)
-        if _web_lock_held(cfg):
+        lock = WebProcessLock.acquire(cfg)
+        if lock is None:
             print(
                 "Error: Another Chavanni web server is already using this data folder. Run only "
                 "one web server process per data folder.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
-        app = create_app(cfg, startup_sync=True)
-        url = _browser_url(args.host, args.port)
-        print(f"Chavanni web: open {url} in your browser", flush=True)
-        if not url.startswith("http://localhost:"):
-            print(
-                "Passkeys require localhost or a domain name, never an IP address: set "
-                "CHAVANNI_HOSTNAME/CHAVANNI_RP_ID and use a reverse proxy for remote access.",
-                flush=True,
+        instance_id: str | None = None
+        heartbeat: RuntimeHeartbeat | None = None
+        try:
+            rt_path = runtime_record_path(cfg)
+            try:
+                snap_stat: os.stat_result | None = os.lstat(rt_path)
+            except FileNotFoundError:
+                snap_stat = None
+            existing = read_runtime_record(cfg)
+            if existing is not None and detect_live_cross_host_owner(cfg, existing):
+                print(
+                    "Error: Another Chavanni server appears to be running on this data folder "
+                    f"from another host/container ({existing.hostname}, mode={existing.mode}). "
+                    "Stop it before starting `chavanni web`.",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1)
+            if existing is not None or snap_stat is not None:
+                if not remove_stale_runtime_record(
+                    cfg,
+                    snap_stat,
+                    existing.instance_id if existing is not None else None,
+                ):
+                    print(
+                        "Error: Another Chavanni web server just claimed this data folder. Run "
+                        "only one web server process per data folder.",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(1)
+            instance_id = secrets.token_hex(16)
+            now_iso = datetime.now(UTC).isoformat()
+            initial_record = RuntimeRecord(
+                mode="web",
+                status="starting",
+                pid=os.getpid(),
+                host=args.host,
+                port=args.port,
+                hostname=socket.gethostname(),
+                started_at=now_iso,
+                updated_at=now_iso,
+                instance_id=instance_id,
             )
-        uvicorn.run(
-            app,
-            host=args.host,
-            port=args.port,
-            forwarded_allow_ips=args.forwarded_allow_ips,
-            log_config=uvicorn_log_config(localhost_startup_url=True),
-        )
+            try:
+                write_runtime_record(cfg, initial_record, exclusive=True)
+            except FileExistsError:
+                print(
+                    "Error: Another Chavanni web server just claimed this data folder. Run only "
+                    "one web server process per data folder.",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1) from None
+
+            def _on_ownership_lost() -> None:
+                log.critical(
+                    "Runtime record %s was claimed by another Chavanni instance; shutting down.",
+                    rt_path,
+                )
+                os.kill(os.getpid(), signal.SIGTERM)
+
+            heartbeat = RuntimeHeartbeat(
+                cfg,
+                initial_record,
+                on_ownership_lost=_on_ownership_lost,
+            )
+            heartbeat.start()
+            migrate(cfg.db_path)
+            app = create_app(
+                cfg,
+                startup_sync=True,
+                launch_mode="web",
+                held_web_lock=lock,
+                held_db_lock=db_lock,
+                instance_id=instance_id,
+                runtime_port=args.port,
+                heartbeat=heartbeat,
+            )
+            url = _browser_url(args.host, args.port)
+            print(f"Chavanni web: open {url} in your browser", flush=True)
+            if not url.startswith("http://localhost:"):
+                print(
+                    "Passkeys require localhost or a domain name, never an IP address: set "
+                    "CHAVANNI_HOSTNAME/CHAVANNI_RP_ID and use a reverse proxy for remote access.",
+                    flush=True,
+                )
+            uvicorn.run(
+                app,
+                host=args.host,
+                port=args.port,
+                forwarded_allow_ips=args.forwarded_allow_ips,
+                log_config=uvicorn_log_config(localhost_startup_url=True),
+            )
+        finally:
+            if heartbeat is not None:
+                heartbeat.stop()
+            if instance_id is not None:
+                remove_runtime_record(cfg, instance_id)
+            lock.release()
         return
 
     if args.command == "mcp":
@@ -780,21 +1110,27 @@ def _run_command(
         if args.http:
             run_mcp_http(cfg, host=args.host, port=args.port)
         else:
-            run_mcp_stdio(cfg)
+            run_mcp_stdio(cfg, read_only=bool(args.read_only))
         return
 
     if args.command == "mcp-token":
         if args.tok_cmd == "list":
             rows = run_read_only(cfg.db_path, list_mcp_tokens)
             for r in rows:
-                status = "REVOKED" if r["revoked_at"] else "ACTIVE"
-                expires = r["expires_at"] or "no expiry"
-                if status == "ACTIVE" and r["expires_at"] and r["expires_at"] <= now_utc().isoformat():
+                if r["revoked_at"]:
+                    status = "REVOKED"
+                elif r["expires_at"] and r["expires_at"] <= now_utc().isoformat():
                     status = "EXPIRED"
+                elif r.get("paused_at"):
+                    status = "PAUSED"
+                else:
+                    status = "ACTIVE"
+                expires = r["expires_at"] or "no expiry"
                 pans = ", ".join(r["allowed_pan_ids"]) if r["allowed_pan_ids"] is not None else "all PANs"
+                perms = ",".join(r.get("permissions") or ["read"])
                 print(
                     f"#{r['id']} [{status}] {r['label']} ({r['token_prefix']}...) "
-                    f"created={r['created_at']} expires={expires} pans={pans}"
+                    f"permissions={perms} created={r['created_at']} expires={expires} pans={pans}"
                 )
             return
         _prepare_nonservice_database(cfg, state=db_state)
@@ -813,7 +1149,12 @@ def _run_command(
                     expires_at = now_utc() + timedelta(days=args.expires_in_days)
                 try:
                     tid, prefix, raw = create_mcp_token(
-                        conn, args.label, expires_at=expires_at, allowed_pan_ids=args.pan_id
+                        conn,
+                        args.label,
+                        expires_at=expires_at,
+                        allowed_pan_ids=args.pan_id,
+                        permissions=args.permissions,
+                        preset=args.preset,
                     )
                 except ValueError as exc:
                     hint = " List the PAN ids with: chavanni pans" if args.pan_id else ""
@@ -826,6 +1167,26 @@ def _run_command(
                     f"Expires: {to_ist_date(expires_at).isoformat() + ' IST' if expires_at else 'never'}. "
                     f"PANs: {'only ' + ', '.join(args.pan_id) if args.pan_id else 'all'}."
                 )
+            elif args.tok_cmd == "pause":
+                try:
+                    ok = pause_mcp_token(conn, args.token_id)
+                except (OverflowError, sqlite3.Error):
+                    ok = False
+                if ok:
+                    print("Paused.")
+                else:
+                    print("Active unpaused token not found.", file=sys.stderr)
+                    raise SystemExit(1)
+            elif args.tok_cmd == "resume":
+                try:
+                    ok = resume_mcp_token(conn, args.token_id)
+                except (OverflowError, sqlite3.Error):
+                    ok = False
+                if ok:
+                    print("Resumed.")
+                else:
+                    print("Paused token not found.", file=sys.stderr)
+                    raise SystemExit(1)
             elif args.tok_cmd == "revoke":
                 try:
                     ok = revoke_mcp_token(conn, args.token_id)
@@ -875,6 +1236,31 @@ def _run_command(
             RuntimeError,
             DataModeError,
             BackupError,
+            httpx.HTTPError,
+            ValueError,
+            OSError,
+            sqlite3.Error,
+        ) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+        print(json.dumps({"job": res.job_name, "status": res.status, "summary": res.summary}, indent=2))
+        return
+
+    if args.command == "backfill-corporate-actions":
+        _prepare_nonservice_database(cfg, state=db_state)
+        try:
+            start_d = date.fromisoformat(args.from_date.strip())
+            end_d = date.fromisoformat(args.to_date.strip())
+            res = run_corporate_actions_backfill_job(
+                cfg,
+                start_d,
+                end_d,
+                delay_seconds=max(0.0, float(args.delay)),
+                max_span_days=None,
+            )
+        except (
+            RuntimeError,
+            DataModeError,
             httpx.HTTPError,
             ValueError,
             OSError,
@@ -1043,6 +1429,14 @@ def _run_command(
         secret_name = args.name.strip()
         if not secret_name:
             print("Error: The secret name can't be empty.", file=sys.stderr)
+            raise SystemExit(1)
+        from chavanni.core.secrets import is_reserved_secret_name
+
+        if is_reserved_secret_name(secret_name):
+            print(
+                "Error: This secret namespace is reserved for alert webhook settings.",
+                file=sys.stderr,
+            )
             raise SystemExit(1)
         _prepare_nonservice_database(cfg, state=db_state)
         try:

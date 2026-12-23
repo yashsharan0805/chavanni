@@ -17,30 +17,30 @@
 ## Features
 
 - **Multi-PAN family ledger** — family or per-PAN scope, immutable append-only SQLite WAL history, manual entries and undoable imports.
-- **Statement imports** — password-protected CAMS/KFintech and NSDL/CDSL CAS PDFs, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
+- **Statement imports** — password-protected CAMS/KFintech/MFCentral (Detailed CAS from 1 Jan 2023+) and NSDL/CDSL CAS PDFs, Zerodha tradebooks, CDSL Easi DPC9/UDiFF and Chavanni CSV, with preview, duplicate/conflict handling and reconciliation.
 - **Portfolio analytics** — TWR vs Nifty 50 (percentage points), XIRR, look-through company exposure, fund overlap, fee drag, Data Health and margin notes.
 - **Tax & income** — Schedule 112A, realized gains, harvesting, dividends/interest and a downloadable tax pack; estimates are clearly marked and are not tax advice.
 - **Private by default** — passkey sign-in, masked PANs and amounts, encrypted secrets, encrypted full backups, and read-only CLI/MCP access.
 
 ## Quickstart
 
-Passkeys need `localhost` or a domain name (never an IP address).
+**Option 1 — Desktop app (macOS Apple silicon & Linux x86_64):**
 
-**Option 1 — Direct (`uv` + `pnpm`, Linux):**
+Download the latest signed macOS DMG (`Chavanni-<version>-macos-arm64.dmg`) or Linux package (`.deb` / portable `.tar.gz`) from [GitHub Releases](https://github.com/shantanugoel/chavanni/releases) — no Python, Node, or terminal setup needed. Open **Chavanni** to launch your browser already signed in with a menu bar / system tray icon; see [Getting Started](docs/getting-started.md#desktop-app-mac--linux) for details.
+
+**Option 2 — Direct source install (`uv` + `pnpm`, macOS & Linux):**
 
 ```bash
 git clone https://github.com/shantanugoel/chavanni.git
 cd chavanni
 uv sync --python 3.12
 pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
-uv run chavanni migrate
-uv run chavanni auth bootstrap
-CHAVANNI_COOKIE_SECURE=0 uv run chavanni web --host 127.0.0.1 --port 8765
+uv run chavanni start
 ```
 
-Open `http://localhost:8765` and paste the bootstrap token to create your first passkey.
+`chavanni start` initializes or upgrades the database, runs the web app and scheduler together, and opens `http://chavanni.localhost:8765` already signed in (passkeys are optional in Settings). For headless servers, use `uv run chavanni web` with `chavanni auth bootstrap` (passkeys require `localhost` or a domain name, never an IP address) — see [Getting Started](docs/getting-started.md).
 
-**Option 2 — Docker Compose (web + scheduler):**
+**Option 3 — Docker Compose (web + scheduler):**
 
 ```bash
 git clone https://github.com/shantanugoel/chavanni.git
@@ -52,7 +52,7 @@ docker compose up -d --build
 docker compose exec web chavanni auth bootstrap
 ```
 
-Open your configured domain and paste the bootstrap token. Prebuilt multi-arch images are published to the public GitHub Container Registry package `ghcr.io/shantanugoel/chavanni` on each release (for example `:0.3.4`, `:0.3` and `:latest`); set `CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.3.4` and run `docker compose up -d --no-build` to use one. For a local plain-HTTP trial without Caddy, see [Getting Started](docs/getting-started.md).
+Open your configured domain and paste the bootstrap token. Prebuilt multi-arch images are published to the public GitHub Container Registry package `ghcr.io/shantanugoel/chavanni` on each release (for example `:0.4.0`, `:0.4` and `:latest`); set `CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.4.0` and run `docker compose up -d --no-build` to use one. For a local plain-HTTP trial without Caddy, see [Getting Started](docs/getting-started.md).
 
 ## Documentation
 

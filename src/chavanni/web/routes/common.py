@@ -53,6 +53,20 @@ _STAMP_SQL: dict[str, str] = {
         WHERE i.isin IN (SELECT isin FROM price_feed_candidates)
         ORDER BY i.rowid
     """,
+    "corporate_action_feed": """
+        SELECT count(*), coalesce(max(id), 0), coalesce(max(fetched_at), '')
+        FROM corporate_action_feed
+    """,
+    "mcp_tokens": """
+        SELECT id, label, revoked_at, paused_at, expires_at, last_used_at, auto_apply_cas
+        FROM mcp_tokens
+        ORDER BY id
+    """,
+    "connected_app_runs": """
+        SELECT token_id, last_run_at, last_success_at, updated_at
+        FROM connected_app_runs
+        ORDER BY token_id
+    """,
 }
 
 

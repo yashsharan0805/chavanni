@@ -6,6 +6,8 @@ import { formatIst, formatIstDate } from "../../lib/istDate";
 type PasskeyDto = components["schemas"]["PasskeyDto"];
 
 export const SettingsPasskeysCard: React.FC<{
+  launchMode?: "start" | "web";
+  currentRpId?: string | null;
   passkeys: PasskeyDto[];
   busy: boolean;
   passkeyLabel: string;
@@ -17,6 +19,8 @@ export const SettingsPasskeysCard: React.FC<{
   setErrMsg: React.Dispatch<React.SetStateAction<string | null>>;
   setStatusMsg: React.Dispatch<React.SetStateAction<string | null>>;
 }> = ({
+  launchMode = "web",
+  currentRpId = null,
   passkeys,
   busy,
   passkeyLabel,
@@ -27,12 +31,25 @@ export const SettingsPasskeysCard: React.FC<{
   onDeletePasskey,
   setErrMsg,
   setStatusMsg,
-}) => (
+}) => {
+  const matchingPasskeys = passkeys.filter((pk) => pk.matches_current_host !== false);
+  const otherAddressPasskeys = passkeys.filter((pk) => pk.matches_current_host === false);
+
+  return (
           <div className="cv-card p-5 space-y-3">
             <h2 className="text-[15px] font-semibold flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 text-[var(--cv-accent)]" />
               <span>Registered Passkeys</span>
             </h2>
+
+            {launchMode === "start" && (
+              <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+                Passkeys are optional in local mode (
+                <code className="font-mono-code text-[var(--cv-ink)]">chavanni start</code>). Your
+                computer&apos;s account login and disk encryption are the local security boundary.
+                Adding a passkey also creates a recovery key.
+              </p>
+            )}
 
             <div className="flex items-center gap-2">
               <input
@@ -63,14 +80,16 @@ export const SettingsPasskeysCard: React.FC<{
                   </tr>
                 </thead>
                 <tbody>
-                  {passkeys.length === 0 ? (
+                  {matchingPasskeys.length === 0 ? (
                     <tr>
                       <td colSpan={4} className="text-center py-4 text-[var(--cv-ink-muted)]">
-                        No passkeys registered yet. Register one above to sign in on this device.
+                        {launchMode === "start"
+                          ? "No passkeys registered for this address. Passkeys are optional and can be added above."
+                          : "No passkeys registered yet. Register one above to sign in on this device."}
                       </td>
                     </tr>
                   ) : (
-                    passkeys.map((pk) => (
+                    matchingPasskeys.map((pk) => (
                       <React.Fragment key={pk.id}>
                         <tr>
                           <td className="font-semibold">{pk.label}</td>
@@ -147,5 +166,38 @@ export const SettingsPasskeysCard: React.FC<{
                 </tbody>
               </table>
             </div>
+
+            {otherAddressPasskeys.length > 0 && (
+              <div className="pt-2 border-t border-[var(--cv-rule)] space-y-2">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[var(--cv-ink)]">
+                    Passkeys for other addresses
+                  </h3>
+                  <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed mt-0.5">
+                    Passkeys created on another address (such as{" "}
+                    <code className="font-mono-code">localhost</code> or a server domain via{" "}
+                    <code className="font-mono-code">chavanni web</code>) won&apos;t work at{" "}
+                    <code className="font-mono-code text-[var(--cv-ink)]">
+                      {currentRpId || "this address"}
+                    </code>{" "}
+                    and are kept for that address.
+                  </p>
+                </div>
+                <ul className="divide-y divide-[var(--cv-rule)] border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] text-[12px]">
+                  {otherAddressPasskeys.map((pk) => (
+                    <li
+                      key={pk.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <span className="font-semibold text-[var(--cv-ink)]">{pk.label}</span>
+                      <span className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                        {pk.rp_id ?? "legacy (chavanni web)"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
   );
+};

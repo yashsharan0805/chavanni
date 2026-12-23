@@ -8,8 +8,10 @@ import dataclasses
 import functools
 import json
 import logging
+import re
+import sqlite3
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -34,13 +36,19 @@ from chavanni.core.analytics.returns import (
 from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_ro, connect_rw
-from chavanni.core.ingest.parsers.chavanni_csv import ALLOWED_EVENT_TYPES
+from chavanni.core.ingest.statement_schema import (
+    ALLOWED_EVENT_TYPES,
+    statement_v1_json_schema,
+)
 from chavanni.core.ledger.account_links import account_links, account_role
 from chavanni.core.ledger.cache import LedgerCache
 from chavanni.core.ledger.corporate_actions import units_text
 from chavanni.core.ledger.engine import (
     ACQUISITION_EVENTS,
     DISPOSAL_EVENTS,
+    EPF_EMPLOYEE_KEY,
+    EPF_EMPLOYER_KEY,
+    EPF_TAXABLE_CORPUS_KEY,
     compute_holdings,
     compute_reconcile,
     compute_unmatched_sales,
@@ -56,11 +64,17 @@ from chavanni.core.ledger.engine import (
 )
 from chavanni.core.ledger.fixed_deposits import deposit_terms, masked_reference
 from chavanni.core.ledger.models import ZERO, Ledger
-from chavanni.core.ledger.mutations import ALLOWED_EDIT_EVENT_TYPES
+from chavanni.core.ledger.mutations import (
+    ACQUIRED_ON_EVENT_TYPES,
+    ALLOWED_EDIT_EVENT_TYPES,
+)
 from chavanni.core.ledger.quality import (
+    ACQUIRED_ON_KEY,
+    KNOWN,
     RETURN_LEFT_OUT_LABELS,
     TWR_LEFT_OUT_REASONS,
     UNITS_MISMATCH,
+    acquisition_facts,
     event_facts_with_replay,
     event_quality,
     figure_quality,
@@ -81,7 +95,15 @@ from chavanni.core.ledger.quality import (
     statement_display_amount,
     total_quality,
 )
-from chavanni.core.log_redaction import redact_text, uvicorn_log_config
+from chavanni.core.log_redaction import redact_text, redact_text_keep_example, uvicorn_log_config
+from chavanni.core.review_queue import (
+    ReviewConflictError,
+    ReviewPayloadTooLargeError,
+    ReviewQueueError,
+    enqueue_change_set,
+    enqueue_statement,
+    enqueue_transaction_change_set,
+)
 from chavanni.core.rounding import to_paisa
 from chavanni.core.secrets import mask_pan, mask_pran
 from chavanni.core.settings import (
@@ -89,6 +111,7 @@ from chavanni.core.settings import (
     check_mcp_token_ro,
     effective_staleness_days,
     get_app_settings,
+    recheck_mcp_token_write_permission,
     touch_mcp_token,
 )
 from chavanni.core.sgb import effective_sgb_details
@@ -136,10 +159,38 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class TokenScope:
-    """What the Bearer token behind the current HTTP request may read."""
+    """What the Bearer token behind the current HTTP request may access."""
 
     # Opaque `pans.pan_id` values; None means every PAN.
     allowed_pan_ids: tuple[str, ...] | None
+    token_id: int | None = None
+    label: str = "Remote AI Agent"
+    permissions: frozenset[str] = frozenset({"read"})
+    auto_apply_cas: bool = False
+
+
+def extract_bearer_token(scope: dict[str, Any]) -> tuple[str | None, str]:
+    """Extract a single `Authorization: Bearer <token>` from ASGI headers.
+
+    Rejects duplicate Authorization headers consistently across `/mcp` and `/api/ext/*`.
+    Returns `(token, status)` where `status` is `'ok'`, `'missing'`, `'duplicate'`, or `'invalid'`.
+    """
+    auth_values = [
+        bytes(value).decode("latin1")
+        for key, value in scope.get("headers", [])
+        if bytes(key).lower() == b"authorization"
+    ]
+    if not auth_values:
+        return None, "missing"
+    if len(auth_values) > 1:
+        return None, "duplicate"
+    raw = auth_values[0]
+    if not raw.lower().startswith("bearer "):
+        return None, "invalid"
+    token = raw[7:].strip()
+    if not token:
+        return None, "invalid"
+    return token, "ok"
 
 
 # Set by `BearerTokenMcpMiddleware` for the length of one request. Tools read it through
@@ -230,6 +281,193 @@ def _family_scope(ledger: Ledger) -> str:
     its figures are the whole family's, so those say they cover only the PANs it was limited to.
     """
     return "Selected PANs" if ledger.memo.get(_RESTRICTED_KEY) else "Family"
+
+
+def _restricted_allowed_pans(
+    conn: sqlite3.Connection,
+    scope: TokenScope | None = None,
+) -> set[str] | None:
+    """Return allowed PAN strings for a PAN-limited token, or None when unrestricted."""
+    eff_scope = scope if scope is not None else _TOKEN_SCOPE.get()
+    if eff_scope is None or eff_scope.allowed_pan_ids is None:
+        return None
+    if not eff_scope.allowed_pan_ids:
+        return set()
+    marks = ",".join("?" for _ in eff_scope.allowed_pan_ids)
+    return {
+        str(r["pan"]).upper()
+        for r in conn.execute(
+            f"SELECT pan FROM pans WHERE pan_id IN ({marks})",
+            tuple(eff_scope.allowed_pan_ids),
+        )
+    }
+
+
+_CA_ERROR_CLAUSE_SPLIT_RE = re.compile(
+    r";\s*(?=(?:NSE download failed|BSE download failed|Built-in proposer failed):)"
+)
+
+
+def _scrub_restricted_ca_error(error_text: str | None) -> str | None:
+    """Remove conditional BSE / household proposer clauses from corporate-action errors."""
+    if not error_text:
+        return None
+    text = str(error_text).strip()
+    # Strip outer exception class prefix if present (e.g. "CorporateActionsPartialFailure: ...").
+    body = re.sub(r"^[A-Za-z_][A-Za-z0-9_]*:\s*", "", text)
+    clauses = [c.strip() for c in _CA_ERROR_CLAUSE_SPLIT_RE.split(body) if c.strip()]
+    kept = [
+        c
+        for c in clauses
+        if not c.startswith("BSE download failed:")
+        and not c.startswith("Built-in proposer failed:")
+    ]
+    return "; ".join(kept) if kept else None
+
+
+def _scrub_ca_summary_dict(data: dict[str, Any]) -> dict[str, Any]:
+    out = dict(data)
+    nse_ok = out.get("nse_ok")
+    nse_err = out.get("nse_error")
+    for k in ("bse", "proposer", "bse_error", "proposer_error", "nse_ok", "nse_data_date", "nse_error"):
+        out.pop(k, None)
+    if nse_ok is True:
+        out.pop("error", None)
+    elif "error" in out and isinstance(out["error"], str):
+        if nse_err:
+            out["error"] = f"NSE download failed: {nse_err}"
+        else:
+            scrubbed = _scrub_restricted_ca_error(out["error"])
+            if scrubbed is None:
+                out.pop("error", None)
+            else:
+                out["error"] = scrubbed
+    return out
+
+
+def _scrub_restricted_job_row(
+    job_name: str, summary_raw: Any, error_raw: Any, status_raw: Any = None
+) -> tuple[Any, Any, Any]:
+    """Ensure PAN-limited tokens never see household-only summaries, paths, or another PAN's errors."""
+    if job_name == "propose-corporate-actions":
+        return json.dumps({"scoped": True}), None, "ok" if status_raw == "failed" else status_raw
+    if job_name not in ("sync-corporate-actions", "sync-all"):
+        # Household-only jobs (backup paths, alert counts, etc.) must not leak details to PAN-limited tokens.
+        if job_name in ("backup", "evaluate-alerts", "deliver-alerts"):
+            return (
+                json.dumps({"scoped": True}),
+                "Job failed." if error_raw else None,
+                status_raw,
+            )
+        safe_summary = (
+            redact_text_keep_example(summary_raw)
+            if isinstance(summary_raw, str)
+            else summary_raw
+        )
+        safe_error = (
+            redact_text_keep_example(error_raw)[:240]
+            if isinstance(error_raw, str)
+            else error_raw
+        )
+        return safe_summary, safe_error, status_raw
+
+    parsed: dict[str, Any] | None = None
+    if isinstance(summary_raw, str) and summary_raw.strip():
+        try:
+            loaded = json.loads(summary_raw)
+            if isinstance(loaded, dict):
+                parsed = loaded
+        except ValueError:
+            parsed = None
+
+    new_summary = summary_raw
+    new_error = error_raw
+    new_status = status_raw
+
+    if job_name == "sync-corporate-actions":
+        if parsed is not None:
+            if "nse_ok" in parsed:
+                if parsed.get("nse_ok"):
+                    new_status = "ok"
+                    new_error = None
+                else:
+                    nse_err = parsed.get("nse_error")
+                    new_error = f"NSE download failed: {nse_err}" if nse_err else _scrub_restricted_ca_error(error_raw)
+            else:
+                scrubbed = _scrub_restricted_ca_error(error_raw) if isinstance(error_raw, str) else error_raw
+                new_error = scrubbed
+                if status_raw == "failed" and scrubbed is None:
+                    new_status = "ok"
+            clean_dict = _scrub_ca_summary_dict(parsed)
+            if parsed.get("nse_data_date") and not clean_dict.get("data_date"):
+                clean_dict["data_date"] = parsed["nse_data_date"]
+            new_summary = json.dumps(clean_dict)
+        elif isinstance(error_raw, str):
+            new_error = _scrub_restricted_ca_error(error_raw)
+            if status_raw == "failed" and new_error is None:
+                new_status = "ok"
+    elif job_name == "sync-all" and parsed is not None:
+        if isinstance(parsed.get("sync_corporate_actions"), dict):
+            copy = dict(parsed)
+            copy["sync_corporate_actions"] = _scrub_ca_summary_dict(
+                copy["sync_corporate_actions"]
+            )
+            new_summary = json.dumps(copy)
+
+    return new_summary, new_error, new_status
+
+
+def _scrub_restricted_data_health(
+    payload: dict[str, Any], conn: sqlite3.Connection, *, today: date
+) -> None:
+    """Scrub conditional BSE / proposer errors from Data Health and recompute summary counts."""
+    from chavanni.core.feeds.corporate_actions_sync import latest_nse_ca_ok
+
+    nse_ok_date, nse_ok_at = latest_nse_ca_ok(conn)
+    ca_feed_stale = False
+    feeds = payload.get("feeds")
+    if isinstance(feeds, list):
+        for f in feeds:
+            if isinstance(f, dict) and f.get("job_name") == "sync-corporate-actions":
+                err = f.get("last_error")
+                scrubbed = _scrub_restricted_ca_error(err) if isinstance(err, str) else err
+                f["last_error"] = scrubbed
+                if nse_ok_date is not None and (
+                    f.get("data_date") is None or nse_ok_date.isoformat() > str(f.get("data_date"))
+                ):
+                    f["data_date"] = nse_ok_date.isoformat()
+                    age = (today - nse_ok_date).days
+                    f["age_days"] = age
+                    limit = int(f.get("limit_days") or 4)
+                    f["stale"] = age > limit
+                    if nse_ok_at:
+                        f["last_success_at"] = nse_ok_at
+                if scrubbed is None and f.get("last_run_status") == "failed":
+                    f["last_run_status"] = "ok" if (f.get("last_success_at") or nse_ok_at) else None
+                ca_feed_stale = bool(f.get("stale", False))
+
+    items = payload.get("items")
+    if isinstance(items, list):
+        kept_items = []
+        for it in items:
+            if isinstance(it, dict) and it.get("key") == "feed_error:sync-corporate-actions":
+                scrubbed = _scrub_restricted_ca_error(it.get("detail"))
+                if scrubbed is None:
+                    continue
+                it = {**it, "detail": scrubbed}
+            elif (
+                isinstance(it, dict)
+                and it.get("key") == "feed_stale:sync-corporate-actions"
+                and not ca_feed_stale
+            ):
+                continue
+            kept_items.append(it)
+        payload["items"] = kept_items
+        summary = payload.get("summary")
+        if isinstance(summary, dict):
+            attention_count = len(kept_items)
+            summary["attention_count"] = attention_count
+            summary["all_clear"] = bool(not payload.get("empty") and attention_count == 0)
 
 
 BucketFilter = Literal["all", "mutual_funds", "stocks", "etfs", "equity", "nps", "fixed_gold"]
@@ -325,7 +563,25 @@ def _staleness_limits(conn, cfg: Config) -> dict[str, int]:
     return effective_staleness_days(conn, cfg)
 
 
-def _resolve_pan(ledger: Ledger, pan: str | None) -> str | None:
+def _resolve_pan_id_only(ledger: Ledger, pan_id: str | None) -> str | None:
+    """Resolve strictly by opaque `pan_id` (used by REST `/api/ext/*`; never labels or masked PANs)."""
+    if pan_id is None or not pan_id.strip():
+        return None
+    q = pan_id.strip().lower()
+    matches = [
+        p
+        for p, info in ledger.pans.items()
+        if info.pan_id and info.pan_id.lower() == q
+    ]
+    if len(matches) == 1:
+        resolved = matches[0]
+        if ledger.memo.get(_RESTRICTED_KEY) and resolved not in ledger.pans:
+            raise ValueError("Unknown pan_id.")
+        return resolved
+    raise ValueError("Unknown pan_id.")
+
+
+def _resolve_pan_any(ledger: Ledger, pan: str | None) -> str | None:
     """Resolve an exact, masked (******844H), or label-matched PAN to its canonical key.
 
     For a token limited to some PANs only those are in `ledger`, so asking for any other PAN, by
@@ -335,6 +591,9 @@ def _resolve_pan(ledger: Ledger, pan: str | None) -> str | None:
     if resolved is not None and ledger.memo.get(_RESTRICTED_KEY) and resolved not in ledger.pans:
         raise ValueError("That PAN is not available to this token.")
     return resolved
+
+
+_resolve_pan = _resolve_pan_any
 
 
 def _known_people_text(ledger: Ledger) -> str:
@@ -817,58 +1076,58 @@ def _nps_payload(inst: Any) -> dict[str, Any] | None:
         "tax_note": NPS_TAX_NOTE,
     }
 
-def create_mcp_server(
-    config: Config | None = None, *, ledger_cache: LedgerCache | None = None
-) -> MCPServer:
-    cfg = config or Config.load()
-    source = "sample" if cfg.sample_mode else "real"
-    mcp = MCPServer(
-        "Chavanni",
-        instructions=(
-            f"Read-only access to the {source} Chavanni data set. "
-            + (
-                "The CLI and MCP use the real installation unless --sample is passed."
-                if not cfg.sample_mode
-                else "Sample data only; the real installation is not read or changed."
-            )
-        ),
-    )
+@dataclasses.dataclass(frozen=True, slots=True)
+class ExtReadService:
+    """Shared read-only portfolio service backing both MCP read tools and `/api/ext/*` REST routes."""
 
-    def _tool(fn):
-        """Register a read tool whose anticipated validation errors reach the client."""
+    list_pans: Callable[..., list[dict[str, Any]]]
+    get_overview: Callable[..., dict[str, Any]]
+    get_data_health: Callable[..., dict[str, Any]]
+    get_holdings: Callable[..., dict[str, Any]]
+    get_unmatched_sales: Callable[..., dict[str, Any]]
+    get_lots: Callable[..., dict[str, Any]]
+    list_events: Callable[..., dict[str, Any]]
+    get_reconcile_status: Callable[..., list[dict[str, Any]]]
+    get_job_status: Callable[..., list[dict[str, Any]]]
+    get_corporate_action_feed: Callable[..., dict[str, Any]]
+    get_realized_gains: Callable[..., dict[str, Any]]
+    get_tax_harvesting: Callable[..., dict[str, Any]]
+    get_look_through: Callable[..., dict[str, Any]]
+    get_income_summary: Callable[..., dict[str, Any]]
 
-        @functools.wraps(fn)
-        def wrapped(*args, **kwargs):
-            try:
-                return fn(*args, **kwargs)
-            except ToolError:
-                raise
-            except (ValueError, PermissionError, KeyError) as exc:
-                raise ToolError(str(exc)) from exc
 
-        return mcp.tool()(wrapped)
-    # Over HTTP every request carries a token scope, set by the middleware. `create_http_mcp_asgi`
-    # turns this on; a request that reaches a tool without one is refused rather than served in full.
-    mcp.chavanni_require_token_scope = False  # type: ignore[attr-defined]
+def create_ext_read_service(
+    config_getter: Callable[[], Config],
+    scope_getter: Callable[[], TokenScope],
+    *,
+    pan_id_only: bool = False,
+) -> ExtReadService:
+    """Build the 14 shared `connect_ro`-only read handlers for an explicit `TokenScope`."""
+    get_cfg = config_getter
+
+    def _require_read_scope() -> TokenScope:
+        scope = scope_getter()
+        if scope is None:
+            raise PermissionError("This request is not authorised.")
+        if "read" not in scope.permissions:
+            raise PermissionError("This token does not have the 'read' permission.")
+        return scope
 
     def _open_ro():
-        if mcp.chavanni_require_token_scope and _TOKEN_SCOPE.get() is None:  # type: ignore[attr-defined]
-            raise PermissionError("This request is not authorised for any PAN.")
-        return connect_ro(cfg.db_path)
+        _require_read_scope()
+        return connect_ro(get_cfg().db_path)
+
+    def _resolve_pan(ledger: Ledger, pan: str | None) -> str | None:
+        if pan_id_only:
+            return _resolve_pan_id_only(ledger, pan)
+        return _resolve_pan_any(ledger, pan)
 
     def _ledger(conn, as_of: date | None = None) -> Ledger:
-        """Load the ledger, limited to the PANs the request's token may read (stdio: all)."""
-        shared = ledger_cache is not None
-        if ledger_cache is not None:
-            # Inside the web app, share the same cache (and invalidation) as /api endpoints.
-            ledger = ledger_cache.get(as_of)
-        else:
-            ledger = load_ledger(conn, as_of=as_of) if as_of is not None else load_ledger(conn)
-        scope = _TOKEN_SCOPE.get()
-        if scope is None or scope.allowed_pan_ids is None:
-            # MCP tools memoise derived indexes; give them a fresh memo so the cached Ledger is
-            # never changed by a read tool.
-            return dataclasses.replace(ledger, memo={}) if shared else ledger
+        """Load the ledger strictly via the read-only connection, limited to allowed PANs."""
+        ledger = load_ledger(conn, as_of=as_of) if as_of is not None else load_ledger(conn)
+        scope = _require_read_scope()
+        if scope.allowed_pan_ids is None:
+            return ledger
         wanted = set(scope.allowed_pan_ids)
         allowed = {
             str(r["pan"]) for r in conn.execute("SELECT pan, pan_id FROM pans") if str(r["pan_id"]) in wanted
@@ -897,7 +1156,6 @@ def create_mcp_server(
             memo={**restricted.memo, _OWNED_INSTRUMENTS_KEY: owned},
         )
 
-    @_tool
     def list_pans() -> list[dict[str, Any]]:
         """List household PANs (masked) with labels and active accounts."""
         conn = _open_ro()
@@ -919,6 +1177,7 @@ def create_mcp_server(
             )
             out.append(
                 {
+                    "pan_id": info.pan_id,
                     "masked_pan": mask_pan(p),
                     # Mask any PAN-shaped label before returning it.
                     "label": redact_text(info.label),
@@ -1003,7 +1262,6 @@ def create_mcp_server(
             )
         return out
 
-    @_tool
     def get_overview(
         pan: str | None = None,
         bucket: BucketFilter = "all",
@@ -1014,7 +1272,7 @@ def create_mcp_server(
         conn = _open_ro()
         try:
             ledger = _ledger(conn, eff_date)
-            staleness = _staleness_limits(conn, cfg)
+            staleness = _staleness_limits(conn, get_cfg())
         finally:
             conn.close()
         eff_pan = _resolve_pan(ledger, pan)
@@ -1170,7 +1428,6 @@ def create_mcp_server(
             ),
         }
 
-    @_tool
     def get_data_health(
         pan: str | None = None,
         bucket: BucketFilter = "all",
@@ -1191,7 +1448,7 @@ def create_mcp_server(
             payload = build_data_health(
                 ledger,
                 conn,
-                cfg,
+                get_cfg(),
                 pan=scope_pan,
                 pan_id=_pan_id_for(ledger, scope_pan),
                 bucket=bucket,
@@ -1200,11 +1457,12 @@ def create_mcp_server(
             )
             if eff_pan is None and ledger.memo.get(_RESTRICTED_KEY):
                 payload["scope"] = _family_scope(ledger)
+            if ledger.memo.get(_RESTRICTED_KEY):
+                _scrub_restricted_data_health(payload, conn, today=eff_date)
             return payload
         finally:
             conn.close()
 
-    @_tool
     def get_holdings(
         pan: str | None = None,
         bucket: BucketFilter = "all",
@@ -1215,7 +1473,7 @@ def create_mcp_server(
         conn = _open_ro()
         try:
             ledger = _ledger(conn, eff_date)
-            staleness = _staleness_limits(conn, cfg)
+            staleness = _staleness_limits(conn, get_cfg())
         finally:
             conn.close()
         eff_pan = _resolve_pan(ledger, pan)
@@ -1236,15 +1494,31 @@ def create_mcp_server(
                 reasons = [code for code in reasons if code != CORPORATE_ACTION_SIDE]
             return reasons, left_out_note(reasons)
 
-        def _fd_fields(inst_id: int) -> dict[str, str | None]:
-            inst = ledger.instruments.get(inst_id)
+        def _fd_fields(h) -> dict[str, str | None]:
+            inst = ledger.instruments.get(h.instrument_id)
             if inst is None or inst.kind != "fixed_deposit":
                 return {}
-            terms = deposit_terms(inst.metadata)
+            identity = deposit_terms(inst.metadata)
+            summary_fields = {}
+            terms = identity
+            if h.balance_only:
+                latest = max(
+                    (rep.cash_balances[(aid, h.instrument_id)] for aid in h.account_ids),
+                    key=lambda state: state.valuation_date or date.min,
+                )
+                terms = latest.fd_summary_terms
+                summary_fields = {
+                    "fd_tracking": "summary",
+                    "fd_as_of": latest.valuation_date.isoformat() if latest.valuation_date else None,
+                    "fd_opening_date": terms.get("opening_date"),
+                    "fd_reported_principal": terms.get("principal"),
+                    "fd_projected_maturity_value": terms.get("projected_maturity_value"),
+                }
             return {
-                "fd_reference_masked": masked_reference(terms.get("reference", "")),
+                "fd_reference_masked": masked_reference(identity.get("reference", "")),
                 "fd_rate_pct": terms.get("rate_pct"),
                 "fd_maturity_date": terms.get("maturity_date"),
+                **summary_fields,
             }
 
         return [
@@ -1254,7 +1528,7 @@ def create_mcp_server(
                 "isin": h.isin,
                 "kind": h.kind,
                 "bucket": h.bucket,
-                **_fd_fields(h.instrument_id),
+                **_fd_fields(h),
                 "amc": h.amc,
                 "category": h.category,
                 "sub_category": h.sub_category,
@@ -1356,7 +1630,6 @@ def create_mcp_server(
             for h in hs
         ]
 
-    @_tool
     def get_unmatched_sales(
         pan: str | None = None,
         bucket: BucketFilter = "all",
@@ -1388,7 +1661,6 @@ def create_mcp_server(
             for s in compute_unmatched_sales(ledger, pan=eff_pan, bucket=bucket)
         ]
 
-    @_tool
     def get_lots(
         pan: str | None = None,
         instrument_id: int | None = None,
@@ -1400,7 +1672,7 @@ def create_mcp_server(
         conn = _open_ro()
         try:
             ledger = _ledger(conn, eff_date)
-            staleness = _staleness_limits(conn, cfg)
+            staleness = _staleness_limits(conn, get_cfg())
         finally:
             conn.close()
         eff_pan = _resolve_pan(ledger, pan)
@@ -1509,7 +1781,6 @@ def create_mcp_server(
         out.sort(key=lambda r: (r["acq_date"] or r["recorded_on"] or "", r["instrument_name"]))
         return out
 
-    @_tool
     def list_events(
         pan: str | None = None,
         instrument_id: int | None = None,
@@ -1533,28 +1804,87 @@ def create_mcp_server(
         conn = _open_ro()
         try:
             ledger = _ledger(conn)
+            eff_pan = _resolve_pan(ledger, pan)
+            _require_instrument(ledger, instrument_id)
+            selected_events = []
+            skipped = 0
+            for ev in reversed(ledger.listed_events):
+                acc = ledger.accounts[ev.account_id]
+                if eff_pan and acc.owner_pan != eff_pan:
+                    continue
+                if instrument_id is not None and ev.instrument_id != instrument_id:
+                    continue
+                if ev_type_filter and ev.event_type.upper() != ev_type_filter:
+                    continue
+                if d_from and ev.trade_date < d_from:
+                    continue
+                if d_to and ev.trade_date > d_to:
+                    continue
+                if skipped < safe_offset:
+                    skipped += 1
+                    continue
+                selected_events.append(ev)
+                if len(selected_events) >= safe_limit:
+                    break
+
+            raw_rows_by_id: dict[int, Any] = {}
+            if selected_events:
+                ev_ids = [ev.id for ev in selected_events]
+                marks = ",".join("?" for _ in ev_ids)
+                for r in conn.execute(
+                    f"SELECT id, event_type, quantity, price, amount, fees, detail "
+                    f"FROM ledger_events WHERE id IN ({marks})",
+                    tuple(ev_ids),
+                ):
+                    raw_rows_by_id[int(r["id"])] = r
         finally:
             conn.close()
-        eff_pan = _resolve_pan(ledger, pan)
-        _require_instrument(ledger, instrument_id)
+
+        def _exact_detail_amount(det: dict[str, Any], key: str) -> str | None:
+            raw_v = det.get(key)
+            if raw_v is None or raw_v == "":
+                return None
+            try:
+                return plain_units(Decimal(str(raw_v)))
+            except Exception:  # noqa: BLE001
+                return str(raw_v)
+
         out = []
-        skipped = 0
-        for ev in reversed(ledger.listed_events):
+        for ev in selected_events:
             acc = ledger.accounts[ev.account_id]
             inst = ledger.instruments[ev.instrument_id]
-            if eff_pan and acc.owner_pan != eff_pan:
-                continue
-            if instrument_id is not None and ev.instrument_id != instrument_id:
-                continue
-            if ev_type_filter and ev.event_type.upper() != ev_type_filter:
-                continue
-            if d_from and ev.trade_date < d_from:
-                continue
-            if d_to and ev.trade_date > d_to:
-                continue
-            if skipped < safe_offset:
-                skipped += 1
-                continue
+            raw_row = raw_rows_by_id.get(ev.id)
+            if raw_row is not None:
+                raw_qty = Decimal(str(raw_row["quantity"]))
+                raw_px = Decimal(str(raw_row["price"]))
+                raw_amt = Decimal(str(raw_row["amount"]))
+                raw_fees = Decimal(str(raw_row["fees"]))
+                try:
+                    raw_detail = json.loads(str(raw_row["detail"] or "{}"))
+                    if not isinstance(raw_detail, dict):
+                        raw_detail = {}
+                except json.JSONDecodeError:
+                    raw_detail = {}
+                raw_ev_type = str(raw_row["event_type"])
+            else:
+                raw_qty = ev.quantity
+                raw_px = ev.price
+                raw_amt = ev.amount
+                raw_fees = ev.fees
+                raw_detail = ev.detail if isinstance(ev.detail, dict) else {}
+                raw_ev_type = ev.event_type
+
+            stored_facts = (
+                acquisition_facts(raw_ev_type, raw_detail, raw_amt, raw_fees)
+                if raw_ev_type in ACQUISITION_EVENTS
+                else KNOWN
+            )
+            acq_on_raw = (
+                raw_detail.get(ACQUIRED_ON_KEY)
+                if raw_ev_type in ACQUIRED_ON_EVENT_TYPES
+                else None
+            )
+            nps_sc = bool(raw_detail.get("nps_scheme_change"))
             out.append(
                 {
                     "id": ev.id,
@@ -1562,6 +1892,7 @@ def create_mcp_server(
                     "event_type": ev.event_type,
                     "instrument_id": ev.instrument_id,
                     "instrument_name": inst.name,
+                    "instrument_kind": inst.kind,
                     "account_label": format_account_label(acc.institution, acc.external_id, acc.kind),
                     "owner_pan": mask_pan(acc.owner_pan) if acc.owner_pan else None,
                     "quantity": f"{ev.quantity:.4f}",
@@ -1582,6 +1913,24 @@ def create_mcp_server(
                         else f"{to_paisa(ev.amount):.2f}"
                     ),
                     "fees": f"{to_paisa(ev.fees):.2f}",
+                    "exact_quantity": plain_units(raw_qty),
+                    "exact_price": plain_units(raw_px),
+                    "exact_amount": plain_units(raw_amt),
+                    "exact_fees": plain_units(raw_fees),
+                    "cost_known": stored_facts.cost_known,
+                    "acquired_known": stored_facts.acquired_known,
+                    "acquired_on": str(acq_on_raw) if acq_on_raw else None,
+                    "employee_amount": _exact_detail_amount(raw_detail, EPF_EMPLOYEE_KEY),
+                    "employer_amount": _exact_detail_amount(raw_detail, EPF_EMPLOYER_KEY),
+                    "voluntary_amount": _exact_detail_amount(raw_detail, "voluntary_amount"),
+                    "taxable_corpus": _exact_detail_amount(raw_detail, EPF_TAXABLE_CORPUS_KEY),
+                    "nps_charge": bool(raw_detail.get("nps_charge")),
+                    "nps_scheme_change": nps_sc,
+                    "nps_change_id": (
+                        str(raw_detail.get("change_id"))
+                        if nps_sc and raw_detail.get("change_id")
+                        else None
+                    ),
                     "source_kind": ev.source_kind,
                     "quality_reasons": (
                         []
@@ -1608,11 +1957,8 @@ def create_mcp_server(
                     ),
                 }
             )
-            if len(out) >= safe_limit:
-                break
         return out
 
-    @_tool
     def get_reconcile_status(pan: str | None = None, bucket: BucketFilter = "all") -> list[dict[str, Any]]:
         """Compare statement closing balances against computed FIFO holdings."""
         conn = _open_ro()
@@ -1649,25 +1995,149 @@ def create_mcp_server(
                     for pt in r.breakdown
                 ],
                 "note": r.note,
+                "corporate_action_hint": r.corporate_action_hint,
             }
             for r in compute_reconcile(ledger, pan=eff_pan, bucket=bucket)
         ]
 
-    @_tool
     def get_job_status(limit: int = 10) -> list[dict[str, Any]]:
         """Return recent sync and backup job runs."""
         safe_limit = _clamp_limit(limit, maximum=200)
+        scope = _require_read_scope()
         conn = _open_ro()
         try:
+            restricted = _restricted_allowed_pans(conn, scope) is not None
             rows = conn.execute(
                 "SELECT job_name, status, started_at, finished_at, summary, error FROM job_runs ORDER BY id DESC LIMIT ?",
                 (safe_limit,),
             ).fetchall()
         finally:
             conn.close()
-        return [dict(r) for r in rows]
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = dict(r)
+            if restricted:
+                item["summary"], item["error"], item["status"] = _scrub_restricted_job_row(
+                    str(item.get("job_name") or ""),
+                    item.get("summary"),
+                    item.get("error"),
+                    item.get("status"),
+                )
+                if isinstance(item.get("error"), str):
+                    item["error"] = redact_text_keep_example(item["error"])[:240]
+            out.append(item)
+        return out
 
-    @_tool
+    def get_corporate_action_feed(
+        isin: str | None = None,
+        symbol: str | None = None,
+        exchange: Literal["NSE", "BSE"] | None = None,
+        category: str | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        held_only: bool = True,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Read stored NSE/BSE corporate-action feed observations and coverage (read-only)."""
+        from chavanni.core.feeds.bse_bhavcopy import held_equity_instruments
+        from chavanni.core.feeds.corporate_actions_coverage import corporate_action_coverage
+        from chavanni.core.jobs import latest_feed_check, latest_feed_run
+
+        safe_limit = _clamp_limit(limit, maximum=500)
+        scope = _require_read_scope()
+        conn = _open_ro()
+        try:
+            allowed_pans = _restricted_allowed_pans(conn, scope)
+            restricted = allowed_pans is not None
+            held = held_equity_instruments(conn, allowed_pans=allowed_pans)
+            held_isins: set[str] = set()
+            for h in held:
+                held_isins.update(h.group_isins)
+
+            all_rows = conn.execute(
+                """
+                SELECT id, source, exchange, trade_date, ex_date, record_date, symbol, series,
+                       scrip_code, isin, new_isin, raw_purpose, event_category, prev_close,
+                       close_price, source_file, source_url, fetched_at
+                FROM corporate_action_feed
+                ORDER BY ex_date DESC, id DESC
+                """
+            ).fetchall()
+
+            # Apply PAN & held_only visibility restriction BEFORE filtering, counting, and pagination.
+            # Conditional BSE rows exist only because a share is held, so for restricted tokens
+            # they are restricted to that token's own held ISINs even when held_only=False.
+            visible: list[dict[str, Any]] = []
+            norm_isin = isin.strip().upper() if isin else None
+            norm_symbol = symbol.strip().upper() if symbol else None
+            norm_exch = exchange.strip().upper() if exchange else None
+            norm_cat = category.strip().lower() if category else None
+            norm_from = from_date.strip()[:10] if from_date else None
+            norm_to = to_date.strip()[:10] if to_date else None
+
+            for r in all_rows:
+                r_isin = str(r["isin"] or "").upper()
+                r_new_isin = str(r["new_isin"] or "").upper()
+                in_held = (bool(r_isin) and r_isin in held_isins) or (
+                    bool(r_new_isin) and r_new_isin in held_isins
+                )
+                if restricted and str(r["source"]) == "bse_bhavcopy" and not in_held:
+                    continue
+                if held_only and not in_held:
+                    continue
+                if norm_isin and r_isin != norm_isin and r_new_isin != norm_isin:
+                    continue
+                if norm_symbol and str(r["symbol"] or "").upper() != norm_symbol:
+                    continue
+                if norm_exch and str(r["exchange"] or "").upper() != norm_exch:
+                    continue
+                if norm_cat and str(r["event_category"] or "").lower() != norm_cat:
+                    continue
+                r_ex = str(r["ex_date"] or "")
+                if norm_from and r_ex < norm_from:
+                    continue
+                if norm_to and r_ex > norm_to:
+                    continue
+                visible.append(dict(r))
+
+            coverage = corporate_action_coverage(conn, allowed_pans=allowed_pans)
+            run = latest_feed_run(conn, "sync-corporate-actions")
+            check = latest_feed_check(conn, "sync-corporate-actions")
+            err_text = run.error
+            status_text = run.status
+            data_date_str = check.data_date.isoformat() if check.data_date else None
+            last_success_at = check.last_checked_at
+            if restricted:
+                from chavanni.core.feeds.corporate_actions_sync import latest_nse_ca_ok
+
+                nse_ok_date, nse_ok_at = latest_nse_ca_ok(conn)
+                if nse_ok_date is not None and (
+                    data_date_str is None or nse_ok_date.isoformat() > data_date_str
+                ):
+                    data_date_str = nse_ok_date.isoformat()
+                    if nse_ok_at:
+                        last_success_at = nse_ok_at
+                if err_text:
+                    scrubbed_err = _scrub_restricted_ca_error(err_text)
+                    if scrubbed_err is None:
+                        status_text = "ok" if (last_success_at or nse_ok_at) else None
+                    err_text = scrubbed_err
+            return {
+                "rows": visible[:safe_limit],
+                "total_count": len(visible),
+                "truncated": len(visible) > safe_limit,
+                "coverage": coverage,
+                "feed_status": {
+                    "last_run_at": run.last_run_at,
+                    "status": status_text,
+                    "error": err_text,
+                    "last_success_at": last_success_at,
+                    "data_date": data_date_str,
+                },
+            }
+        finally:
+            conn.close()
+
     def get_realized_gains(
         pan: str | None = None,
         fy: str | None = None,
@@ -1842,7 +2312,6 @@ def create_mcp_server(
             out["rows"] = merged_rows[:safe_limit]
         return out
 
-    @_tool
     def get_tax_harvesting(
         pan: str | None = None,
         fy: str | None = None,
@@ -1855,7 +2324,7 @@ def create_mcp_server(
         conn = _open_ro()
         try:
             ledger = _ledger(conn)
-            staleness = _staleness_limits(conn, cfg)
+            staleness = _staleness_limits(conn, get_cfg())
         finally:
             conn.close()
         eff_pan = _resolve_pan(ledger, pan)
@@ -2000,7 +2469,6 @@ def create_mcp_server(
         )
         return fam
 
-    @_tool
     def get_look_through(
         pan: str | None = None,
         bucket: BucketFilter = "all",
@@ -2020,7 +2488,7 @@ def create_mcp_server(
         conn = _open_ro()
         try:
             ledger = _ledger(conn, eff_date)
-            staleness = _staleness_limits(conn, cfg)
+            staleness = _staleness_limits(conn, get_cfg())
         finally:
             conn.close()
         eff_pan = _resolve_pan(ledger, pan)
@@ -2050,7 +2518,6 @@ def create_mcp_server(
         ]
         return payload
 
-    @_tool
     def get_income_summary(pan: str | None = None, fy: str | None = None) -> dict[str, Any]:
         """Return dividend, SGB coupon, and EPF/PPF interest summary for an Indian FY."""
         target_fy = _resolve_fy(fy)
@@ -2163,6 +2630,254 @@ def create_mcp_server(
             "rules_disclaimer": RULES_DISCLAIMER,
         }
 
+    return ExtReadService(
+        list_pans=list_pans,
+        get_overview=get_overview,
+        get_data_health=get_data_health,
+        get_holdings=get_holdings,
+        get_unmatched_sales=get_unmatched_sales,
+        get_lots=get_lots,
+        list_events=list_events,
+        get_reconcile_status=get_reconcile_status,
+        get_job_status=get_job_status,
+        get_corporate_action_feed=get_corporate_action_feed,
+        get_realized_gains=get_realized_gains,
+        get_tax_harvesting=get_tax_harvesting,
+        get_look_through=get_look_through,
+        get_income_summary=get_income_summary,
+    )
+
+
+def create_mcp_server(
+    config: Config | None = None,
+    *,
+    ledger_cache: LedgerCache | None = None,
+    config_getter: Callable[[], Config] | None = None,
+    read_only: bool = False,
+) -> MCPServer:
+    _ = ledger_cache  # Read tools always stay strictly on connect_ro (issue #212).
+    initial_cfg = config_getter() if config_getter is not None else (config or Config.load())
+    get_cfg = config_getter or (lambda: initial_cfg)
+    source = "sample" if initial_cfg.sample_mode else "real"
+    stdio_permissions = (
+        frozenset({"read"}) if read_only else frozenset({"read", "submit", "propose"})
+    )
+    mcp = MCPServer(
+        "Chavanni",
+        instructions=(
+            f"Access to the {source} Chavanni data set. Read tools are strictly read-only; "
+            "write tools (`submit_statement`, `propose_corporate_action`, "
+            "`propose_transaction_changes`) only queue items for owner approval in Inbox. "
+            + (
+                "The CLI and MCP use the real installation unless --sample is passed."
+                if not initial_cfg.sample_mode
+                else "Sample data only; the real installation is not read or changed."
+            )
+        ),
+    )
+
+    def _tool(fn):
+        """Register an MCP tool whose anticipated validation errors reach the client redacted."""
+
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except ToolError as exc:
+                raise ToolError(redact_text_keep_example(str(exc))) from exc
+            except (
+                ValueError,
+                PermissionError,
+                KeyError,
+                ReviewQueueError,
+                ReviewConflictError,
+                ReviewPayloadTooLargeError,
+            ) as exc:
+                raise ToolError(redact_text_keep_example(str(exc))) from exc
+
+        return mcp.tool()(wrapped)
+
+    # Over HTTP every request carries a token scope, set by the middleware. `create_http_mcp_asgi`
+    # turns this on; a request that reaches a tool without one is refused rather than served in full.
+    mcp.chavanni_require_token_scope = False  # type: ignore[attr-defined]
+
+    def _effective_scope() -> TokenScope:
+        scope = _TOKEN_SCOPE.get()
+        if scope is not None:
+            return scope
+        if mcp.chavanni_require_token_scope:  # type: ignore[attr-defined]
+            raise PermissionError("This request is not authorised.")
+        return TokenScope(
+            allowed_pan_ids=None,
+            token_id=None,
+            label="Local MCP (stdio)",
+            permissions=stdio_permissions,
+        )
+
+    def _require_any_permission(*required: str) -> TokenScope:
+        scope = _effective_scope()
+        if not any(perm in scope.permissions for perm in required):
+            needed = " or ".join(required)
+            raise PermissionError(
+                f"This MCP session does not have the '{needed}' permission."
+            )
+        return scope
+
+    def _open_rw_for_write(required_permission: str):
+        scope = _require_any_permission(required_permission)
+        conn = connect_rw(get_cfg().db_path)
+        if scope.token_id is not None:
+            fresh = recheck_mcp_token_write_permission(conn, scope.token_id, required_permission)
+            if fresh is None:
+                conn.close()
+                raise PermissionError(
+                    "This MCP token is no longer active, has been paused, or lacks the "
+                    f"'{required_permission}' permission."
+                )
+            scope = TokenScope(
+                allowed_pan_ids=fresh.allowed_pan_ids,
+                token_id=fresh.token_id,
+                label=fresh.label,
+                permissions=frozenset(fresh.permissions),
+                auto_apply_cas=fresh.auto_apply_cas,
+            )
+        return conn, scope
+
+    reads = create_ext_read_service(get_cfg, _effective_scope, pan_id_only=False)
+    for read_fn in (
+        reads.list_pans,
+        reads.get_overview,
+        reads.get_data_health,
+        reads.get_holdings,
+        reads.get_unmatched_sales,
+        reads.get_lots,
+        reads.list_events,
+        reads.get_reconcile_status,
+        reads.get_job_status,
+        reads.get_corporate_action_feed,
+        reads.get_realized_gains,
+        reads.get_tax_harvesting,
+        reads.get_look_through,
+        reads.get_income_summary,
+    ):
+        _tool(read_fn)
+
+    @_tool
+    def get_statement_schema() -> dict[str, Any]:
+        """Return the machine-readable `statement-v1` JSON Schema and valid examples."""
+        _require_any_permission("read", "submit")
+        return statement_v1_json_schema()
+
+    @_tool
+    def submit_statement(
+        statement: dict[str, Any],
+        retry_key: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Submit a `statement-v1` payload to the owner's Inbox review queue (never mutates ledger directly)."""
+        conn, scope = _open_rw_for_write("submit")
+        try:
+            producer = f"mcp_token:{scope.token_id}" if scope.token_id is not None else "mcp_stdio"
+            receipt = enqueue_statement(
+                conn,
+                statement=statement,
+                producer=producer,
+                producer_label=scope.label,
+                retry_key=retry_key,
+                title=title,
+                allowed_pan_ids=scope.allowed_pan_ids,
+                transcribed_by_agent=True,
+                token_id=scope.token_id,
+            )
+            return {
+                "submission_id": receipt.submission_id,
+                "state": receipt.state,
+                "deduplicated": receipt.deduplicated,
+            }
+        finally:
+            conn.close()
+
+    @_tool
+    def propose_corporate_action(
+        operations: list[dict[str, Any]],
+        evidence: dict[str, Any] | list[dict[str, Any]] | None = None,
+        choices: list[dict[str, Any]] | None = None,
+        retry_key: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Propose one or more corporate actions (e.g. split, bonus, demerger, merger, ISIN change) for owner review in Inbox."""
+        conn, scope = _open_rw_for_write("propose")
+        try:
+            producer = f"mcp_token:{scope.token_id}" if scope.token_id is not None else "mcp_stdio"
+            receipt = enqueue_change_set(
+                conn,
+                operations=operations,
+                producer=producer,
+                producer_label=scope.label,
+                evidence=evidence,
+                choices=choices,
+                retry_key=retry_key,
+                title=title,
+                token_id=scope.token_id,
+            )
+            return {
+                "submission_id": receipt.submission_id,
+                "state": receipt.state,
+                "deduplicated": receipt.deduplicated,
+            }
+        finally:
+            conn.close()
+
+    @_tool
+    def propose_transaction_changes(
+        changes: list[dict[str, Any]],
+        evidence: dict[str, Any] | list[dict[str, Any]] | None = None,
+        retry_key: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        """Propose bulk transaction edits or deletions for owner review in Inbox (max 200 rows per batch).
+
+        Never mutates the ledger directly; every change waits in Inbox -> Review with a full
+        before -> after preview (holdings, cash/FD/EPF/PPF balances, custom valuations, realized
+        gains and estimated tax).
+
+        Each entry in `changes` (1..200 items, unique `event_id`) must specify:
+        - `op`: `"transaction_edit"` or `"transaction_delete"`
+        - `event_id`: positive integer ID from `list_events`
+        - `expected`: snapshot of the current stored row with 6 mandatory fields (`event_type`,
+          `trade_date`, `quantity`, `price`, `amount`, `fees` as exact plain decimal strings from
+          `list_events` `exact_*` fields) plus optional detail fields (`cost_known`, `acquired_on`,
+          `employee_amount`, `employer_amount`, `voluntary_amount`, `taxable_corpus`)
+        - `reason` (optional): short explanation shown to the owner
+        - `changes` (required for `"transaction_edit"`): non-empty subset of the 12 editable fields
+          (`event_type`, `trade_date`, `quantity`, `price`, `amount`, `fees`, `cost_known`,
+          `acquired_on`, `employee_amount`, `employer_amount`, `voluntary_amount`,
+          `taxable_corpus`). Omitted fields stay unchanged; pass `""` or `null` to clear clearable
+          fields (`acquired_on`, `employee_amount`, `employer_amount`, `voluntary_amount`,
+          `taxable_corpus`).
+        """
+        conn, scope = _open_rw_for_write("propose")
+        try:
+            producer = f"mcp_token:{scope.token_id}" if scope.token_id is not None else "mcp_stdio"
+            receipt = enqueue_transaction_change_set(
+                conn,
+                changes=changes,
+                producer=producer,
+                producer_label=scope.label,
+                evidence=evidence,
+                retry_key=retry_key,
+                title=title,
+                allowed_pan_ids=scope.allowed_pan_ids,
+                token_id=scope.token_id,
+            )
+            return {
+                "submission_id": receipt.submission_id,
+                "state": receipt.state,
+                "deduplicated": receipt.deduplicated,
+            }
+        finally:
+            conn.close()
+
     # Validate argument names before Pydantic drops unknown fields, so the error names valid ones.
     original_call_tool = mcp.call_tool
 
@@ -2177,10 +2892,15 @@ def create_mcp_server(
             unknown = sorted(set(arguments or {}) - set(props))
             if unknown:
                 raise ToolError(
-                    f"Unknown argument(s) for {name}: {', '.join(unknown)}. "
-                    f"Valid arguments: {', '.join(props)}."
+                    redact_text_keep_example(
+                        f"Unknown argument(s) for {name}: {', '.join(unknown)}. "
+                        f"Valid arguments: {', '.join(props)}."
+                    )
                 )
-        return await original_call_tool(name, arguments, context)
+        try:
+            return await original_call_tool(name, arguments, context)
+        except ToolError as exc:
+            raise ToolError(redact_text_keep_example(str(exc))) from exc
 
     mcp.call_tool = strict_call_tool  # type: ignore[method-assign]
     return mcp
@@ -2194,9 +2914,24 @@ class BearerTokenMcpMiddleware:
     WebSocket or other route, and nothing but an authenticated HTTP request may reach the tools.
     """
 
-    def __init__(self, app: Any, config: Config) -> None:
+    def __init__(
+        self,
+        app: Any,
+        config: Config | None = None,
+        *,
+        config_getter: Callable[[], Config] | None = None,
+    ) -> None:
         self.app = app
-        self.config = config
+        if config_getter is not None:
+            self._config_getter = config_getter
+        elif config is not None:
+            self._config_getter = lambda: config
+        else:
+            raise ValueError("Either config or config_getter must be provided.")
+
+    @property
+    def config(self) -> Config:
+        return self._config_getter()
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] == "lifespan":
@@ -2208,7 +2943,8 @@ class BearerTokenMcpMiddleware:
                 await send({"type": "websocket.close", "code": 1008})
             return
 
-        source = b"sample" if self.config.sample_mode else b"real"
+        cfg = self._config_getter()
+        source = b"sample" if cfg.sample_mode else b"real"
         original_send = send
 
         async def send_with_source(message: dict[str, Any]) -> None:
@@ -2220,14 +2956,18 @@ class BearerTokenMcpMiddleware:
             await original_send(message)
 
         send = send_with_source
-        headers = {k.lower(): v for k, v in scope.get("headers", [])}
-        auth_hdr = headers.get(b"authorization", b"").decode("latin1")
-        token = ""
-        if auth_hdr.lower().startswith("bearer "):
-            token = auth_hdr[7:].strip()
+        token, auth_state = extract_bearer_token(scope)
+        if auth_state == "duplicate":
+            await self._send_json(
+                send,
+                401,
+                {"error": "Duplicate Authorization headers are not permitted."},
+                extra_headers=[(b"www-authenticate", b"Bearer")],
+            )
+            return
 
         token_check: McpTokenCheck | None = None
-        conn_ro = connect_ro(self.config.db_path)
+        conn_ro = connect_ro(cfg.db_path)
         try:
             settings = get_app_settings(conn_ro)
             if settings.get("mcp_http_enabled", "true") != "true":
@@ -2253,8 +2993,19 @@ class BearerTokenMcpMiddleware:
             )
             return
 
+        if token_check.paused:
+            await self._send_json(
+                send,
+                403,
+                {
+                    "error": "This MCP Bearer token is paused. Resume it in Chavanni Settings -> "
+                    "Connected apps & AI (or with `chavanni mcp-token resume`)."
+                },
+            )
+            return
+
         if token_check.needs_touch:
-            conn_rw = connect_rw(self.config.db_path)
+            conn_rw = connect_rw(cfg.db_path)
             try:
                 touch_mcp_token(conn_rw, token_check.token_id)
             finally:
@@ -2263,7 +3014,15 @@ class BearerTokenMcpMiddleware:
         # Normalize mounted sub-path "" -> "/" for Starlette Streamable HTTP route
         if not scope.get("path"):
             scope = dict(scope, path="/")
-        reset = _TOKEN_SCOPE.set(TokenScope(allowed_pan_ids=token_check.allowed_pan_ids))
+        reset = _TOKEN_SCOPE.set(
+            TokenScope(
+                allowed_pan_ids=token_check.allowed_pan_ids,
+                token_id=token_check.token_id,
+                label=token_check.label,
+                permissions=frozenset(token_check.permissions),
+                auto_apply_cas=token_check.auto_apply_cas,
+            )
+        )
         try:
             await self.app(scope, receive, send)
         finally:
@@ -2288,19 +3047,27 @@ class BearerTokenMcpMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-def create_http_mcp_asgi(config: Config, mcp_server: MCPServer) -> BearerTokenMcpMiddleware:
+def create_http_mcp_asgi(
+    config: Config | None,
+    mcp_server: MCPServer,
+    *,
+    config_getter: Callable[[], Config] | None = None,
+) -> BearerTokenMcpMiddleware:
     """Create a Bearer-authenticated Streamable HTTP ASGI app for /mcp.
 
     Serving `mcp_server` over HTTP makes its tools refuse any request that has no token scope.
     """
+    from chavanni.web.request_limits import MCP_REQUEST_LIMIT
+
     mcp_server.chavanni_require_token_scope = True  # type: ignore[attr-defined]
     inner = mcp_server.streamable_http_app(
         streamable_http_path="/",
         stateless_http=True,
         json_response=True,
+        max_request_body_size=MCP_REQUEST_LIMIT,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
-    return BearerTokenMcpMiddleware(inner, config)
+    return BearerTokenMcpMiddleware(inner, config, config_getter=config_getter)
 
 
 def _recover_mcp_config(config: Config | None) -> Config:
@@ -2328,10 +3095,10 @@ def _say_data_source(config: Config) -> None:
         )
 
 
-def run_mcp_stdio(config: Config | None = None) -> None:
+def run_mcp_stdio(config: Config | None = None, *, read_only: bool = False) -> None:
     cfg = _recover_mcp_config(config)
     _say_data_source(cfg)
-    server = create_mcp_server(cfg)
+    server = create_mcp_server(cfg, read_only=read_only)
     server.run(transport="stdio")
 
 

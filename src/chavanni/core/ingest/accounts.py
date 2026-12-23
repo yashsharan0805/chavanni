@@ -975,7 +975,7 @@ def validate_linked_account_pans(
 
 
 REAL_STATEMENT_SOURCES = frozenset(
-    {"cas_cams", "cas_kfintech", "cas_cdsl", "cas_nsdl", "cdsl_dpc9"}
+    {"cas_cams", "cas_kfintech", "cas_mfcentral", "cas_cdsl", "cas_nsdl", "cdsl_dpc9"}
 )
 PLACEHOLDER_ACCOUNT_NAMES = frozenset(
     {"SOA-MF", "SOAMF", "DEMAT", "CDSL-DEMAT", "ZERODHA-PRIMARY", "MANUAL"}
@@ -1228,7 +1228,7 @@ def resolve_account(
     person_pan = chosen or detected
     user_chosen = bool(chosen and chosen != (detected or ""))
     if (
-        source_kind == "chavanni_csv"
+        source_kind in ("chavanni_csv", "statement_v1")
         and (inst_kind or "").strip().lower() == "mutual_fund"
         and person_pan
         and str(acc.external_id or "").strip()

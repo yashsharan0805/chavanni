@@ -72,7 +72,7 @@ _FOREIGN_KEYS = re.compile(r"\APRAGMA\s+(?:\w+\s*\.\s*)?foreign_keys\b", re.IGNO
 FINGERPRINT_SUFFIX = ".fingerprint"
 _BACKUP_NAME = re.compile(r"\Achavanni-v(\d+)-to-v(\d+)-")
 _UPSTREAM_SIGNIN_MIGRATION = "002_start_signin_and_passkey_rp_id.sql"
-_FD_ASSIGNMENTS_MIGRATION = "007_fixed_deposit_assignments.sql"
+_FD_ASSIGNMENTS_MIGRATION = "008_fixed_deposit_assignments.sql"
 # How long the migration connection waits for another connection's lock (busy timeout).
 LOCK_TIMEOUT_SECONDS = 5.0
 

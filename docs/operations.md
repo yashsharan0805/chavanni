@@ -4,7 +4,7 @@
 
 | Path | Contents |
 | --- | --- |
-| `~/.local/share/chavanni/` (`CHAVANNI_DATA_DIR`) | `chavanni.db` + SQLite WAL sidecars, `imports/`, `backups/`, `locks/`, `sample/`, `active-mode` |
+| `~/.local/share/chavanni/` (`CHAVANNI_DATA_DIR`) | `chavanni.db` + SQLite WAL sidecars, `imports/`, `backups/`, `locks/`, `logs/` (including `desktop.log` for the desktop app), `sample/`, `active-mode` |
 | `~/.config/chavanni/` (`CHAVANNI_CONFIG_DIR`) | `config.toml`, `master.key`, `installation_id`, optional `chavanni.env` for systemd |
 
 Folders are created `0700` and files `0600`. Every CLI command sets a `077` umask, and startup removes group/other permissions from Chavanni-owned files under the database, config, `imports/`, `backups/`, and `locks/` without changing the owner's permissions or touching unrelated files. Files owned by another user are reported, not modified. An empty or whitespace-only `CHAVANNI_DATA_DIR` or `CHAVANNI_CONFIG_DIR` is refused instead of silently using defaults.
@@ -24,6 +24,7 @@ cookie_secure = true            # CHAVANNI_COOKIE_SECURE=0/1
 [staleness_days]
 cas_cams = 35
 cas_kfintech = 35
+cas_mfcentral = 35
 zerodha_tradebook = 35
 cdsl_dpc9 = 35
 chavanni_csv = 90
@@ -35,14 +36,14 @@ mf_portfolios = 40
 | Section | Key | Default | Editable in Settings |
 | --- | --- | --- | --- |
 | `[web]` | `hostname`, `rp_id`, `rp_name`, `allowed_origins`, `cookie_secure` | `localhost`, hostname, `Chavanni`, localhost origins, `true` | No — config/env only; restart required (passkey, cookie and origin settings) |
-| `[staleness_days]` | `cas_cams`, `cas_kfintech` | `35` | Yes — one CAS statements field applies to both sources when saved |
+| `[staleness_days]` | `cas_cams`, `cas_kfintech`, `cas_mfcentral` | `35` | Yes — one CAS statements field applies to all three sources when saved |
 | `[staleness_days]` | `zerodha_tradebook`, `cdsl_dpc9` | `35` | Yes — one broker & depository statements field applies to both sources when saved |
 | `[staleness_days]` | `chavanni_csv` | `90` | Yes — Chavanni CSV |
 | `[staleness_days]` | `amfi_nav` | `3` | Yes — AMFI NAV feed |
 | `[staleness_days]` | `nse_bhavcopy` | `4` | Yes — NSE Bhavcopy |
 | `[staleness_days]` | `mf_portfolios` | `40` | Yes — MF portfolio disclosures |
 
-Config-only per-source values are honored while no Settings value is saved for that group. Saving a grouped Settings field writes the same value for every source in the group.
+Config-only per-source values are honored while no Settings value is saved for that group. Saving a grouped Settings field writes the same value for every source in the group. When running locally via `chavanni start`, `[web]` host/origin/cookie overrides are applied in memory only and do not modify `config.toml`.
 
 ## What leaves your machine
 
@@ -54,6 +55,7 @@ Your ledger, statements, and PANs stay local. Chavanni downloads public market d
 | NSE archives (`nsearchives.nseindia.com`, `niftyindices.com`) | `sync-bhavcopy`, `sync-equity-metadata`; immediate refresh after adding an unpriced stock/ETF/SGB | Daily bhavcopy and index constituents | No |
 | Protean CRA (`www.npscra.proteantech.in`) | **Off by default.** Only after enabling NPS NAV download: `sync-nav`/`sync-all` for held NPS schemes, `sync-nps-nav`, and immediate refresh after adding an unpriced NPS scheme | Public daily `NAV_File_DDMMYYYY.zip` | No |
 | GitHub | `sync-mf-portfolios`, `sync-historical-nav`; immediate refresh after adding an unpriced fund/ETF | Public `india-mutual-funds-info` and `historical-mf-data` archives | No |
+| GitHub Releases (`api.github.com`) | Desktop app update check (once every 24 hours, or when clicking **Check for updates**); disabled in sample mode or via `CHAVANNI_NO_UPDATE_CHECK=1` | `GET /repos/shantanugoel/chavanni/releases/latest` | No |
 | mfapi.in | `sync-benchmark` | Fixed Nifty 50 proxy scheme `120716` | No |
 | Yahoo Finance | `sync-benchmark` fallback; per-holding history if enabled | `^NSEI`, or held tickers | Only with per-holding lookups |
 | **mfapi.in** | `sync-historical-nav` (also `sync-all` and post-import refresh) | **AMFI scheme code of each held fund/ETF** | **Yes**, unless per-holding lookups are off |
@@ -71,7 +73,7 @@ URLs and API filters identify a PAN only by the opaque `pan_id` from `/api/meta`
 
 ## Scheduled jobs and prices
 
-Job times and enablement live in **Settings → Sync & Backups** as IST cron expressions in the database. `chavanni scheduler` is the only scheduler (Compose `scheduler` service or `chavanni-scheduler.service`); there are no cron timers.
+Job times and enablement live in **Settings → Sync & Backups** as IST cron expressions in the database. For server deployments, `chavanni scheduler` is the only scheduler (Compose `scheduler` service or `chavanni-scheduler.service`); there are no cron timers. For local desktop use, `chavanni start` runs the scheduler inside the app's lifecycle automatically.
 
 - **Impossible schedules are refused** if they cannot run within eight years (for example `0 0 30 2 *`); 29 February is accepted.
 - **Missed runs catch up once.** On startup each enabled job whose scheduled time passed since its last success runs once, one after another. Changing a time to one already passed today does not trigger immediately. A queued or running job is not duplicated.
@@ -89,6 +91,7 @@ Backups live under `<data_dir>/backups/`:
 | `daily/`, `monthly/` | `chavanni run backup` or scheduler | 14 daily, 12 monthly |
 | optional second folder (`backup_second_dir`) | same backup job, copied after the local copy | 14 daily, 12 monthly; only files this installation wrote are pruned |
 | `pre-migration/` | `chavanni migrate` or a service upgrading schema | all |
+| `pre-upgrade/` | desktop app starting on a newer version | all |
 | `pre-restore/` | `chavanni restore` | all |
 
 Local copies use SQLite's online backup API and pass `PRAGMA integrity_check`. Daily, monthly, and second-folder copies are **database only** — they do not include the master key (so saved CAS passwords will not work), `config.toml`, or raw statements. Use an encrypted full backup to move or fully recover those.
@@ -161,7 +164,7 @@ Passkeys depend on the WebAuthn relying party (`localhost` or the configured hos
 
 ## Security and access
 
-- **Passkeys and recovery:** WebAuthn passkeys with a one-time 128-bit base32 recovery key (stored as a scrypt hash). Recovery login grants a restricted session that can register a replacement passkey. Without a full session, registration needs a 15-minute single-use `chavanni auth bootstrap` token. Only one unused recovery key exists at a time.
+- **Passkeys and recovery:** WebAuthn passkeys with a one-time 128-bit base32 recovery key (stored as a scrypt hash). Recovery login grants a restricted session that can register a replacement passkey. Without a full session, registration needs a 15-minute single-use `chavanni auth bootstrap` token in `chavanni web` mode. In local desktop mode (`chavanni start`), sign-in uses a short-lived local loopback handoff and passkeys are optional. Only one unused recovery key exists at a time.
 - **Sessions:** only SHA-256 session hashes are stored. Settings lists active sessions and can sign out one or all others. Removing a passkey signs out all other sessions. The cookie is `__Host-chavanni_session` (`Secure; HttpOnly; SameSite=Strict` with `CHAVANNI_COOKIE_SECURE=1`); full sessions last 7 days. Unsafe methods enforce `Sec-Fetch-Site`/`Origin`/`Referer` checks.
 - **Brute-force slowing:** wrong recovery keys and bootstrap tokens are rate limited per address and globally: from the 5th failure per address (25th overall), each failure adds a wait doubling from 30 s to 15 min, returning `429` with `Retry-After` even for a correct secret during the wait. Counters are in memory in one web process; a second web server on the same data folder refuses to start. The owner can still create a session from a host shell or restart the server.
 - **Proxy trust:** Compose sets `CHAVANNI_FORWARDED_ALLOW_IPS="*"`, so uvicorn trusts the leftmost `X-Forwarded-For` value for per-address limits. Use a proxy that overwrites the header (Caddy does) or narrow `CHAVANNI_FORWARDED_ALLOW_IPS` to the proxy addresses. The global limit still applies.

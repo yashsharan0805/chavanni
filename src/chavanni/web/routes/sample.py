@@ -25,16 +25,50 @@ def _ledger_version(ctx) -> str:
         return ""
 
 
+def _review_queue_status(ctx) -> tuple[int, str]:
+    try:
+        from chavanni.core.db.connect import connect_ro
+        from chavanni.core.review_queue import queue_status
+
+        conn = connect_ro(ctx.config.db_path)
+        try:
+            return queue_status(conn)
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return 0, ""
+
+
+def _alerts_status(ctx) -> tuple[int, str]:
+    try:
+        from chavanni.core.alerts import alerts_status
+        from chavanni.core.db.connect import connect_ro
+
+        conn = connect_ro(ctx.config.db_path)
+        try:
+            return alerts_status(conn)
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return 0, ""
+
+
 def _response(controller: DataModeController) -> DataModeResponse:
     ctx = controller.pin()
     try:
         mode = ctx.mode
+        pending_count, queue_ver = _review_queue_status(ctx)
+        active_alerts, alerts_ver = _alerts_status(ctx)
         return DataModeResponse(
             data_mode=mode,
             sample_database_path=(
                 str(sample_config(controller.real_config).db_path) if mode == "sample" else None
             ),
             ledger_version=_ledger_version(ctx),
+            pending_review_count=pending_count,
+            review_queue_version=queue_ver,
+            active_alert_count=active_alerts,
+            alerts_version=alerts_ver,
         )
     finally:
         controller.unpin(ctx)

@@ -109,6 +109,7 @@ PACK_FILES = (
 _SOURCE_LABELS = {
     "cas_cams": "CAMS MF CAS",
     "cas_kfintech": "KFintech MF CAS",
+    "cas_mfcentral": "MFCentral MF CAS",
     "cas_nsdl": "NSDL Demat CAS",
     "cas_cdsl": "CDSL Demat CAS",
     "zerodha_tradebook": "Zerodha tradebook",

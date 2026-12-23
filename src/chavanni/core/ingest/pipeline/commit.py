@@ -57,6 +57,7 @@ from chavanni.core.ingest.models import (
 from chavanni.core.ingest.pipeline.common import (
     CHAVANNI_CSV_SOURCE,
     MAPPED_SOURCE,
+    STATEMENT_V1_SOURCE,
     VALID_CONFLICT_RESOLUTIONS,
     VALID_QUESTION_ANSWERS,
     _active_events_for_dedup,
@@ -466,6 +467,7 @@ def commit_import(
     depository_answers: Mapping[str, str] | None = None,
     account_overrides: Mapping[str, int] | None = None,
     force_reparse: bool = False,
+    extra_summary: Mapping[str, object] | None = None,
 ) -> ImportResult:
     """Atomically commit a previewed import in one BEGIN IMMEDIATE transaction."""
     if preview.export_archive is not None:
@@ -503,6 +505,7 @@ def commit_import(
             group_answers=group_answers,
             account_overrides=overrides,
             force_reparse=force_reparse,
+            extra_summary=extra_summary,
         )
 
     from chavanni.core.data_mode import guard_sample_write
@@ -536,6 +539,7 @@ def _import_transaction(
     capture_live: bool = True,
     origin_of: Callable[[int], str] | None = None,
     expected_snapshots: Mapping[str, GroupSnapshot] | None = None,
+    extra_summary: Mapping[str, object] | None = None,
 ) -> _RunOutcome:
     """Write one import inside the caller's transaction and run group snapshot validation.
 
@@ -627,6 +631,10 @@ def _import_transaction(
         "warnings": preview.warnings,
         "ledger_id_floor": _ledger_id_floor(existing_imp, ledger_end),
     }
+    if preview.transcribed_by_agent:
+        summary["transcribed_by_agent"] = True
+    if extra_summary:
+        summary.update(extra_summary)
 
     if existing_imp is not None:
         import_file_id = int(existing_imp["id"])
@@ -773,7 +781,7 @@ def _import_transaction(
                 ),
             )
 
-    if preview.source_kind in (CHAVANNI_CSV_SOURCE, MAPPED_SOURCE):
+    if preview.source_kind in (CHAVANNI_CSV_SOURCE, STATEMENT_V1_SOURCE, MAPPED_SOURCE):
         numbered = number_repeated_rows([d.event for d in preview.diff_events], account_ids)
         preview = replace(
             preview,
@@ -1460,7 +1468,11 @@ def _import_transaction(
             },
             force_reparse=force_reparse,
         )
-        if preview.column_mapping:
+        is_recipe_import = preview.recipe is not None or (
+            isinstance(preview.column_mapping, dict)
+            and bool(preview.column_mapping.get("used_recipe"))
+        )
+        if preview.column_mapping and not is_recipe_import:
             from chavanni.core.ingest.parsers.mapped import save_mapping
 
             save_mapping(conn, import_file_id, preview.column_mapping)
@@ -1813,7 +1825,11 @@ def _store_commit(
                 beside[str(d.row_index)] = sorted(origins)
     content = {
         "statement": statement_to_json(
-            preview.accounts, preview.instruments, events, preview.snapshots
+            preview.accounts,
+            preview.instruments,
+            events,
+            preview.snapshots,
+            transcribed_by_agent=preview.transcribed_by_agent,
         ),
         "mapping": preview.column_mapping,
         "account_ids": dict(account_ids),

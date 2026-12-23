@@ -1,0 +1,44 @@
+schema_version = 1
+id = "upstox_equity_tradebook"
+name = "Upstox — Equity Tradebook"
+broker = "Upstox"
+report_name = "Equity Tradebook"
+status = "community"
+file_kind = "csv"
+kind = "shares_etf"
+default_account = "Upstox"
+download_hint = "Upstox -> Reports -> Tradebook -> Equity (CSV)"
+columns = [
+  "Trade Date",
+  "Trade Time",
+  "Scrip Name",
+  "ISIN",
+  "Exchange",
+  "Segment",
+  "Side",
+  "Quantity",
+  "Price",
+  "Trade Value",
+  "Trade Num",
+]
+fields = [
+  "date",
+  "ignore",
+  "name",
+  "isin",
+  "ignore",
+  "ignore",
+  "type",
+  "quantity",
+  "price",
+  "amount",
+  "transaction_id",
+]
+date_order = "dmy"
+type_source = "column"
+amount_basis = "before_charges"
+charges_are_credits = false
+
+[words]
+BUY = "buy"
+SELL = "sell"

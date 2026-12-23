@@ -10,9 +10,9 @@ import uuid
 from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND
+from chavanni.core.ledger.cash import FIXED_DEPOSIT_KIND, is_summary_deposit
 from chavanni.core.ledger.mutations import (
     _append_user_reversal,
     append_event_copy,
@@ -20,7 +20,10 @@ from chavanni.core.ledger.mutations import (
 )
 from chavanni.core.ledger.user_actions import record_user_action
 
-# 1 year + 30-day grace so annual-interest FDs aren't flagged on the day interest is due or on leap years.
+if TYPE_CHECKING:
+    from chavanni.core.ledger.models import Ledger, LedgerEvent
+
+# Allow one year plus a grace period between interest credits or balance snapshots.
 FD_STALE_INTEREST_DAYS = 395
 
 _ACTIVE_EVENT_EXISTS = """
@@ -133,7 +136,7 @@ def summary_terms(row: Mapping[str, str], *, as_of: date) -> dict[str, str]:
     return terms
 
 
-def bank_event_basis(basis: str, detail: Mapping[str, Any]) -> str:
+def fd_event_basis(basis: str, detail: Mapping[str, Any]) -> str:
     if "fd_summary_terms" in detail:
         return f"{basis}:{json.dumps(detail['fd_summary_terms'], sort_keys=True)}"
     return basis
@@ -301,10 +304,10 @@ def fd_balance_estimate_reason(
     inst = ledger.instruments.get(instrument_id)
     if inst is None or inst.kind != FIXED_DEPOSIT_KIND:
         return None
-    terms = deposit_terms(inst.metadata)
-    if terms.get("tracking") == "summary":
-        return None
     cut = as_of or ledger.as_of
+    if is_summary_deposit(inst.kind, inst.metadata):
+        return _snapshot_estimate_reason(ledger, instrument_id, pan=pan, cut=cut)
+    terms = deposit_terms(inst.metadata)
     maturity_str = terms.get("maturity_date")
     if maturity_str:
         try:
@@ -448,3 +451,36 @@ def saved_deposit_assignments(conn: sqlite3.Connection, file_sha: str) -> dict[t
             index = int(tail)
         assignments[(int(row["account_id"]), index)] = row
     return assignments
+
+
+def _snapshot_estimate_reason(
+    ledger: Ledger, instrument_id: int, *, pan: str | None, cut: date,
+) -> str | None:
+    latest: dict[int, LedgerEvent] = {}
+    for event in ledger.events:
+        if event.instrument_id != instrument_id or event.event_type != "VALUATION" or event.trade_date > cut:
+            continue
+        account = ledger.accounts.get(event.account_id)
+        if account is None or account.status == "superseded" or account.superseded_by is not None:
+            continue
+        if pan and account.owner_pan != pan:
+            continue
+        current = latest.get(event.account_id)
+        if current is None or (event.trade_date, event.id) > (current.trade_date, current.id):
+            latest[event.account_id] = event
+
+    stale_dates = []
+    for snapshot in latest.values():
+        if snapshot.amount <= 0:
+            continue
+        maturity = snapshot.detail.get("fd_summary_terms", {}).get("maturity_date")
+        if maturity and maturity < cut.isoformat():
+            return (
+                f"Maturity date ({maturity}) has passed and the last statement shows an open balance. "
+                "Upload a new bank balance."
+            )
+        if (cut - snapshot.trade_date).days >= FD_STALE_INTEREST_DAYS:
+            stale_dates.append(snapshot.trade_date)
+    if stale_dates:
+        return f"The bank balance dated {min(stale_dates).isoformat()} may be out of date. Upload a new bank balance."
+    return None

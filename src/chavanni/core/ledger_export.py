@@ -71,6 +71,7 @@ from chavanni.core.ledger.user_actions import (
 from chavanni.core.settings import ALLOWED_SETTING_KEYS, normalize_setting_value
 
 MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+COMPATIBLE_ARCHIVE_SCHEMA_VERSIONS: frozenset[int] = frozenset({1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION})
 EXPORT_MARKER_PREFIX = "imported_ledger_export:"
 _ARCHIVE_EVENT_TYPES = ALLOWED_EVENT_TYPES | {"REVERSAL"}
 _ARCHIVE_INSTRUMENT_KINDS = ALLOWED_KINDS | {"benchmark"}
@@ -84,6 +85,7 @@ _TABLE_ORDER: dict[str, str] = {
     "import_file_coverage": "import_file_id, account_id",
     "skipped_conflicts": "id",
     "column_mappings": "id",
+    "broker_recipes": "id",
     "statement_snapshots": "id",
     "statement_account_lists": "id",
     "prices": "instrument_id, as_of, source",
@@ -118,6 +120,10 @@ _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "column_mappings": (
         "column_mappings.csv",
         TABLE_COLUMNS["column_mappings.csv"],
+    ),
+    "broker_recipes": (
+        "broker_recipes.csv",
+        TABLE_COLUMNS["broker_recipes.csv"],
     ),
     "statement_snapshots": (
         "statement_snapshots.csv",
@@ -568,8 +574,7 @@ def _parse_manifest(zf: zipfile.ZipFile) -> tuple[int, str, str, int, int]:
             f"The ledger archive was written for schema version {schema_version}, which is newer "
             f"than this version of Chavanni supports ({SCHEMA_VERSION}). Nothing was saved."
         )
-    # Fork v2 archives contain FD assignments with the same archive tables and columns.
-    if schema_version not in (1, 2, SCHEMA_VERSION):
+    if schema_version not in COMPATIBLE_ARCHIVE_SCHEMA_VERSIONS:
         raise IngestionError(
             f"The ledger archive was written for schema version {schema_version}; this version "
             f"reads schema version {SCHEMA_VERSION}. Export it again with this version. Nothing was saved."
@@ -628,8 +633,8 @@ def parse_ledger_export(raw_bytes: bytes) -> ExportArchive:
                     f"The ledger archive expands to more than {MAX_UNCOMPRESSED_BYTES // (1024 * 1024)} MB; "
                     "it was refused. Nothing was saved."
                 )
-        missing_files = sorted(ARCHIVE_FILES - names)
-        if missing_files:
+        if MANIFEST_FILE not in names:
+            missing_files = sorted(ARCHIVE_FILES - names)
             raise IngestionError(
                 "The ledger archive is missing file(s): "
                 + ", ".join(missing_files)
@@ -637,8 +642,20 @@ def parse_ledger_export(raw_bytes: bytes) -> ExportArchive:
             )
         try:
             version, exported_at, schema_version, commit_seq, action_seq = _parse_manifest(zf)
+            schema_version_int = int(schema_version)
+            optional_files = {"broker_recipes.csv"} if schema_version_int < 3 else set()
+            missing_files = sorted((ARCHIVE_FILES - optional_files) - names)
+            if missing_files:
+                raise IngestionError(
+                    "The ledger archive is missing file(s): "
+                    + ", ".join(missing_files)
+                    + ". It may be damaged or from another program."
+                )
             tables: dict[str, list[dict[str, Any]]] = {}
             for table, (filename, columns) in _TABLES.items():
+                if filename in optional_files and filename not in names:
+                    tables[table] = []
+                    continue
                 raw_rows = _parse_archive_csv(zf, filename, columns)
                 tables[table] = _convert_table(table, filename, raw_rows)
             event_source = _parse_archive_csv(zf, "ledger_events.csv", EVENT_COLUMNS)
@@ -671,6 +688,7 @@ def _convert_table(
     table: str, file: str, raw_rows: list[dict[str, str]]
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
+    seen_recipe_ids: set[str] = set()
     for index, row in enumerate(raw_rows, start=2):
         def i(col: str, nullable: bool = False, _n: int = index, _row: dict[str, str] = row) -> int | None:
             return _need_int(file, _n, col, _row[col], nullable=nullable)
@@ -995,6 +1013,34 @@ def _convert_table(
                 "action": row["action"],
                 "until_date": d("until_date", nullable=True),
                 "updated_at": _need_timestamp(file, index, "updated_at", row["updated_at"]),
+            }
+        elif table == "broker_recipes":
+            from chavanni.core.ingest.recipes.schema import RecipeValidationError, parse_recipe_toml
+            from chavanni.core.ingest.recipes.store import bundled_recipe_ids
+
+            recipe_id = row["id"]
+            toml_text = row["toml_text"]
+            try:
+                parsed_recipe = parse_recipe_toml(toml_text, source="user")
+            except RecipeValidationError as exc:
+                raise IngestionError(f"{file} line {index}: {exc}") from exc
+            if parsed_recipe.id != recipe_id:
+                raise IngestionError(
+                    f"{file} line {index}: id '{recipe_id}' does not match recipe id '{parsed_recipe.id}'."
+                )
+            if recipe_id in bundled_recipe_ids():
+                raise IngestionError(
+                    f"{file} line {index}: recipe id '{recipe_id}' collides with a bundled recipe."
+                )
+            if recipe_id in seen_recipe_ids:
+                raise IngestionError(
+                    f"{file} line {index}: duplicate broker recipe id '{recipe_id}'."
+                )
+            seen_recipe_ids.add(recipe_id)
+            rec = {
+                "id": recipe_id,
+                "toml_text": toml_text,
+                "created_at": _need_timestamp(file, index, "created_at", row["created_at"]),
             }
         elif table == "app_settings":
             key = row["key"]
@@ -2010,6 +2056,7 @@ def _is_empty_database(conn: sqlite3.Connection) -> bool:
         ("import_file_coverage", ""),
         ("skipped_conflicts", ""),
         ("column_mappings", ""),
+        ("broker_recipes", ""),
         ("dismissed_notes", ""),
         ("import_commits", ""),
         ("user_actions", ""),
@@ -2079,9 +2126,18 @@ def commit_ledger_export(
             conn.execute("DELETE FROM nav_2018_01_31")
             conn.execute("DELETE FROM mf_portfolio_holdings")
             conn.execute("DELETE FROM price_feed_candidates")
+            conn.execute("DELETE FROM corporate_action_feed")
+            conn.execute("DELETE FROM bse_scrip_registry")
+            conn.execute("DELETE FROM nse_bhavcopy_isins")
             conn.execute("DELETE FROM scheme_classification")
             conn.execute("DELETE FROM instruments")
             conn.execute("DELETE FROM app_settings")
+            conn.execute("DELETE FROM alert_deliveries")
+            conn.execute("DELETE FROM alerts")
+            conn.execute("DELETE FROM connected_app_runs")
+            conn.execute("DELETE FROM review_submissions")
+            conn.execute("DELETE FROM review_item_files")
+            conn.execute("DELETE FROM review_items")
             _insert_rows(conn, "pans", TABLE_COLUMNS["pans.csv"], tables["pans"])
             accounts = [dict(r) for r in tables["accounts"]]
             for row in accounts:
@@ -2119,6 +2175,12 @@ def commit_ledger_export(
                 "column_mappings",
                 TABLE_COLUMNS["column_mappings.csv"],
                 tables["column_mappings"],
+            )
+            _insert_rows(
+                conn,
+                "broker_recipes",
+                TABLE_COLUMNS["broker_recipes.csv"],
+                tables["broker_recipes"],
             )
             _insert_rows(conn, "ledger_events", _DB_COLUMNS_EVENTS, tables["ledger_events"])
             _insert_rows(

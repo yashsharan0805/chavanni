@@ -14,7 +14,7 @@ Chavanni is an end-of-day portfolio tracker and tax worksheet. It keeps an appen
 
 Supported files:
 
-- Password-protected **CAMS / KFintech mutual-fund CAS PDFs** (use a detailed CAS, not a summary CAS)
+- Password-protected **CAMS / KFintech / MFCentral mutual-fund CAS PDFs** (use a detailed CAS, not a summary CAS; MFCentral supports Detailed CAS from 1 Jan 2023 onwards)
 - **NSDL / CDSL demat CAS PDFs**
 - **Zerodha Console Tradebook CSV/XLSX**
 - **CDSL Easi DPC9 and UDiFF CSV**
@@ -55,7 +55,9 @@ Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 1,INTEREST,2026-07-10,1750
 Example Bank,ABCDE1234F,fixed_deposit,Example Bank FD 2,VALUATION,2026-07-10,52000.00,FD-0002
 ```
 
-**FD snapshots:** In the same Chavanni CSV template, set `kind=fixed_deposit` and `event_type=VALUATION`. Put the statement date in `trade_date` and the reported balance in `amount`. You can include the bank-reported principal, projected maturity value, annual rate, opening date, and maturity date in the template's optional columns. Summary deposits show the reported balance and its date in **Bank accounts**. Use separate identities for deposits tracked by snapshots and deposits tracked by individual transactions.
+To track an FD by bank-reported balances, use `event_type=VALUATION` in the same CSV. Enter the statement date in `trade_date` and the balance in `amount`. The shared template includes optional columns for the reported principal, rate, opening date, maturity date, and projected maturity value. Each snapshot states its own terms. Import a corrected row to revise a snapshot on the same date.
+
+Open a summary FD from **Holdings → Fixed/Gold** to see the reported balance, date, and snapshot history. The balance counts toward net worth. Invested capital, gain, and returns use holdings with transaction histories. An open summary FD is flagged when its reported maturity passes or its latest balance is at least 395 days old. Use distinct deposit names or receipt references when tracking separate summary and detailed FDs in the same account.
 
 The [sample bank accounts CSV](examples/chavanni-shared-bank-sample.csv) contains seven synthetic rows. In Chavanni sample mode, preview and import the file through **Bank accounts → Upload FD summary** using **Chavanni Universal CSV**. The FD snapshot, detailed FD, and savings balances should be ₹52,350.40, ₹20,410.25, and ₹9,542.75 respectively. Previewing the same rows in another file should show seven duplicates.
 

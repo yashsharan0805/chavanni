@@ -24,11 +24,13 @@ from chavanni.core.ingest.accounts import (
 from chavanni.core.ingest.instrument_kind import instrument_kind_for_row
 from chavanni.core.ingest.models import (
     MAX_FIELD_CHARS,
+    AppliedRecipe,
     IngestionError,
     ParsedAccount,
     ParsedEvent,
     ParsedInstrument,
     ParsedStatement,
+    RecipeAmbiguousError,
     compute_dedup_key,
 )
 from chavanni.core.ingest.parsers.csv_guard import (
@@ -124,7 +126,7 @@ def _cut_cell(text: str) -> str:
 
 
 class MappingQuestionsError(IngestionError):
-    """A saved or supplied mapping still has questions or errors to answer."""
+    """A saved, recipe, or supplied mapping still has questions or errors to answer."""
 
     def __init__(
         self,
@@ -133,11 +135,15 @@ class MappingQuestionsError(IngestionError):
         errors: list[str] | None = None,
         error_count: int = 0,
         from_saved: bool = False,
+        from_recipe: AppliedRecipe | None = None,
+        recipe_mapping: dict[str, Any] | None = None,
     ) -> None:
         self.missing = list(missing)
         self.errors = list(errors or [])
         self.error_count = int(error_count or len(self.errors))
         self.from_saved = from_saved
+        self.from_recipe = from_recipe
+        self.recipe_mapping = dict(recipe_mapping) if recipe_mapping is not None else None
         parts: list[str] = []
         if self.errors:
             parts.extend(self.errors)
@@ -1962,25 +1968,11 @@ def parse_mapped(
     return statement
 
 
-def parse_with_saved_mapping(
+def _parse_table_with_saved_row(
     conn: sqlite3.Connection,
-    raw_bytes: bytes,
-    filename: str,
+    table: LoadedTable,
+    row: sqlite3.Row,
 ) -> ParsedStatement | None:
-    """Use the newest saved mapping whose column signature fits this CSV/XLSX file."""
-    from chavanni.core.ingest.models import ChildBusyError, ChildTimeoutError
-
-    try:
-        table = load_table(raw_bytes, filename)
-    except (ChildBusyError, ChildTimeoutError):
-        raise
-    except IngestionError:
-        return None
-    if table.sheet_question or not table.columns:
-        return None
-    row = find_saved_mapping(conn, table.kind, table.columns)
-    if row is None:
-        return None
     payload = _saved_payload(row)
     if payload is None:
         return None
@@ -2000,6 +1992,242 @@ def parse_with_saved_mapping(
             from_saved=True,
         )
     return statement
+
+
+def parse_with_recipe(
+    conn: sqlite3.Connection | None,
+    raw_bytes: bytes,
+    filename: str,
+    recipe: Any,
+    *,
+    table: LoadedTable | None = None,
+    selected_sheet: str | None = None,
+) -> ParsedStatement:
+    """Parse a CSV/XLSX table with a validated BrokerRecipe."""
+    if table is None:
+        table = load_table(raw_bytes, filename, sheet=selected_sheet or recipe.sheet)
+    if table.sheet_question:
+        raise MappingQuestionsError(
+            ["Choose the sheet to read from this workbook."],
+            from_recipe=recipe.applied_info(),
+        )
+    if not table.columns:
+        raise IngestionError(
+            "No column headings were found in this file. Add a row of column headings and try again."
+        )
+    recipe_mapping = recipe.to_mapping_dict(table.columns, selected_sheet=table.selected_sheet)
+    plan, statement = _evaluate(
+        conn,
+        table,
+        recipe_mapping,
+        from_saved=False,
+        saved_fit=False,
+    )
+    if plan["errors"] or plan["missing"] or not plan["can_preview"] or statement is None:
+        raise MappingQuestionsError(
+            plan["missing"],
+            errors=plan["errors"],
+            error_count=plan["error_count"],
+            from_saved=False,
+            from_recipe=recipe.applied_info(),
+            recipe_mapping=plan["mapping"],
+        )
+    enriched_mapping = {
+        **(statement.column_mapping or {}),
+        "used_saved_mapping": False,
+        "used_recipe": True,
+        "recipe_id": recipe.id,
+        "recipe_name": recipe.name,
+    }
+    return replace(
+        statement,
+        column_mapping=enriched_mapping,
+        recipe=recipe.applied_info(),
+    )
+
+
+def parse_with_saved_mapping(
+    conn: sqlite3.Connection,
+    raw_bytes: bytes,
+    filename: str,
+) -> ParsedStatement | None:
+    """Use the newest saved mapping whose column signature fits this CSV/XLSX file."""
+    from chavanni.core.ingest.models import ChildBusyError, ChildTimeoutError
+
+    try:
+        table = load_table(raw_bytes, filename)
+    except (ChildBusyError, ChildTimeoutError):
+        raise
+    except IngestionError:
+        return None
+    if table.sheet_question or not table.columns:
+        return None
+    row = find_saved_mapping(conn, table.kind, table.columns)
+    if row is None:
+        return None
+    return _parse_table_with_saved_row(conn, table, row)
+
+
+def _has_saved_excel_mapping(conn: sqlite3.Connection) -> bool:
+    try:
+        row = conn.execute(
+            """
+            SELECT 1 FROM column_mappings cm
+            JOIN import_files f ON f.id = cm.import_file_id
+            WHERE cm.file_kind = 'excel' AND f.status = 'committed'
+            LIMIT 1
+            """
+        ).fetchone()
+        return row is not None
+    except sqlite3.Error:
+        return False
+
+
+def parse_with_saved_mapping_or_recipe(
+    conn: sqlite3.Connection,
+    raw_bytes: bytes,
+    filename: str,
+    *,
+    recipe_id: str | None = None,
+) -> ParsedStatement | None:
+    """Dispatch CSV/XLSX via saved mapping first, then enabled broker recipes (issue #211)."""
+    from chavanni.core.ingest.models import ChildBusyError, ChildTimeoutError
+    from chavanni.core.ingest.recipes.schema import recipe_signature
+    from chavanni.core.ingest.recipes.store import (
+        enabled_recipes,
+        get_recipe,
+        matching_enabled_recipes,
+    )
+
+    if recipe_id is not None:
+        found = get_recipe(conn, recipe_id)
+        if found is None:
+            raise IngestionError(f"Broker recipe '{recipe_id}' was not found.")
+        recipe, is_enabled = found
+        if not is_enabled:
+            raise IngestionError(f"Broker recipe '{recipe.name}' is disabled.")
+        if recipe.file_kind == "xlsx":
+            table = load_table(raw_bytes, filename, sheet=recipe.sheet)
+            if table.sheet_question:
+                visible = [str(s["name"]) for s in table.sheets if not s.get("hidden")][:20]
+                matched_tables: list[LoadedTable] = []
+                for sheet_name in visible:
+                    try:
+                        cand = load_table(raw_bytes, filename, sheet=sheet_name)
+                    except (ChildBusyError, ChildTimeoutError):
+                        raise
+                    except IngestionError:
+                        continue
+                    if (
+                        cand.columns
+                        and not cand.hidden_sheet
+                        and recipe_signature(cand.kind, cand.raw_columns) == recipe.signature
+                    ):
+                        matched_tables.append(cand)
+                if len(matched_tables) == 1:
+                    table = matched_tables[0]
+                elif len(matched_tables) > 1:
+                    raise IngestionError(
+                        f"More than one sheet in this workbook matches '{recipe.name}'. "
+                        'Use "Match the columns yourself" to choose the sheet.'
+                    )
+                else:
+                    raise IngestionError(
+                        f"Broker recipe '{recipe.name}' does not match any visible sheet in this workbook."
+                    )
+        else:
+            table = load_table(raw_bytes, filename)
+        if table.kind != recipe.table_kind:
+            raise IngestionError(
+                f"Broker recipe '{recipe.name}' expects a {recipe.file_kind.upper()} file."
+            )
+        if table.hidden_sheet:
+            raise IngestionError(
+                f"The matching sheet '{table.selected_sheet}' is hidden in this workbook; "
+                'use "Match the columns yourself" to choose it explicitly.'
+            )
+        if not table.columns or recipe_signature(table.kind, table.raw_columns) != recipe.signature:
+            raise IngestionError(
+                f"Broker recipe '{recipe.name}' does not match this file's exact column headings."
+            )
+        return parse_with_recipe(conn, raw_bytes, filename, recipe, table=table)
+
+    try:
+        table = load_table(raw_bytes, filename)
+    except (ChildBusyError, ChildTimeoutError):
+        raise
+    except IngestionError:
+        return None
+
+    if table.sheet_question:
+        # Multi-sheet XLSX: check owner's saved mappings on visible sheets FIRST,
+        # then enabled xlsx recipes; never auto-dispatch hidden sheets or ambiguous multi-sheet matches.
+        visible = [str(s["name"]) for s in table.sheets if not s.get("hidden")][:20]
+        if not visible:
+            return None
+        has_saved_excel = _has_saved_excel_mapping(conn)
+        xlsx_recipes = [r for r in enabled_recipes(conn) if r.table_kind == "excel"]
+        if not has_saved_excel and not xlsx_recipes:
+            return None
+        loaded_sheets: list[LoadedTable] = []
+        for sheet_name in visible:
+            try:
+                cand = load_table(raw_bytes, filename, sheet=sheet_name)
+            except (ChildBusyError, ChildTimeoutError):
+                raise
+            except IngestionError:
+                continue
+            if cand.columns and not cand.hidden_sheet:
+                loaded_sheets.append(cand)
+        if has_saved_excel:
+            saved_matches: list[tuple[LoadedTable, sqlite3.Row]] = []
+            for cand in loaded_sheets:
+                row = find_saved_mapping(conn, cand.kind, cand.columns)
+                if row is not None:
+                    saved_matches.append((cand, row))
+            if len(saved_matches) == 1:
+                cand, row = saved_matches[0]
+                return _parse_table_with_saved_row(conn, cand, row)
+            if len(saved_matches) > 1:
+                return None
+        if xlsx_recipes:
+            recipe_matches: list[tuple[LoadedTable, Any]] = []
+            for cand in loaded_sheets:
+                sig = recipe_signature(cand.kind, cand.raw_columns)
+                for recipe in xlsx_recipes:
+                    if recipe.signature != sig:
+                        continue
+                    if recipe.sheet is not None and recipe.sheet != cand.selected_sheet:
+                        continue
+                    recipe_matches.append((cand, recipe))
+            if not recipe_matches:
+                return None
+            matched_sheets = {cand.selected_sheet for cand, _ in recipe_matches}
+            if len(matched_sheets) > 1:
+                return None
+            if len(recipe_matches) > 1:
+                raise RecipeAmbiguousError([r for _, r in recipe_matches])
+            cand, recipe = recipe_matches[0]
+            return parse_with_recipe(conn, raw_bytes, filename, recipe, table=cand)
+        return None
+
+    if not table.columns:
+        return None
+    row = find_saved_mapping(conn, table.kind, table.columns)
+    if row is not None:
+        return _parse_table_with_saved_row(conn, table, row)
+    if table.hidden_sheet:
+        return None
+    matches = [
+        r
+        for r in matching_enabled_recipes(conn, table.kind, table.raw_columns)
+        if r.sheet is None or r.sheet == table.selected_sheet
+    ]
+    if len(matches) == 1:
+        return parse_with_recipe(conn, raw_bytes, filename, matches[0], table=table)
+    if len(matches) > 1:
+        raise RecipeAmbiguousError(matches)
+    return None
 
 
 def parse(
@@ -2049,6 +2277,8 @@ __all__ = [
     "list_saved_mappings",
     "load_table",
     "parse_mapped",
+    "parse_with_recipe",
     "parse_with_saved_mapping",
+    "parse_with_saved_mapping_or_recipe",
     "save_mapping",
 ]

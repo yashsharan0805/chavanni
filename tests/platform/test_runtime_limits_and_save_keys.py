@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import time
 import zipfile
 import zlib
@@ -23,6 +24,7 @@ from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
 from chavanni.core.feeds import immediate
+from chavanni.core.ingest import limited_child
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.parsers.cas_pdf import parse_cas_pdf
 from chavanni.core.ingest.parsers.zerodha import parse_zerodha_tradebook
@@ -376,13 +378,8 @@ def _pdf_with_stream(filter_dict: bytes, compressed: bytes, extra_objs: list[byt
 
 
 def _rss_mb() -> float:
-    try:
-        for line in Path("/proc/self/status").read_text().splitlines():
-            if line.startswith("VmRSS:"):
-                return int(line.split()[1]) / 1024
-    except OSError:
-        pass
-    return 0.0
+    rss = limited_child._process_rss_bytes(os.getpid())
+    return (rss / (1024 * 1024)) if rss is not None else 0.0
 
 
 def test_pdf_bomb_refused_in_child_with_low_server_memory() -> None:

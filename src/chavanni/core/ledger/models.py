@@ -496,6 +496,7 @@ class StatementSnapshot:
     reported_units: Decimal
     reported_value: Decimal | None
     source_kind: str
+    transcribed_by_agent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1015,6 +1016,7 @@ class HoldingSummary:
     scheme_basis: str
     cost_known: bool = True
     acquired_known: bool = True
+    balance_only: bool = False
     cost_unknown_units: Decimal = ZERO
     quality_note: str | None = None
     unmatched_sales: tuple[UnmatchedSale, ...] = ()
@@ -1046,7 +1048,7 @@ class HoldingSummary:
     @property
     def quality_reasons(self) -> tuple[str, ...]:
         out: list[str] = []
-        if not self.cost_known:
+        if not self.cost_known and not self.balance_only:
             out.append(
                 PROVIDENT_INVESTED_UNKNOWN if self.kind in ("epf", "ppf") else COST_UNKNOWN
             )
@@ -1089,3 +1091,5 @@ class ReconcileRow:
     scope: str = "account"  # account | pan
     breakdown: tuple[ReconcileAccountPart, ...] = ()
     note: str = ""
+    transcribed_by_agent: bool = False
+    corporate_action_hint: str | None = None

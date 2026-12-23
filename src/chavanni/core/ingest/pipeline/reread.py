@@ -62,6 +62,7 @@ _FINGERPRINT_TABLES = (
     "saved_records",
     "skipped_conflicts",
     "column_mappings",
+    "broker_recipes",
     "statement_snapshots",
     "statement_account_lists",
     "corporate_actions",
@@ -381,7 +382,7 @@ def _account_instrument_text(
 def _edit_effects(conn: sqlite3.Connection) -> dict[int, LostEdit]:
     effects: dict[int, LostEdit] = {}
     for action in conn.execute(
-        "SELECT seq, instrument_id FROM user_actions WHERE kind = 'edit' ORDER BY seq"
+        "SELECT seq, instrument_id, content FROM user_actions WHERE kind = 'edit' ORDER BY seq"
     ):
         seq = int(action["seq"])
         row = conn.execute(
@@ -397,11 +398,19 @@ def _edit_effects(conn: sqlite3.Connection) -> dict[int, LostEdit]:
         ).fetchone()
         if row is None:
             continue
+        proposed_by: str | None = None
+        try:
+            content_obj = json.loads(str(action["content"] or "{}"))
+            if isinstance(content_obj, dict) and content_obj.get("proposed_by"):
+                proposed_by = str(content_obj["proposed_by"])
+        except json.JSONDecodeError:
+            proposed_by = None
         instrument, account = _account_instrument_text(
             conn, int(row["account_id"]), int(row["instrument_id"])
         )
+        by_text = f" (proposed by {proposed_by})" if proposed_by else ""
         message = (
-            f"Your edit to {instrument} in {account} on {row['trade_date']} "
+            f"Your edit{by_text} to {instrument} in {account} on {row['trade_date']} "
             f"(quantity {plain_units(Decimal(str(row['quantity'])))}) would be lost: "
             "the file will be imported as parsed again."
         )
@@ -426,6 +435,33 @@ def _deletions_at_risk(
         for key in before.units.keys() | after.units.keys()
         if before.units.get(key, Decimal("0")) != after.units.get(key, Decimal("0"))
     }
+    active_origins: set[str] = {
+        str(r[0])
+        for r in conn.execute(
+            """
+            SELECT DISTINCT le.origin FROM ledger_events le
+            WHERE le.origin IS NOT NULL
+              AND le.event_type != 'REVERSAL'
+              AND NOT EXISTS (
+                  SELECT 1 FROM ledger_events r
+                  WHERE r.event_type = 'REVERSAL' AND r.related_event_id = le.id
+              )
+            """
+        )
+    }
+    delete_proposer_by_origin: dict[str, str] = {}
+    for action in conn.execute(
+        "SELECT content FROM user_actions WHERE kind = 'delete' ORDER BY seq"
+    ):
+        try:
+            content_obj = json.loads(str(action["content"] or "{}"))
+            if isinstance(content_obj, dict) and content_obj.get("origin") and content_obj.get("proposed_by"):
+                delete_proposer_by_origin[str(content_obj["origin"])] = str(
+                    content_obj["proposed_by"]
+                )
+        except json.JSONDecodeError:
+            continue
+
     found: dict[str, LostEdit] = {}
     for row in conn.execute(
         """
@@ -437,11 +473,29 @@ def _deletions_at_risk(
     ):
         if int(row["instrument_id"]) not in risky:
             continue
+        origin = row["origin"]
+        if origin is not None:
+            if str(origin) in active_origins:
+                continue
+            # If a later non-reversal row with the same origin exists, this deletion was undone
+            # (e.g. batch delete -> batch undo -> later manual edit of the restored copy).
+            later_same_origin = conn.execute(
+                """
+                SELECT 1 FROM ledger_events
+                WHERE origin = ? AND event_type != 'REVERSAL' AND id > ?
+                LIMIT 1
+                """,
+                (str(origin), int(row["id"])),
+            ).fetchone()
+            if later_same_origin is not None:
+                continue
         instrument, account = _account_instrument_text(
             conn, int(row["account_id"]), int(row["instrument_id"])
         )
+        proposed_by = delete_proposer_by_origin.get(str(origin)) if origin is not None else None
+        by_text = f" (proposed by {proposed_by})" if proposed_by else ""
         message = (
-            f"You deleted {instrument} in {account} on {row['trade_date']} "
+            f"You deleted{by_text} {instrument} in {account} on {row['trade_date']} "
             f"(quantity {plain_units(Decimal(str(row['quantity'])))}). "
             "Reading the file again can bring it back."
         )
@@ -791,6 +845,29 @@ def reread_import_preview(
             account_pins=account_pins or None,
             fd_instrument_pins=fd_instrument_pins or None,
         )
+        preview.transcribed_by_agent = bool(
+            preview.transcribed_by_agent
+            or any(c.statement.transcribed_by_agent for c in saved_commits)
+        )
+        if (
+            isinstance(saved_mapping, dict)
+            and saved_mapping.get("used_recipe")
+            and isinstance(preview.column_mapping, dict)
+        ):
+            preview.column_mapping = {
+                **preview.column_mapping,
+                "used_recipe": True,
+                **(
+                    {"recipe_id": saved_mapping["recipe_id"]}
+                    if saved_mapping.get("recipe_id")
+                    else {}
+                ),
+                **(
+                    {"recipe_name": saved_mapping["recipe_name"]}
+                    if saved_mapping.get("recipe_name")
+                    else {}
+                ),
+            }
         account_keys = {acc.account_key for acc in preview.accounts}
         matched_confirmations = {
             k: v for k, v in merged_confirmations.items() if k in account_keys
@@ -969,6 +1046,20 @@ def commit_reread_import(
             )
         before_view = _ledger_view(conn)
         before_edit = _edit_effects(conn)
+        prev_summary_row = conn.execute(
+            "SELECT summary FROM import_files WHERE id = ?",
+            (context.import_file_id,),
+        ).fetchone()
+        preserved_summary: dict[str, object] = {}
+        if prev_summary_row is not None and prev_summary_row["summary"]:
+            try:
+                old_summary = json.loads(str(prev_summary_row["summary"]))
+            except json.JSONDecodeError:
+                old_summary = {}
+            if isinstance(old_summary, dict):
+                for key in ("auto_applied", "producer_label", "transcribed_by_agent", "review_item_id"):
+                    if key in old_summary and old_summary[key] is not None:
+                        preserved_summary[key] = old_summary[key]
         reverse_import_in_transaction(conn, context.import_file_id, now=now)
         commit_preview = preview
         if any(
@@ -1001,6 +1092,7 @@ def commit_reread_import(
             account_overrides=overrides,
             account_pins=effective_pins,
             force_reparse=False,
+            extra_summary=preserved_summary or None,
         )
         after_view = _ledger_view(conn)
         if _holding_changes(before_view, after_view) != context.holding_changes:

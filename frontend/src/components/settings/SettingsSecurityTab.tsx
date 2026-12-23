@@ -12,6 +12,8 @@ type RecoveryKeyStatusDto = components["schemas"]["RecoveryKeyStatusDto"];
 type RecoveryKeyCreatedResponse = components["schemas"]["RecoveryKeyCreatedResponse"];
 
 export const SettingsSecurityTab: React.FC<{
+  launchMode?: "start" | "web";
+  currentRpId?: string | null;
   issuedPasskeyRecoveryKey: string | null;
   setIssuedPasskeyRecoveryKey: React.Dispatch<React.SetStateAction<string | null>>;
   passkeyLabel: string;
@@ -46,6 +48,8 @@ export const SettingsSecurityTab: React.FC<{
   setStatusMsg: React.Dispatch<React.SetStateAction<string | null>>;
 }> = (props) => {
   const {
+    launchMode = "web",
+    currentRpId = null,
     issuedPasskeyRecoveryKey,
     setIssuedPasskeyRecoveryKey,
     passkeyLabel,
@@ -94,6 +98,8 @@ export const SettingsSecurityTab: React.FC<{
       )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <SettingsPasskeysCard
+          launchMode={launchMode}
+          currentRpId={currentRpId}
           passkeys={passkeys}
           busy={busy}
           passkeyLabel={passkeyLabel}
@@ -128,6 +134,7 @@ export const SettingsSecurityTab: React.FC<{
           setStatusMsg={setStatusMsg}
         />
         <SettingsRecoveryKeyCard
+          launchMode={launchMode}
           recoveryKeyStatus={recoveryKeyStatus}
           newRecoveryKey={newRecoveryKey}
           setNewRecoveryKey={setNewRecoveryKey}

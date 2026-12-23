@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -142,10 +143,8 @@ def test_shared_workbook_text_is_not_duplicated_into_server_memory(tmp_path: Pat
     assert len(raw) < 30_000
 
     def rss_mb() -> float:
-        for line in Path("/proc/self/status").read_text().splitlines():
-            if line.startswith("VmRSS:"):
-                return int(line.split()[1]) / 1024
-        return 0.0
+        rss = limited_child._process_rss_bytes(os.getpid())
+        return (rss / (1024 * 1024)) if rss is not None else 0.0
 
     before = rss_mb()
     try:
