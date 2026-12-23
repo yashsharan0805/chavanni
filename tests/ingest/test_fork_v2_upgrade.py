@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from chavanni.core import ledger_export
 from chavanni.core.config import Config
 from chavanni.core.db import connect
 from chavanni.core.db import migrate as migrate_mod
@@ -54,6 +55,7 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
     with monkeypatch.context() as legacy:
         # The current fork's bank API also generated these rows when it used schema v2.
         legacy.setattr(connect, "SCHEMA_VERSION", 2)
+        legacy.setattr(ledger_export, "SCHEMA_VERSION", 2)
         with closing(connect_rw(cfg.db_path)) as conn, client_for(cfg, conn) as client:
             initial = chavanni(_fd_row("CONTRIBUTION", "2026-04-10", "10000"), header=_FD_HEADER)
             second = chavanni(
@@ -107,6 +109,7 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
             }
             expected_history = _bank_history(conn)
             assert conn.execute("SELECT kind FROM user_actions WHERE kind = 'fd_assign'").fetchone()
+            old_archive = ledger_export.export_ledger_archive(conn)
 
     backups: list[Path] = []
     assert migrate(cfg.db_path, used_backup=backups) == SCHEMA_VERSION
@@ -127,6 +130,15 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert migrate(cfg.db_path, used_backup=backups) == SCHEMA_VERSION
     assert backups == [backup]
+
+    restored_cfg = Config.load(data_dir=tmp_path / "restored-data", config_dir=tmp_path / "restored-cfg")
+    migrate(restored_cfg.db_path)
+    with closing(connect_rw(restored_cfg.db_path)) as conn, client_for(restored_cfg, conn) as client:
+        save(conn, restored_cfg, old_archive, "fork-v2-ledger.zip")
+        actual = client.get("/api/bank-accounts").json()
+        assert {row["name"]: row["balance"] for row in actual} == {
+            row["name"]: row["balance"] for row in expected_rows
+        }
 
 
 def test_upgrade_upstream_v2_keeps_rp_id_and_sign_in_code(tmp_path):

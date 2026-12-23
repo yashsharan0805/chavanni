@@ -296,11 +296,22 @@ LEFT_OUT_TABLES: dict[str, str] = {
     "sessions": "Browser sessions are temporary authentication state and are not exported.",
     "recovery_keys": "Recovery keys are authentication state; the encrypted full backup includes them.",
     "bootstrap_tokens": "One-time bootstrap tokens are temporary authentication state.",
+    "start_signin_codes": "One-time local start sign-in codes are temporary authentication state.",
     "mcp_tokens": "MCP Bearer tokens are authentication state; the encrypted full backup includes them.",
     "price_feed_candidates": (
         "Price-file hints for Data Health suggestions; rebuilt from the next price sync and not "
         "part of the user's ledger."
     ),
+    "broker_recipes": "SQLite and full backups preserve recipe data during the fork schema upgrade.",
+    "review_items": "Operational Inbox state retained in SQLite and full backups.",
+    "review_submissions": "Producer submission receipts and retry keys retained in SQLite and full backups.",
+    "corporate_action_feed": "Exchange feed observations rebuilt from exchange syncs.",
+    "bse_scrip_registry": "BSE scrip-code mapping cache rebuilt from exchange syncs.",
+    "nse_bhavcopy_isins": "NSE bhavcopy membership cache rebuilt from exchange syncs.",
+    "alerts": "Operational Inbox alerts retained in SQLite and full backups.",
+    "alert_rules": "Local alert rules retained in SQLite and full backups.",
+    "alert_webhook_config": "Local webhook settings paired with credentials in encrypted full backups.",
+    "alert_deliveries": "Operational delivery attempts and retry state retained in SQLite and full backups.",
 }
 
 # Cell values in CSV exports that a spreadsheet could run as a formula are prefixed with one
