@@ -1643,3 +1643,176 @@ def test_metal_and_repo_rows_are_never_companies(tmp_path: Path) -> None:
     }
     assert fund.status == "covered"
     assert fund.not_in_shares_value == Decimal("750.00")
+
+
+# --- matching a held fund to the feed's entries (one fund, several entries after a rename) ---
+
+
+def test_scheme_name_drops_notes_and_descriptions_however_they_are_written() -> None:
+    from chavanni.core.feeds.mf_portfolios import _normalize_scheme_name
+
+    same_fund = [
+        "360 ONE Focused Fund - Regular Plan - GROWTH Option",
+        "360 ONE Focused Fund - An Open-Ended Equity Scheme investing in maximum 30 stocks",
+        "360 ONE Focused Fund(Formerly Known as 360 ONE Focused Equity Fund) - An Open Ended Equity",
+        "360 ONE Focused Fund An open ended equity scheme investing in maximum 30 stocks",
+        "360 ONE Focused Fund (An open ended scheme (multicap) of at most 30 stocks)",
+        "360 ONE Focused Fund (erstwhile known as IIFL Focused Fund ; renamed w.e.f. May 16, 2023",
+    ]
+    assert {_normalize_scheme_name(name)[0] for name in same_fund} == {"360 one focused"}
+    # A name that only mentions the words is left alone.
+    assert _normalize_scheme_name("Sample Open Ended Opportunities Fund")[0] == (
+        "sample open ended opportunities"
+    )
+
+
+def test_a_renamed_fund_is_matched_to_the_entry_that_still_gets_disclosures() -> None:
+    from chavanni.core.feeds.mf_portfolios import _candidate_scheme_ids, _match_held_to_scheme_id
+
+    held: list[Any] = [
+        {
+            "id": 1, "isin": None, "amfi_code": None, "amc": "",
+            "name": "Sample Large Cap Fund (erstwhile Bluechip Fund) - Regular Plan - Growth",
+        }
+    ]
+    feed: list[Any] = [
+        {"scheme_id": "OLD", "amc": "Sample AMC", "name": "Sample Bluechip Fund"},
+        {"scheme_id": "MID", "amc": "Sample AMC", "name": "Sample Large Cap Fund (erstwhile Bluechip Fund)"},
+        {"scheme_id": "NEW", "amc": "Sample AMC", "name": "Sample Large Cap Fund"},
+    ]
+    assert _candidate_scheme_ids(held, feed, isin_map={}, amfi_map={}) == {1: ["MID", "NEW"]}
+    months = {"OLD": "2025-05", "MID": "2025-06", "NEW": "2026-11"}
+    assert _match_held_to_scheme_id(held, feed, isin_map={}, amfi_map={}, latest_month=months) == {
+        1: "NEW"
+    }
+    # Level months, or months not known: the first entry listed, as before.
+    level = {"MID": "2026-11", "NEW": "2026-11"}
+    assert _match_held_to_scheme_id(held, feed, isin_map={}, amfi_map={}, latest_month=level) == {
+        1: "MID"
+    }
+    assert _match_held_to_scheme_id(held, feed, isin_map={}, amfi_map={}) == {1: "MID"}
+    # An entry with no readable month never wins over one that has a month.
+    assert _match_held_to_scheme_id(
+        held, feed, isin_map={}, amfi_map={}, latest_month={"NEW": "2019-01"}
+    ) == {1: "NEW"}
+
+
+def test_a_plan_word_that_is_part_of_another_funds_name_does_not_merge_the_two() -> None:
+    from chavanni.core.feeds.mf_portfolios import _match_held_to_scheme_id
+
+    feed: list[Any] = [
+        {"scheme_id": "REGSAV", "amc": "Sample AMC", "name": "Sample Regular Savings Fund"},
+        {"scheme_id": "SAV", "amc": "Sample AMC", "name": "Sample Savings Fund"},
+        {"scheme_id": "MONTHLY", "amc": "Sample AMC", "name": "Sample Interval Fund - Monthly Interval Plan I"},
+        {"scheme_id": "ANNUAL", "amc": "Sample AMC", "name": "Sample Interval Fund - Annual Interval Plan I"},
+    ]
+    held: list[Any] = [
+        {"id": 1, "isin": None, "amfi_code": None, "amc": "", "name": "Sample Savings Fund - Regular Plan - Growth"},
+        {"id": 2, "isin": None, "amfi_code": None, "amc": "", "name": "Sample Regular Savings Fund - Direct Plan - Growth"},
+        {"id": 3, "isin": None, "amfi_code": None, "amc": "", "name": "Sample Interval Fund - Annual Interval Plan - I - Direct Plan"},
+    ]
+    # The other fund has the newer month each time; the name still decides.
+    months = {"REGSAV": "2026-11", "SAV": "2026-10", "MONTHLY": "2026-11", "ANNUAL": "2026-10"}
+    assert _match_held_to_scheme_id(held, feed, isin_map={}, amfi_map={}, latest_month=months) == {
+        1: "SAV",
+        2: "REGSAV",
+        3: "ANNUAL",
+    }
+
+
+def test_sync_reads_a_renamed_fund_from_its_newest_entry(tmp_path: Path) -> None:
+    from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
+
+    cfg, conn = _setup(tmp_path)
+    _pan(conn)
+    mf_acc = _account(conn, external_id="MF-1", kind="mf_folio")
+    renamed = _inst(
+        conn, kind="mutual_fund", isin="INF000A93001",
+        name="Sample Large Cap Fund (erstwhile Bluechip Fund) - Regular Plan - Growth",
+        category="Equity Scheme", sub_category="Large Cap Fund",
+    )
+    described = _inst(
+        conn, kind="mutual_fund", isin="INF000A93002",
+        name="Sample Focused Fund - Regular Plan - GROWTH Option",
+        category="Equity Scheme", sub_category="Focused Fund",
+    )
+    for fund in (renamed, described):
+        _event(conn, mf_acc, fund, "10")
+        _price(conn, fund, "100")
+
+    def row(sid: str, month: str, name: str, isin: str, pct: int) -> tuple[object, ...]:
+        return (sid, month, f"{month}-28", "Equity & Equity Related", "Listed", name, isin, "Banks", 1, 1, pct, None)
+
+    zst = _sync_feed(
+        tmp_path,
+        [
+            # Listed oldest first, as the feed does: each rename started a new entry.
+            ("LC1", "Sample AMC", "Sample Large Cap Fund (erstwhile Bluechip Fund)", ""),
+            ("LC2", "Sample AMC", "Sample Large Cap Fund", ""),
+            ("FO1", "Sample AMC", "Sample Focused Equity Fund (Formerly known as Old Focused Equity Fund)", ""),
+            ("FO2", "Sample AMC", "Sample Focused Fund - An Open-Ended Equity Scheme investing in maximum 30 stocks", ""),
+        ],
+        [
+            row("LC1", "2025-06", "HDFC Bank Ltd", HDFC, 60),
+            row("LC2", "2026-10", "HDFC Bank Ltd", HDFC, 50),
+            row("LC2", "2026-11", "Infosys Ltd", INFY, 55),
+            row("FO1", "2023-07", "ITC Ltd", ITC, 40),
+            row("FO2", "2026-11", "TCS Ltd", TCS, 45),
+        ],
+    )
+    res = sync_mf_portfolios(conn, local_zst_path=zst)
+    assert res["held_schemes"] == 2 and res["matched_schemes"] == 2
+    assert res["holdings_upserted"] == 2  # only the newest month of the entry chosen for each fund
+    stored = {
+        (int(r["scheme_id"]), r["month"], r["holding_isin"])
+        for r in conn.execute("SELECT scheme_id, month, holding_isin FROM mf_portfolio_holdings")
+    }
+    assert stored == {(renamed, "2026-11", INFY), (described, "2026-11", TCS)}
+    conn.close()
+
+
+@pytest.mark.parametrize("no_weight", [None, "", "N/A", 0])
+def test_a_newer_month_with_no_weights_does_not_hide_an_older_usable_one(
+    tmp_path: Path, no_weight: object
+) -> None:
+    from chavanni.core.feeds.mf_portfolios import sync_mf_portfolios
+
+    cfg, conn = _setup(tmp_path)
+    _pan(conn)
+    mf_acc = _account(conn, external_id="MF-1", kind="mf_folio")
+    renamed = _inst(
+        conn, kind="mutual_fund", isin="INF000A93001", name="Sample Large Cap Fund - Growth",
+        category="Equity Scheme", sub_category="Large Cap Fund",
+    )
+    same_entry = _inst(
+        conn, kind="mutual_fund", isin="INF000A93002", name="Sample Focused Fund - Growth",
+        category="Equity Scheme", sub_category="Focused Fund",
+    )
+    for fund in (renamed, same_entry):
+        _event(conn, mf_acc, fund, "10")
+        _price(conn, fund, "100")
+
+    def row(sid: str, month: str, name: str, isin: str, pct: object) -> tuple[object, ...]:
+        return (sid, month, f"{month}-28", "Equity & Equity Related", "Listed", name, isin, "Banks", 1, 1, pct, None)
+
+    zst = _sync_feed(
+        tmp_path,
+        [
+            ("LC1", "Sample AMC", "Sample Large Cap Fund (erstwhile Bluechip Fund)", ""),
+            ("LC2", "Sample AMC", "Sample Large Cap Fund", ""),
+            ("FO1", "Sample AMC", "Sample Focused Fund", ""),
+        ],
+        [
+            row("LC1", "2026-10", "HDFC Bank Ltd", HDFC, 60),
+            row("LC2", "2026-11", "Infosys Ltd", INFY, no_weight),
+            row("FO1", "2026-10", "ITC Ltd", ITC, 40),
+            row("FO1", "2026-11", "TCS Ltd", TCS, no_weight),
+        ],
+    )
+    sync_mf_portfolios(conn, local_zst_path=zst)
+    stored = {
+        (int(r["scheme_id"]), r["month"], r["holding_isin"])
+        for r in conn.execute("SELECT scheme_id, month, holding_isin FROM mf_portfolio_holdings")
+    }
+    assert stored == {(renamed, "2026-10", HDFC), (same_entry, "2026-10", ITC)}
+    conn.close()

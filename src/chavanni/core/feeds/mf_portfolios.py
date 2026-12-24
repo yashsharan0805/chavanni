@@ -8,6 +8,7 @@ import re
 import sqlite3
 import tempfile
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -123,18 +124,38 @@ def _normalize_month(raw_val: object) -> str | None:
     return None
 
 
-def _normalize_scheme_name(name: str, amc: str | None = None) -> tuple[str, list[str]]:
-    """Return (canonical_joined_name, significant_tokens) for deterministic MF name matching."""
+# Notes a fund house prints with a scheme's name that are not part of the name:
+# "(erstwhile X Fund)", "(An open ended ...)", also nested, or cut off before the ")".
+_BRACKETED_NOTE_RE = re.compile(r"\([^()]*\)")
+_UNCLOSED_NOTE_RE = re.compile(r"\([^)]*$")
+# The same description written after the name with no brackets:
+# "X Fund - An open ended equity scheme investing in ...".
+_DESCRIPTION_TAIL_RE = re.compile(r"\ban\s+open[\s-]*ended\b.*$")
+
+
+def _scheme_words(name: str, amc: str | None = None) -> list[str]:
+    """A scheme name as cleaned words in the order written, filler words kept."""
     txt = f"{amc or ''} {name}".lower()
-    txt = re.sub(r"\([^)]*\)", " ", txt)
+    while True:
+        without = _BRACKETED_NOTE_RE.sub(" ", txt)
+        if without == txt:
+            break
+        txt = without
+    txt = _UNCLOSED_NOTE_RE.sub(" ", txt)
+    txt = _DESCRIPTION_TAIL_RE.sub(" ", txt)
     txt = txt.replace("&", " and ")
     txt = re.sub(r"[^a-z0-9]+", " ", txt)
     txt = " ".join(txt.split())
     for src, dst in _COMPOUND_REPLACEMENTS:
         txt = re.sub(rf"\b{re.escape(src)}\b", dst, txt)
+    return txt.split()
+
+
+def _normalize_scheme_name(name: str, amc: str | None = None) -> tuple[str, list[str]]:
+    """Return (canonical_joined_name, significant_tokens) for deterministic MF name matching."""
     tokens: list[str] = []
     seen: set[str] = set()
-    for tok in txt.split():
+    for tok in _scheme_words(name, amc):
         if tok in _STOP_WORDS:
             continue
         if tok not in seen:
@@ -143,16 +164,27 @@ def _normalize_scheme_name(name: str, amc: str | None = None) -> tuple[str, list
     return " ".join(tokens), tokens
 
 
-def _match_held_to_scheme_id(
+def _candidate_scheme_ids(
     held_rows: list[sqlite3.Row],
     ext_schemes: list[sqlite3.Row],
     *,
     isin_map: dict[str, str],
     amfi_map: dict[str, str],
-) -> dict[int, str]:
-    """Match held DB MF instruments to external `portfolio.db` scheme_id values."""
+) -> dict[int, list[str]]:
+    """External `portfolio.db` scheme_id values that may be each held DB MF instrument.
+
+    The feed starts a new entry whenever a fund's name is printed differently ("X Bluechip
+    Fund", then "X Large Cap Fund (erstwhile Bluechip Fund)", then "X Large Cap Fund"), so one
+    fund is often several entries that each cover a run of months. Every entry with the matched
+    cleaned name is a candidate, and `_newest_entry` takes the one that still gets disclosures.
+
+    The cleaned name drops words that can also tell two funds apart ("Regular" is a plan in
+    "X Savings Fund - Regular Plan" and part of the name in "X Regular Savings Fund"). When some
+    candidates' full names open the held name word for word, only those are kept.
+    """
     ext_index: list[tuple[str, str, set[str], set[str], bool, bool]] = []
     exact_norm_lookup: dict[str, list[str]] = defaultdict(list)
+    ext_words: dict[str, list[str]] = {}
 
     for sr in ext_schemes:
         sid = str(sr["scheme_id"] or "").strip()
@@ -167,10 +199,17 @@ def _match_held_to_scheme_id(
         is_fof = "fof" in tok_set
         is_idx = "index" in tok_set or "nifty" in norm_str or "sensex" in norm_str
         ext_index.append((sid, norm_str, tok_set, amc_set, is_fof, is_idx))
+        ext_words[sid] = _scheme_words(sname)
         if norm_str:
             exact_norm_lookup[norm_str].append(sid)
 
-    matched: dict[int, str] = {}
+    def same_fund_entries(norm_str: str, held_name: str) -> list[str]:
+        entries = exact_norm_lookup[norm_str]
+        held_words = _scheme_words(held_name)
+        opening = [sid for sid in entries if held_words[: len(ext_words[sid])] == ext_words[sid]]
+        return opening or list(entries)
+
+    matched: dict[int, list[str]] = {}
     for hr in held_rows:
         inst_id = int(hr["id"])
         isin = str(hr["isin"] or "").strip().upper()
@@ -179,18 +218,17 @@ def _match_held_to_scheme_id(
         amc = str(hr["amc"] or "").strip()
 
         if isin and isin in isin_map:
-            matched[inst_id] = isin_map[isin]
+            matched[inst_id] = [isin_map[isin]]
             continue
         if amfi and amfi in amfi_map:
-            matched[inst_id] = amfi_map[amfi]
+            matched[inst_id] = [amfi_map[amfi]]
             continue
 
         norm_held, held_toks = _normalize_scheme_name(name)
         if not norm_held:
             continue
-        exact = exact_norm_lookup.get(norm_held)
-        if exact:
-            matched[inst_id] = exact[0]
+        if norm_held in exact_norm_lookup:
+            matched[inst_id] = same_fund_entries(norm_held, name)
             continue
 
         held_set = set(held_toks)
@@ -199,9 +237,9 @@ def _match_held_to_scheme_id(
         held_is_fof = "fof" in held_set
         held_is_idx = "index" in held_set or "nifty" in norm_held or "sensex" in norm_held
 
-        best_sid: str | None = None
+        best_norm: str | None = None
         best_score = 0.0
-        for sid, _ext_norm, ext_set, ext_amc_set, ext_fof, ext_idx in ext_index:
+        for _sid, ext_norm, ext_set, ext_amc_set, ext_fof, ext_idx in ext_index:
             if not ext_set:
                 continue
             if held_is_fof != ext_fof or held_is_idx != ext_idx:
@@ -219,12 +257,36 @@ def _match_held_to_scheme_id(
                 score += 0.03
             if score > best_score:
                 best_score = score
-                best_sid = sid
+                best_norm = ext_norm
 
-        if best_sid is not None and best_score >= 0.72:
-            matched[inst_id] = best_sid
+        if best_norm is not None and best_score >= 0.72:
+            matched[inst_id] = same_fund_entries(best_norm, name)
 
     return matched
+
+
+def _newest_entry(candidates: list[str], latest_month: Mapping[str, str]) -> str:
+    """The candidate with the newest disclosure month; the first listed when they are level."""
+    return max(candidates, key=lambda sid: latest_month.get(sid, ""))
+
+
+def _match_held_to_scheme_id(
+    held_rows: list[sqlite3.Row],
+    ext_schemes: list[sqlite3.Row],
+    *,
+    isin_map: dict[str, str],
+    amfi_map: dict[str, str],
+    latest_month: Mapping[str, str] | None = None,
+) -> dict[int, str]:
+    """Match held DB MF instruments to external `portfolio.db` scheme_id values.
+
+    `latest_month` is the newest readable disclosure month of each external entry. Without it
+    the first entry listed for a fund is taken, which may be one that stopped years ago.
+    """
+    candidates = _candidate_scheme_ids(held_rows, ext_schemes, isin_map=isin_map, amfi_map=amfi_map)
+    return {
+        inst_id: _newest_entry(sids, latest_month or {}) for inst_id, sids in candidates.items()
+    }
 
 
 def _row_section(section: str | None, subsection: str | None) -> str:
@@ -593,13 +655,13 @@ def sync_mf_portfolios(
                     if "amfi_code" in scheme_cols and sr["amfi_code"]:
                         amfi_map.setdefault(str(sr["amfi_code"]).strip(), sid)
 
-                inst_to_ext = _match_held_to_scheme_id(
+                candidates = _candidate_scheme_ids(
                     held,
                     ext_schemes,
                     isin_map=isin_map,
                     amfi_map=amfi_map,
                 )
-                matched_count = len(inst_to_ext)
+                matched_count = len(candidates)
 
                 period_col = "period" if "period" in cols else "as_on"
                 as_on_expr = "as_on" if "as_on" in cols else "NULL AS as_on"
@@ -608,14 +670,17 @@ def sync_mf_portfolios(
                 ind_col = "industry_rating" if "industry_rating" in cols else ("industry" if "industry" in cols else None)
                 ind_expr = ind_col if ind_col else "NULL AS industry_rating"
 
-                if inst_to_ext:
-                    ext_sids = sorted(set(inst_to_ext.values()))
+                if candidates:
+                    ext_sids = sorted({sid for sids in candidates.values() for sid in sids})
                     ph = ",".join("?" for _ in ext_sids)
                     # Pick the newest valid month that is not after today (a damaged 2099-12 row
-                    # never wins over a real month, and an unreadable month is ignored).
+                    # never wins over a real month, and an unreadable month is ignored). A month
+                    # with no weights has nothing to import, so it must not hide one that has. The
+                    # cast only asks "is there a weight?": NULL, blank, "N/A" and 0 are left out.
                     period_pairs = ext.execute(
                         f"SELECT scheme_id, {period_col} AS p_val, {as_on_expr} FROM holdings "
-                        f"WHERE scheme_id IN ({ph}) GROUP BY scheme_id, {period_col}, "
+                        f"WHERE scheme_id IN ({ph}) AND CAST(pct_nav AS REAL) != 0 "
+                        f"GROUP BY scheme_id, {period_col}, "
                         f"{'as_on' if 'as_on' in cols else period_col}",
                         ext_sids,
                     ).fetchall()
@@ -630,12 +695,18 @@ def sync_mf_portfolios(
                         if prev is None or month_candidate > prev[0]:
                             best_by_ext[sid] = (month_candidate, pr["p_val"])
 
+                    # A fund the feed lists under several entries is read from the one whose
+                    # disclosures are newest: the others stopped when its name changed.
+                    latest_month = {sid: best[0] for sid, best in best_by_ext.items()}
                     ext_to_insts: dict[str, list[int]] = defaultdict(list)
-                    for inst_id, ext_sid in inst_to_ext.items():
-                        ext_to_insts[ext_sid].append(inst_id)
+                    for inst_id, sids in candidates.items():
+                        ext_to_insts[_newest_entry(sids, latest_month)].append(inst_id)
 
                     with write_tx(conn):
-                        for ext_sid, (_best_month, latest_p) in best_by_ext.items():
+                        for ext_sid in ext_to_insts:
+                            if ext_sid not in best_by_ext:
+                                continue
+                            latest_p = best_by_ext[ext_sid][1]
                             hrows = ext.execute(
                                 f"""
                                 SELECT isin, name, pct_nav, {period_col} AS p_val, {as_on_expr},
