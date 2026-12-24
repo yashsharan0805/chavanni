@@ -8,7 +8,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from chavanni.core.analytics.lookthrough import compute_look_through
+from chavanni.core.analytics.lookthrough import (
+    compute_look_through,
+    equity_market_cap_eligibility,
+)
 from chavanni.core.analytics.returns import (
     INFLOW_TYPES,
     OUTFLOW_TYPES,
@@ -161,6 +164,8 @@ class OverviewData:
     holdings_count: int
     asset_mix: list[BreakdownSliceData]
     market_cap_mix: list[BreakdownSliceData]
+    market_cap_eligible_count: int
+    market_cap_unpriced_count: int
     sector_mix: list[BreakdownSliceData]
     top_holdings: list[OverviewHoldingData]
     top_gainers: list[OverviewHoldingData]
@@ -377,6 +382,7 @@ def compute_overview(
         empty=is_empty_ov,
         pan_id=ov_pid,
         has_events=has_events_ov,
+        old_price_ids=twr_res.old_price_ids,
     )
     provenance = provenance_dates(ledger, holdings_list, pan=pan or None)
 
@@ -566,35 +572,47 @@ def compute_overview(
             )
     # Feed freshness chips: age is the date of the data fetched, not when the job last ran, so a
     # job that succeeds but only finds old prices still shows as old.
-    for jname, label, thresh in [
-        ("sync-nav", "AMFI NAV", nav_thresh),
-        ("sync-bhavcopy", "NSE Bhavcopy", bhav_thresh),
-    ]:
-        check = latest_feed_check(conn, jname)
-        ld = latest_feed_data_date(conn, jname)
-        age = (today - ld).days if ld else None
+    # Omit feed chips on an empty ledger so a fresh install doesn't show stale-feed noise in Inbox.
+    # Use a ledger-wide check so feed chips don't flicker inconsistently across PAN/bucket filters
+    # or import formats.
+    has_any_snapshots = any(
+        snap.as_of <= ledger.as_of
+        and (acc := ledger.accounts.get(snap.account_id)) is not None
+        and acc.status != "superseded"
+        and acc.superseded_by is None
+        for snap in ledger.snapshots
+    )
+    has_ledger_data = bool(has_scope_events(ledger) or has_any_snapshots or chips)
+    if has_ledger_data:
+        for jname, label, thresh in [
+            ("sync-nav", "AMFI NAV", nav_thresh),
+            ("sync-bhavcopy", "NSE Bhavcopy", bhav_thresh),
+        ]:
+            check = latest_feed_check(conn, jname)
+            ld = latest_feed_data_date(conn, jname)
+            age = (today - ld).days if ld else None
+            chips.append(
+                FreshnessChipData(
+                    source_kind=jname,
+                    label=label,
+                    last_date=ld.isoformat() if ld else None,
+                    age_days=age,
+                    stale=(age is None or age > thresh),
+                    last_checked_at=check.last_checked_at,
+                )
+            )
+        bld = latest_feed_data_date(conn, "sync-benchmark")
+        bage = (today - bld).days if bld else None
         chips.append(
             FreshnessChipData(
-                source_kind=jname,
-                label=label,
-                last_date=ld.isoformat() if ld else None,
-                age_days=age,
-                stale=(age is None or age > thresh),
-                last_checked_at=check.last_checked_at,
+                source_kind="sync-benchmark",
+                label="Nifty 50 TRI",
+                last_date=bld.isoformat() if bld else None,
+                age_days=bage,
+                stale=(bage is None or bage > max(nav_thresh, 5)),
+                last_checked_at=latest_feed_check(conn, "sync-benchmark").last_checked_at,
             )
         )
-    bld = latest_feed_data_date(conn, "sync-benchmark")
-    bage = (today - bld).days if bld else None
-    chips.append(
-        FreshnessChipData(
-            source_kind="sync-benchmark",
-            label="Nifty 50 TRI",
-            last_date=bld.isoformat() if bld else None,
-            age_days=bage,
-            stale=(bage is None or bage > max(nav_thresh, 5)),
-            last_checked_at=latest_feed_check(conn, "sync-benchmark").last_checked_at,
-        )
-    )
 
     # Allocation table and look-through coverage
     lt = compute_look_through(
@@ -867,6 +885,10 @@ def compute_overview(
             if r.market_value is not None and r.pct is not None
         ]
 
+    market_cap_eligible_count, market_cap_unpriced_count = equity_market_cap_eligibility(
+        ledger, holdings_list
+    )
+
     return OverviewData(
         as_of=today.isoformat(),
         scope_label=scope_label,
@@ -906,6 +928,8 @@ def compute_overview(
             BreakdownSliceData(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
             for s in lt.market_cap_allocation
         ],
+        market_cap_eligible_count=market_cap_eligible_count,
+        market_cap_unpriced_count=market_cap_unpriced_count,
         sector_mix=[
             BreakdownSliceData(label=s.label, value=_s(s.value) or "0.00", pct=f"{s.pct:.1f}")
             for s in lt.sector_allocation[:8]

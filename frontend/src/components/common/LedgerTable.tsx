@@ -8,8 +8,10 @@ import {
   type SortingState,
   type Table,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Search, X } from "../ui/icons";
 import React, { useEffect, useRef, useState } from "react";
+import { takesTyping } from "../../lib/keyboard";
+import { Card, IconButton, Input } from "../ui";
 
 export interface LedgerTableProps<T> {
   data: T[];
@@ -61,9 +63,7 @@ export function LedgerTable<T>({
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
-        document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA" &&
-        document.activeElement?.tagName !== "SELECT"
+        !takesTyping(document.activeElement)
       ) {
         e.preventDefault();
         inputRef.current?.focus();
@@ -95,34 +95,28 @@ export function LedgerTable<T>({
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="relative w-full max-w-xs">
-          <Search className="w-3.5 h-3.5 text-[var(--cv-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
+          <Input
             ref={inputRef}
             type="text"
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
             placeholder={searchPlaceholder}
-            className="w-full pl-8 pr-8 py-1.5 text-[13px] rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)] placeholder:text-[var(--cv-ink-muted)] focus:border-[var(--cv-accent)] transition-colors"
+            icon={<Search />}
+            end={
+              globalFilter ? (
+                <IconButton label="Clear filter" size="sm" onClick={() => setGlobalFilter("")}>
+                  <X />
+                </IconButton>
+              ) : (
+                <kbd className="cv-kbd pointer-events-none mr-1.5">/</kbd>
+              )
+            }
           />
-          {globalFilter ? (
-            <button
-              type="button"
-              aria-label="Clear filter"
-              onClick={() => setGlobalFilter("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] p-0.5"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          ) : (
-            <kbd className="cv-kbd absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-              /
-            </kbd>
-          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {renderToolbar && renderToolbar(filteredRows.map((r) => r.original))}
           <span
-            className={`text-[12px] text-[var(--cv-ink-muted)] whitespace-nowrap ${
+            className={`text-sm text-ink-muted whitespace-nowrap ${
               renderCards ? "hidden md:inline" : ""
             }`}
           >
@@ -134,7 +128,7 @@ export function LedgerTable<T>({
       </div>
 
       {renderCards && <div className="md:hidden">{renderCards(visibleRows, table)}</div>}
-      <div className={`${renderCards ? "hidden md:block" : ""} cv-card overflow-x-auto`} tabIndex={0} aria-label="Scrollable table">
+      <Card className={`${renderCards ? "hidden md:block" : ""} overflow-x-auto`} tabIndex={0} aria-label="Scrollable table">
         <table className={`cv-ledger-table ${compact ? "cv-ledger-table-compact" : ""}`}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
@@ -148,14 +142,14 @@ export function LedgerTable<T>({
                       key={header.id}
                       onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
                       className={`${isNum ? "num" : ""} ${idx === 0 ? "cv-sticky-col" : ""} ${
-                        canSort ? "cursor-pointer select-none hover:text-[var(--cv-ink)]" : ""
+                        canSort ? "cursor-pointer select-none hover:text-ink" : ""
                       }`}
                     >
                       <span className="inline-flex items-center gap-1">
                         {flexRender(header.column.columnDef.header, header.getContext())}
-                        {sorted === "asc" && <ArrowUp className="w-3 h-3 text-[var(--cv-accent)]" />}
+                        {sorted === "asc" && <ArrowUp className="w-3 h-3 text-accent" />}
                         {sorted === "desc" && (
-                          <ArrowDown className="w-3 h-3 text-[var(--cv-accent)]" />
+                          <ArrowDown className="w-3 h-3 text-accent" />
                         )}
                       </span>
                     </th>
@@ -169,7 +163,7 @@ export function LedgerTable<T>({
               <tr>
                 <td
                   colSpan={columns.length}
-                  className="text-center py-8 text-[var(--cv-ink-muted)]"
+                  className="text-center py-8 text-ink-muted"
                 >
                   {/* Stays in view when the table is wider than a phone. */}
                   <div className="sticky left-4 mx-auto w-fit max-w-[calc(100vw-4rem)]">
@@ -239,7 +233,7 @@ export function LedgerTable<T>({
           </tbody>
           {footer && <tfoot>{footer}</tfoot>}
         </table>
-      </div>
+      </Card>
     </div>
   );
 }

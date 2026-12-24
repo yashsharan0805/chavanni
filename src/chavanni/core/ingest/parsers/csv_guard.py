@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from chavanni.core.ingest.models import IngestionError
 from chavanni.core.ingest.parsers.status_columns import unicode_words
+from chavanni.core.ledger.disclosure_rows import valid_isin
 
 CSV_FIX_HELP = (
     "Open the file in Excel or LibreOffice, check that line, and save it as CSV or XLSX."
@@ -61,6 +62,15 @@ def _parse_csv(text: str, delimiter: str, label: str) -> list[CsvRecord]:
         )
 
     while index < size:
+        line_end = normalized.find("\n", index)
+        if line_end < 0:
+            line_end = size
+        if normalized.find('"', index, line_end) < 0:
+            # A line without a quotation mark is one row: nothing in it can hide a separator.
+            records.append(CsvRecord(line, normalized[index:line_end].split(delimiter)))
+            index = line_end + 1
+            line += 1
+            continue
         record_line = line
         cells: list[str] = []
         quote_cells: list[int] = []
@@ -90,13 +100,13 @@ def _parse_csv(text: str, delimiter: str, label: str) -> list[CsvRecord]:
                             f"{label} line {line}: text after a closing quotation mark. "
                             f"{CSV_FIX_HELP}"
                         )
-                    if ch == "\n":
-                        buf.append("\n")
-                        line += 1
-                        index += 1
-                        continue
-                    buf.append(ch)
-                    index += 1
+                    next_quote = normalized.find('"', index)
+                    if next_quote < 0:
+                        next_quote = size
+                    plain = normalized[index:next_quote]
+                    buf.append(plain)
+                    line += plain.count("\n")
+                    index = next_quote
                 if not closed:
                     raise IngestionError(
                         f"{label} line {quote_line}: the quotation mark is not closed. "
@@ -173,7 +183,8 @@ _DATE_RE = re.compile(
     r"[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{2,4}$)"
 )
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
-_ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{10}$")
+# The last character is a check digit, so a heading such as SECURITYNAME is not an ISIN.
+_ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 
 
 def _looks_like_date(text: str) -> bool:
@@ -378,6 +389,46 @@ def _heading_multiline_bad_offset(
     return None
 
 
+def _heading_swallowed_next_row(
+    heading_texts: Sequence[str], idx: int, delimiter: str, rows: Sequence[object]
+) -> bool:
+    """A damaged quotation mark joined this heading to the first cell of the next row.
+
+    The rest of that row then follows as headings. Put back together, it is told from real date or
+    year headings ("31-03-2025", "2025") by the rows below: its dates stand where theirs do, and it
+    has a quantity or an ISIN too. Rows as wide as the heading row show that its columns are real.
+    """
+    text = heading_texts[idx].replace("\r\n", "\n").replace("\r", "\n")
+    wrapped = text.split("\n")[1:]
+    if not any(line.strip() for line in wrapped):
+        return False
+    below = [
+        ["" if cell is None else str(cell).strip() for cell in _row_parts(row)[1]] for row in rows
+    ]
+    if any(len(cells) >= len(heading_texts) for cells in below):
+        return False
+    joined = [
+        cell.strip()
+        for cell in [*"\n".join(wrapped).split(delimiter), *heading_texts[idx + 1 :]]
+    ]
+    if any(valid_isin(cell) or _PAN_RE.fullmatch(cell) for cell in joined):
+        return True
+    dates = {col for col, cell in enumerate(joined) if _looks_like_date(cell)}
+    has_number = any(_looks_like_number(cell) for cell in joined)
+    dated_rows = [cells for cells in below if any(map(_looks_like_date, cells))]
+    if not dated_rows:
+        return has_number and sum(map(_is_data_value, joined)) >= 2
+    date_columns = [
+        {col for col, cell in enumerate(cells) if _looks_like_date(cell)} for cells in dated_rows
+    ]
+    if not dates or not dates <= set.union(*date_columns):
+        return False
+    always_dates = set.intersection(*date_columns) - dates
+    if any(col < len(joined) and joined[col] for col in always_dates):
+        return False
+    return has_number or any(len(cells) == len(joined) for cells in dated_rows)
+
+
 def validate_csv_rows(
     heading_cells: Sequence[object],
     rows: Iterable[object],
@@ -390,6 +441,7 @@ def validate_csv_rows(
     row_word: str = "line",
 ) -> None:
     width = len(heading_cells)
+    rows = list(rows)
     if heading_line is not None:
         heading_texts = ["" if cell is None else str(cell) for cell in heading_cells]
         for idx in sorted(heading_quote_cells):
@@ -419,6 +471,14 @@ def validate_csv_rows(
                         f"{label} {row_word} {found_line}: a quoted cell spans lines and looks "
                         f"like it contains more rows of this table. {CSV_FIX_HELP}"
                     )
+                if _heading_swallowed_next_row(heading_texts, idx, delimiter, rows):
+                    name = cell.replace("\r", "\n").split("\n")[0].strip()
+                    where = f"the heading {name!r}" if name else f"heading {idx + 1}"
+                    raise IngestionError(
+                        f"{label} {row_word} {heading_line}: a damaged quotation mark in the "
+                        f"heading row joins {where} to the next row, so that row would be lost. "
+                        f"{CSV_FIX_HELP}"
+                    )
             offsets = _row_like_line_offsets(cell, heading_cells, delimiter)
             if offsets:
                 found_line = heading_line + offsets[0]
@@ -434,12 +494,8 @@ def validate_csv_rows(
                 f"{label} {row_word} {line}: this row has more filled cells than the heading row. "
                 f"{CSV_FIX_HELP}"
             )
-        if strict_columns is None:
-            strict_set = set(range(max(width, len(texts))))
-        else:
-            strict_set = set(strict_columns)
         for idx in quote_cells:
-            if idx not in strict_set:
+            if strict_columns is not None and idx not in strict_columns:
                 continue
             if 0 <= idx < len(heading_cells):
                 heading = normalize_heading_cell(heading_cells[idx]).strip()
@@ -460,6 +516,8 @@ def validate_csv_rows(
                 f"{CSV_FIX_HELP}"
             )
         for cell in texts:
+            if "\n" not in cell and "\r" not in cell:
+                continue
             offsets = _row_like_line_offsets(cell, heading_cells, delimiter)
             if offsets:
                 found_line = line + offsets[0]

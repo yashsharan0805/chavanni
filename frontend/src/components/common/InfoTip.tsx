@@ -1,7 +1,11 @@
-import { HelpCircle } from "lucide-react";
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Popover as BasePopover } from "@base-ui/react/popover";
+import { HelpCircle } from "../ui/icons";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { getTopFocusTrapRoot } from "../../hooks/useFocusTrap";
+import { useTheme } from "../../theme/store";
+import { cx } from "../ui/cx";
+import { popupClass } from "../ui/Select";
 
 export const GLOSSARY = {
   TWR: {
@@ -72,8 +76,6 @@ export interface InfoTipProps {
   children?: React.ReactNode;
 }
 
-const EDGE_GAP = 8;
-
 const FOCUSABLE_SELECTOR =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
@@ -86,6 +88,8 @@ function focusAfter(trigger: HTMLButtonElement, tip: HTMLElement | null): void {
   const candidates = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
     (el) => {
       if (tip?.contains(el)) return false;
+      // Base UI's invisible focus guards around the trigger and the popover are not page controls.
+      if (el.hasAttribute("data-base-ui-focus-guard")) return false;
       const rect = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
       return (
@@ -111,12 +115,21 @@ function focusAfter(trigger: HTMLButtonElement, tip: HTMLElement | null): void {
 // show both). Each open popover registers how to close itself here.
 const openInfoTips = new Map<string, () => void>();
 
+// The look of the design system's Popover (components/ui/Overlay.tsx). The popup itself doesn't
+// scroll: the title and the fix link stay in view and only the explanation scrolls, so the popup
+// overrides the list scrolling that popupClass carries.
+const tipLayout =
+  "flex w-72 max-w-[calc(100vw-16px)] flex-col !overflow-hidden text-left leading-relaxed";
+const tipClass = cx(popupClass, tipLayout, "p-3 text-sm");
+
 /**
- * Accessible hover, focus and tap popover explaining Indian finance & tax terminology.
+ * Accessible hover, focus and tap popover explaining Indian finance & tax terminology, on Base UI's
+ * Popover.
  *
- * The popover is drawn on the page body and kept inside the window, so a scrolling table, a narrow
- * screen or a short window never cuts it off. It closes on Escape, on a press elsewhere, on a
- * second tap, and when its button scrolls out of sight.
+ * Base UI draws the popover on the page body and keeps it inside the window, so a scrolling table,
+ * a narrow screen or a short window never cuts it off. Opening is decided here: hovering the badge
+ * or its button, keyboard focus and a click open it, and a second tap closes it. It closes on
+ * Escape, on a press elsewhere, when focus leaves it, and when its button scrolls out of sight.
  */
 export const InfoTip: React.FC<InfoTipProps> = ({
   term,
@@ -128,11 +141,15 @@ export const InfoTip: React.FC<InfoTipProps> = ({
   onNavigate,
   children,
 }) => {
+  const { kit } = useTheme();
   const [open, setOpen] = useState(false);
   const [bodyScrolls, setBodyScrolls] = useState(false);
   const wrapperRef = useRef<HTMLSpanElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const tipRef = useRef<HTMLSpanElement>(null);
+  const positionerRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLSpanElement | null>(null);
+  const bodyObserverRef = useRef<ResizeObserver | null>(null);
   const linkRef = useRef<HTMLAnchorElement>(null);
   const hideTimerRef = useRef<number | null>(null);
   // Set when a tap starts on an open popover's button: focus and click follow the same tap, so the
@@ -156,6 +173,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({
   };
   useEffect(() => cancelHide, []);
   const tipId = useId();
+  const triggerId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -172,30 +190,39 @@ export const InfoTip: React.FC<InfoTipProps> = ({
   const title = label || entry?.term || "";
   const body = explanation || entry?.explanation || "";
 
-  useLayoutEffect(() => {
+  // An explanation taller than the room it gets scrolls. Then it takes keyboard focus and the
+  // pointer, so its text can be scrolled; one with a fix link takes the pointer so the link works.
+  const checkBodyScrolls = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    setBodyScrolls(el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth);
+  }, []);
+  const setBodyElement = useCallback(
+    (el: HTMLSpanElement | null) => {
+      bodyObserverRef.current?.disconnect();
+      bodyObserverRef.current = null;
+      bodyRef.current = el;
+      if (!el) return;
+      checkBodyScrolls();
+      // The room is known only once Base UI has placed the popup, so check again when it changes.
+      if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(checkBodyScrolls);
+        observer.observe(el);
+        bodyObserverRef.current = observer;
+      }
+    },
+    [checkBodyScrolls]
+  );
+  useEffect(() => {
     if (!open) return;
-    const place = () => {
-      const tip = tipRef.current;
-      const button = buttonRef.current;
-      if (!tip || !button) return;
-      const { clientWidth, clientHeight } = document.documentElement;
-      tip.style.maxHeight = `${clientHeight - 2 * EDGE_GAP}px`;
-      // A popover taller than the window needs the pointer to scroll its text; one with a fix link
-      // needs it so the link is clickable/tappable by mouse, keyboard and touch.
-      const bodyEl = tip.querySelector<HTMLElement>("[data-infotip-body]");
-      const scrolls = !!bodyEl && (bodyEl.scrollHeight > bodyEl.clientHeight || bodyEl.scrollWidth > bodyEl.clientWidth);
-      setBodyScrolls(scrolls);
-      tip.style.pointerEvents = linkPath || scrolls || tip.scrollHeight > tip.clientHeight ? "auto" : "none";
-      const anchor = button.getBoundingClientRect();
-      const { width, height } = tip.getBoundingClientRect();
-      const left = anchor.left + anchor.width / 2 - width / 2;
-      const above = anchor.top - height - EDGE_GAP;
-      const top = above >= EDGE_GAP ? above : anchor.bottom + EDGE_GAP;
-      const maxLeft = clientWidth - width - EDGE_GAP;
-      const maxTop = clientHeight - height - EDGE_GAP;
-      tip.style.left = `${Math.max(EDGE_GAP, Math.min(left, maxLeft))}px`;
-      tip.style.top = `${Math.max(EDGE_GAP, Math.min(top, maxTop))}px`;
-    };
+    const frame = window.requestAnimationFrame(checkBodyScrolls);
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, title, body, linkPath, linkLabel, checkBodyScrolls]);
+  const interactive = !!linkPath || bodyScrolls;
+
+  useEffect(() => {
+    if (!open) return;
+    // Base UI keeps the popup beside its button; this closes it once the button is out of sight.
     const follow = () => {
       const button = buttonRef.current;
       if (!button) return;
@@ -211,23 +238,22 @@ export const InfoTip: React.FC<InfoTipProps> = ({
       // means the button has scrolled out of sight and the popover must close.
       const shown = document
         .elementsFromPoint(cx, cy)
-        .find((el) => !tipRef.current?.contains(el));
-      if (shown && button.contains(shown)) place();
-      else setOpen(false);
+        .find((el) => !positionerRef.current?.contains(el));
+      if (!shown || !button.contains(shown)) setOpen(false);
+      else checkBodyScrolls();
     };
-    place();
     window.addEventListener("scroll", follow, true);
     window.addEventListener("resize", follow);
     return () => {
       window.removeEventListener("scroll", follow, true);
       window.removeEventListener("resize", follow);
     };
-  }, [open, title, body, linkPath, linkLabel]);
+  }, [open, checkBodyScrolls]);
 
   useEffect(() => {
     if (!open) return;
-    // Capture on the window runs before the drawer's own Escape handler, so one press closes only
-    // the popover.
+    // Capture on the window runs before the drawer's own Escape handler (and Base UI's), so one
+    // press closes only the popover.
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
@@ -236,84 +262,109 @@ export const InfoTip: React.FC<InfoTipProps> = ({
       setOpen(false);
       if (wasInLink) buttonRef.current?.focus();
     };
-    // Safari doesn't focus a tapped button, so blur alone can't close the popover there.
-    const onPress = (e: PointerEvent) => {
-      const own = e.pointerType === "mouse" ? wrapperRef.current : buttonRef.current;
-      const target = e.target as Node;
-      if (!own?.contains(target) && !tipRef.current?.contains(target)) setOpen(false);
-    };
     window.addEventListener("keydown", onKey, true);
-    window.addEventListener("pointerdown", onPress, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onPress, true);
-    };
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
 
+  // Base UI asks to close on a press elsewhere and when focus leaves; opening is decided here.
+  const handleOpenChange = (next: boolean, details: BasePopover.Root.ChangeEventDetails) => {
+    if (next || details.reason === "trigger-press") {
+      // The button's own click handler opens it, and tells an opening tap from a closing one.
+      details.cancel();
+      return;
+    }
+    if (details.reason === "outside-press") {
+      const event = details.event as PointerEvent;
+      const target = event.target as Node | null;
+      // A mouse press on the badge text beside the button keeps it open, as hovering it does.
+      if (event.pointerType === "mouse" && target && wrapperRef.current?.contains(target)) {
+        details.cancel();
+        return;
+      }
+    }
+    cancelHide();
+    setOpen(false);
+  };
+
   return (
-    <span
-      ref={wrapperRef}
-      className="relative inline-flex items-center gap-1 align-middle"
-      onPointerEnter={(e) => {
-        if (e.pointerType === "mouse") {
-          cancelHide();
-          setOpen(true);
-        }
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") scheduleHide();
-      }}
-    >
-      {children}
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-label={ariaLabel || (title ? `Explain ${title}` : "More information")}
-        aria-describedby={open ? tipId : undefined}
-        onFocus={() => {
-          if (skipFocusOpenRef.current) {
-            skipFocusOpenRef.current = false;
-            return;
-          }
-          cancelHide();
-          setOpen(true);
-        }}
-        onBlur={(e) => {
-          if (e.relatedTarget && tipRef.current?.contains(e.relatedTarget as Node)) return;
-          scheduleHide();
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== "Tab" || e.shiftKey || !open) return;
-          if (linkPath && linkRef.current) {
-            e.preventDefault();
-            linkRef.current.focus();
-          } else if (bodyScrolls) {
-            const bodyEl = tipRef.current?.querySelector<HTMLElement>("[data-infotip-body]");
-            if (bodyEl) {
-              e.preventDefault();
-              bodyEl.focus();
-            }
+    <BasePopover.Root open={open} onOpenChange={handleOpenChange} triggerId={triggerId}>
+      <span
+        ref={wrapperRef}
+        className="relative inline-flex items-center gap-1 align-middle"
+        onPointerEnter={(e) => {
+          if (e.pointerType === "mouse") {
+            cancelHide();
+            setOpen(true);
           }
         }}
-        onPointerDown={(e) => {
-          closingTapRef.current = open && e.pointerType !== "mouse";
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") scheduleHide();
         }}
-        onClick={(e) => {
-          e.stopPropagation();
-          cancelHide();
-          setOpen(!closingTapRef.current);
-          closingTapRef.current = false;
-        }}
-        className="inline-flex items-center justify-center text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] rounded-full p-0.5 transition-colors"
       >
-        <HelpCircle className="w-3.5 h-3.5" />
-      </button>
-      {open &&
-        createPortal(
-          <span
+        {children}
+        <BasePopover.Trigger
+          id={triggerId}
+          ref={buttonRef}
+          aria-label={ariaLabel || (title ? `Explain ${title}` : "More information")}
+          aria-describedby={open ? tipId : undefined}
+          onFocus={() => {
+            if (skipFocusOpenRef.current) {
+              skipFocusOpenRef.current = false;
+              return;
+            }
+            cancelHide();
+            setOpen(true);
+          }}
+          onBlur={(e) => {
+            if (e.relatedTarget && tipRef.current?.contains(e.relatedTarget as Node)) return;
+            scheduleHide();
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Tab" || !open) return;
+            if (!e.shiftKey && linkPath && linkRef.current) {
+              e.preventDefault();
+              linkRef.current.focus();
+              return;
+            }
+            if (!e.shiftKey && bodyScrolls && bodyRef.current) {
+              e.preventDefault();
+              bodyRef.current.focus();
+              return;
+            }
+            // Leaving the button: close first, so the browser moves focus on in page order rather
+            // than through Base UI's guards into the popover.
+            cancelHide();
+            flushSync(() => setOpen(false));
+          }}
+          onPointerDown={(e) => {
+            closingTapRef.current = open && e.pointerType !== "mouse";
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            cancelHide();
+            setOpen(!closingTapRef.current);
+            closingTapRef.current = false;
+          }}
+          className="inline-flex items-center justify-center text-ink-muted hover:text-accent rounded-full p-0.5 motion-colors"
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+        </BasePopover.Trigger>
+      </span>
+      <BasePopover.Portal>
+        <BasePopover.Positioner
+          ref={positionerRef}
+          side="top"
+          sideOffset={6}
+          collisionPadding={8}
+          // With nothing to press or scroll, the pointer passes through to the page underneath.
+          className={cx("z-(--z-popover)", !interactive && "pointer-events-none")}
+        >
+          <BasePopover.Popup
             ref={tipRef}
             id={tipId}
             role="tooltip"
+            initialFocus={false}
+            finalFocus={false}
             onMouseDown={(e) => e.preventDefault()}
             onPointerEnter={(e) => {
               if (e.pointerType === "mouse") cancelHide();
@@ -327,32 +378,27 @@ export const InfoTip: React.FC<InfoTipProps> = ({
               e.stopPropagation();
               const target = e.target as HTMLElement;
               if (target.closest("a")) return;
-              const outer = e.currentTarget.getBoundingClientRect();
-              const inOuterScrollbar =
-                e.clientX >= outer.left + e.currentTarget.clientWidth ||
-                e.clientY >= outer.top + e.currentTarget.clientHeight;
-              const scroller = tipRef.current?.querySelector<HTMLElement>("[data-infotip-body]") ?? null;
-              let inInnerScrollbar = false;
+              const scroller = bodyRef.current;
+              let inScrollbar = false;
               if (scroller) {
                 const rect = scroller.getBoundingClientRect();
                 // Overlay scrollbars take no layout width, so treat the outer strip as the bar.
                 const nearRight = e.clientX >= rect.right - 18;
                 const nearBottom = e.clientY >= rect.bottom - 18;
-                inInnerScrollbar =
+                inScrollbar =
                   (scroller.scrollHeight > scroller.clientHeight && nearRight) ||
                   (scroller.scrollWidth > scroller.clientWidth && nearBottom);
               }
-              if (inOuterScrollbar || inInnerScrollbar) return;
+              if (inScrollbar) return;
               setOpen(false);
             }}
-            className="fixed z-[100] w-64 sm:w-72 max-w-[calc(100vw-16px)] p-2.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink)] shadow-[var(--cv-shadow-raised)] text-left normal-case tracking-normal font-normal leading-relaxed flex flex-col overflow-hidden whitespace-pre-line"
+            className={kit ? cx(kit.surface.popover, tipLayout) : tipClass}
           >
             {title && (
-              <span className="block shrink-0 text-[11px] font-semibold text-[var(--cv-accent)] mb-0.5">
-                {title}
-              </span>
+              <span className="mb-1 block shrink-0 text-sm font-semibold text-ink">{title}</span>
             )}
             <span
+              ref={setBodyElement}
               data-infotip-body=""
               tabIndex={bodyScrolls ? 0 : -1}
               onKeyDown={(e) => {
@@ -366,7 +412,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({
                   focusAfter(buttonRef.current as HTMLButtonElement, tipRef.current);
                 }
               }}
-              className="block min-h-0 overflow-y-auto text-[11.5px] text-[var(--cv-ink-muted)] whitespace-pre-line"
+              className="block min-h-0 overflow-y-auto text-ink-muted whitespace-pre-line"
             >
               {body}
             </span>
@@ -403,14 +449,14 @@ export const InfoTip: React.FC<InfoTipProps> = ({
                     focusAfter(buttonRef.current as HTMLButtonElement, tipRef.current);
                   }
                 }}
-                className="mt-1.5 shrink-0 inline-block text-[11.5px] font-semibold text-[var(--cv-accent)] hover:underline"
+                className="mt-1.5 inline-block shrink-0 self-start text-sm font-semibold text-accent hover:underline"
               >
                 {linkLabel || "Open the fix"} →
               </a>
             )}
-          </span>,
-          document.body,
-        )}
-    </span>
+          </BasePopover.Popup>
+        </BasePopover.Positioner>
+      </BasePopover.Portal>
+    </BasePopover.Root>
   );
 };

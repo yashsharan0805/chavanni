@@ -1,15 +1,14 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "../ui/icons";
 import React, { useMemo } from "react";
 import type { components } from "../../api/schema";
 import { LedgerChart } from "../../charts/LedgerChart";
 import { InfoTip } from "../common/InfoTip";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money } from "../money/Money";
-import { RuleDetails } from "./RuleDetails";
+import { Badge, Callout, Card } from "../ui";
+import { EvidenceBadge, RuleDetails } from "./RuleDetails";
 import { qualityBrief } from "../../lib/quality";
 import {
-  evidenceLabel,
-  evidencePillClass,
   formatSectionRef,
   plainBucket,
   rowEvidence,
@@ -65,7 +64,7 @@ export const TaxIncomeView: React.FC<{
             type: "bar" as const,
             stack: "inc",
             barMaxWidth: 20,
-            itemStyle: { color: tokens.accent, borderRadius: [2, 2, 0, 0] },
+            itemStyle: { color: tokens.main, borderRadius: [2, 2, 0, 0] },
             data: pts.map((m) => Number(m.taxable_dividend)),
           },
           {
@@ -73,7 +72,7 @@ export const TaxIncomeView: React.FC<{
             type: "bar" as const,
             stack: "inc",
             barMaxWidth: 20,
-            itemStyle: { color: tokens.palette[2] ?? tokens.accent },
+            itemStyle: { color: tokens.palette[2] ?? tokens.main },
             data: pts.map((m) => Number(m.exempt_dividend)),
           },
           {
@@ -81,7 +80,7 @@ export const TaxIncomeView: React.FC<{
             type: "bar" as const,
             stack: "inc",
             barMaxWidth: 20,
-            itemStyle: { color: tokens.gold },
+            itemStyle: { color: tokens.compare },
             data: pts.map((m) => (m.taxable_interest === null ? null : Number(m.taxable_interest))),
           },
           {
@@ -106,42 +105,42 @@ export const TaxIncomeView: React.FC<{
     return (
       <div className="space-y-4">
         {income.events.length === 0 && (
-          <div className="cv-card p-5 sm:p-6 space-y-2">
-            <h2 className="font-serif-display text-[21px] leading-tight text-[var(--cv-ink)]">
+          <Card className="p-5 sm:p-6 space-y-2">
+            <h2 className="font-serif-display text-xl leading-tight text-ink">
               No dividends or interest yet
             </h2>
-            <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-2xl">
+            <p className="text-base text-ink-muted leading-relaxed max-w-2xl">
               Dividends, mutual fund IDCW, SGB coupons and EPF/PPF interest for FY {income.fy} will
               appear here as a monthly chart, a per-instrument summary and a ledger of payouts.
             </p>
-            <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-2xl">
+            <p className="text-base text-ink-muted leading-relaxed max-w-2xl">
               Import a statement or add a dividend or interest transaction in Holdings to see income
               and its tax treatment here.
             </p>
-          </div>
+          </Card>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+        <div className="cv-stats grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <Card className="p-4 space-y-1 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
               Total Income (FY {income.fy})
             </div>
-            <div className="text-[20px] font-semibold flex flex-wrap items-center gap-1.5 min-w-0">
+            <div className="text-xl font-semibold flex flex-wrap items-center gap-1.5 min-w-0">
               <Money value={income.total_income} privacy={privacy} decimals={2} />
               <QualityBadge quality={income.quality} subject="Income totals" compact />
             </div>
-          </div>
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap min-w-0">
+          </Card>
+          <Card className="p-4 space-y-1 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted flex items-center gap-1 flex-wrap min-w-0">
               <span>Taxable dividends &amp; interest</span>
               <InfoTip term="IFOS" />
               {income.not_verified && (
-                <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10px] normal-case tracking-normal whitespace-nowrap">
+                <Badge tone="warning">
                   Not verified
-                </span>
+                </Badge>
               )}
               <QualityBadge quality={income.quality} subject="Taxable interest" compact />
             </div>
-            <div className="text-[20px] font-semibold">
+            <div className="text-xl font-semibold">
               <Money
                 value={
                   taxableUnknown
@@ -152,101 +151,101 @@ export const TaxIncomeView: React.FC<{
                 decimals={2}
               />
             </div>
-            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+            <div className="text-xs text-ink-muted">
               Dividends: <Money value={income.taxable_dividend} privacy={privacy} decimals={2} /> ·
               Interest: <Money value={income.taxable_interest} privacy={privacy} decimals={2} />
             </div>
             {Number(income.unknown_interest) > 0 && (
-              <div className="text-[11px] text-[var(--cv-warning)]">
+              <div className="text-xs text-warning">
                 Unknown interest left out:{" "}
                 <Money value={income.unknown_interest} privacy={privacy} decimals={2} /> (split
                 unknown)
               </div>
             )}
-          </div>
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+          </Card>
+          <Card className="p-4 space-y-1 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
               Exempt Dividends (pre-Apr 2020)
             </div>
             <div
-              className={`text-[20px] font-semibold ${
-                exemptDivVal > 0 ? "text-[var(--cv-gain)]" : "text-[var(--cv-ink-muted)]"
+              className={`text-xl font-semibold ${
+                exemptDivVal > 0 ? "text-gain" : "text-ink-muted"
               }`}
             >
               <Money value={income.exempt_dividend} privacy={privacy} decimals={2} neutralZero />
             </div>
-          </div>
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap min-w-0">
+          </Card>
+          <Card className="p-4 space-y-1 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted flex items-center gap-1 flex-wrap min-w-0">
               <span>Exempt Interest (PPF / Exempt EPF)</span>
               <QualityBadge quality={income.quality} subject="Exempt interest" compact />
             </div>
             <div
-              className={`text-[20px] font-semibold ${
-                exemptVal > 0 ? "text-[var(--cv-gain)]" : "text-[var(--cv-ink-muted)]"
+              className={`text-xl font-semibold ${
+                exemptVal > 0 ? "text-gain" : "text-ink-muted"
               }`}
             >
               <Money value={income.exempt_interest} privacy={privacy} decimals={2} neutralZero />
             </div>
-          </div>
+          </Card>
         </div>
 
-        <section className="cv-card p-3.5 space-y-2" aria-label="Income breakdown">
-          <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+        <Card as="section" className="p-3.5 space-y-2" aria-label="Income breakdown">
+          <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
             Income breakdown
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
             <div>
-              <div className="text-[var(--cv-ink-muted)]">Total dividends</div>
+              <div className="text-ink-muted">Total dividends</div>
               <div className="font-semibold">
                 <Money value={income.total_dividend} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">Gross interest</div>
+              <div className="text-ink-muted">Gross interest</div>
               <div className="font-semibold">
                 <Money value={income.gross_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">EPF taxable interest</div>
+              <div className="text-ink-muted">EPF taxable interest</div>
               <div className="font-semibold">
                 <Money value={income.epf_taxable_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">EPF exempt interest</div>
+              <div className="text-ink-muted">EPF exempt interest</div>
               <div className="font-semibold">
                 <Money value={income.epf_exempt_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">EPF interest with unknown split</div>
+              <div className="text-ink-muted">EPF interest with unknown split</div>
               <div className="font-semibold">
                 <Money value={income.epf_unknown_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">SGB coupons</div>
+              <div className="text-ink-muted">SGB coupons</div>
               <div className="font-semibold">
                 <Money value={income.sgb_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">PPF interest (exempt)</div>
+              <div className="text-ink-muted">PPF interest (exempt)</div>
               <div className="font-semibold">
                 <Money value={income.ppf_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
             <div>
-              <div className="text-[var(--cv-ink-muted)]">Other taxable interest</div>
+              <div className="text-ink-muted">Other taxable interest</div>
               <div className="font-semibold">
                 <Money value={income.other_interest} privacy={privacy} decimals={2} />
               </div>
             </div>
           </div>
-          <div className="pt-2 border-t border-[var(--cv-rule)] space-y-1">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+          <div className="pt-2 border-t border-rule space-y-1">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
               Dividends by period (Form ITR-2, Schedule OS item 10)
             </div>
             <div className="overflow-x-auto">
@@ -277,43 +276,42 @@ export const TaxIncomeView: React.FC<{
                 </tbody>
               </table>
             </div>
-            <p className="text-[11px] text-[var(--cv-ink-muted)]">
+            <p className="text-xs text-ink-muted">
               {income.dividend_quarter_basis}
             </p>
           </div>
-        </section>
+        </Card>
 
         {income.quality.state !== "exact" && (
-          <div
-            role="status"
-            className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)] flex flex-wrap items-start gap-2"
-          >
-            <span className="min-w-0 flex-1">{qualityBrief(income.quality, privacy)}</span>
-            <QualityBadge quality={income.quality} subject="Income quality" compact />
+          <div role="status">
+            <Callout
+              tone="warning"
+              action={<QualityBadge quality={income.quality} subject="Income quality" compact />}
+            >
+              {qualityBrief(income.quality, privacy)}
+            </Callout>
           </div>
         )}
 
         {income.rule_notes.length > 0 && (
-          <section
-            className="cv-card p-3.5 space-y-2"
+          <Card as="section"
+            className="p-3.5 space-y-2"
             aria-label="Dividend tax rules"
           >
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)]">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted">
               Dividend tax rules
             </div>
-            <ul className="space-y-1.5 text-[12px] leading-relaxed">
+            <ul className="space-y-1.5 text-sm leading-relaxed">
               {income.rule_notes.map((r) => (
                 <li key={`${r.section}-${r.status}`} className="flex items-start gap-2">
-                  <span
-                    className={`shrink-0 px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border whitespace-nowrap ${
-                      r.status === "not_verified"
-                        ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
-                        : "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
-                    }`}
+                  <Badge
+                    tone={r.status === "not_verified" ? "warning" : "neutral"}
+                    variant={r.status === "not_verified" ? "soft" : "outline"}
+                    className="shrink-0"
                   >
                     {r.status === "not_verified" ? "Not verified" : formatSectionRef(r.section)}
-                  </span>
-                  <span className="min-w-0 text-[var(--cv-ink)]">
+                  </Badge>
+                  <span className="min-w-0 text-ink">
                     {r.status === "not_verified" && (
                       <strong>{formatSectionRef(r.section)}: </strong>
                     )}
@@ -323,13 +321,13 @@ export const TaxIncomeView: React.FC<{
               ))}
             </ul>
             {Number(income.dividend_115bbda_taxable) > 0 && (
-              <p className="text-[11.5px] text-[var(--cv-warning)]">
+              <p className="text-sm text-warning">
                 Company dividend excess treated as taxable under s.115BBDA:{" "}
                 <Money value={income.dividend_115bbda_taxable} privacy={privacy} decimals={2} />.
                 Not verified.
               </p>
             )}
-          </section>
+          </Card>
         )}
 
         <LedgerChart
@@ -361,8 +359,8 @@ export const TaxIncomeView: React.FC<{
 
         <div className="space-y-4">
           <section className="space-y-2">
-            <h3 className="text-[14px] font-semibold">By Instrument</h3>
-            <div className="cv-card overflow-x-auto" tabIndex={0}>
+            <h3 className="text-md font-semibold">By Instrument</h3>
+            <Card className="overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -377,7 +375,7 @@ export const TaxIncomeView: React.FC<{
                 <tbody>
                   {income.by_instrument.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="text-center py-5 text-[var(--cv-ink-muted)]">
+                      <td colSpan={6} className="text-center py-5 text-ink-muted">
                         No dividend or interest payouts in FY {income.fy} yet. Import a statement or add a payout in Holdings.
                       </td>
                     </tr>
@@ -422,12 +420,12 @@ export const TaxIncomeView: React.FC<{
                   )}
                 </tbody>
               </table>
-            </div>
+            </Card>
           </section>
 
           <section className="space-y-2">
-            <h3 className="text-[14px] font-semibold">Payout Ledger ({income.events.length})</h3>
-            <div className="cv-card overflow-x-auto max-h-[340px]" tabIndex={0}>
+            <h3 className="text-md font-semibold">Payout Ledger ({income.events.length})</h3>
+            <Card className="overflow-x-auto max-h-[340px]" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -443,7 +441,7 @@ export const TaxIncomeView: React.FC<{
                 <tbody>
                   {income.events.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="text-center py-5 text-[var(--cv-ink-muted)]">
+                      <td colSpan={7} className="text-center py-5 text-ink-muted">
                         No payouts recorded yet. Import a statement or add a dividend or interest transaction in Holdings.
                       </td>
                     </tr>
@@ -456,11 +454,11 @@ export const TaxIncomeView: React.FC<{
                       return (
                         <React.Fragment key={e.event_id}>
                           <tr>
-                            <td className="font-mono-code text-[12px] whitespace-nowrap">
+                            <td className="font-mono-figure text-sm whitespace-nowrap">
                               {e.trade_date}
                             </td>
                             <td className="font-semibold">{e.instrument_name}</td>
-                            <td className="text-[12px]">{e.event_type}</td>
+                            <td className="text-sm">{e.event_type}</td>
                             <td className="num">
                               <Money value={e.amount} privacy={privacy} decimals={2} />
                             </td>
@@ -470,7 +468,7 @@ export const TaxIncomeView: React.FC<{
                             <td className="num">
                               <Money value={e.exempt_amount} privacy={privacy} decimals={2} neutralZero />
                             </td>
-                            <td className="text-[11.5px] whitespace-nowrap">
+                            <td className="text-sm whitespace-nowrap">
                               <span className="inline-flex flex-wrap items-center gap-1">
                                 <button
                                   type="button"
@@ -478,19 +476,15 @@ export const TaxIncomeView: React.FC<{
                                   aria-controls={`income-details-${e.event_id}`}
                                   aria-label={`${open ? "Hide" : "Show"} tax rules and assumptions for ${e.instrument_name} on ${e.trade_date}`}
                                   onClick={() => setExpandedIncomeKey(open ? null : e.event_id)}
-                                  className="p-0.5 rounded-[2px] border border-transparent hover:border-[var(--cv-accent)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)]"
+                                  className="p-0.5 rounded-item border border-transparent hover:border-accent text-ink-muted hover:text-accent"
                                 >
                                   {open ? <ChevronDown className="w-3.5 h-3.5" aria-hidden /> : <ChevronRight className="w-3.5 h-3.5" aria-hidden />}
                                 </button>
                                 <span>{ruleText}</span>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold whitespace-nowrap ${evidencePillClass(
-                                    rowEvidence(e.rule_evidence, e.rule_status),
-                                    false
-                                  )}`}
-                                >
-                                  {evidenceLabel(rowEvidence(e.rule_evidence, e.rule_status), false)}
-                                </span>
+                                <EvidenceBadge
+                                  evidence={rowEvidence(e.rule_evidence, e.rule_status)}
+                                  unsupported={false}
+                                />
                                 <QualityBadge
                                   quality={e.quality}
                                   subject={`Income on ${e.trade_date}`}
@@ -521,7 +515,7 @@ export const TaxIncomeView: React.FC<{
                   )}
                 </tbody>
               </table>
-            </div>
+            </Card>
           </section>
         </div>
       </div>

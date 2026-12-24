@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { Search } from "../ui/icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError, type Shortfall } from "../../lib/api";
@@ -16,6 +16,7 @@ import {
   supportsCatalogSearch,
 } from "../../lib/manualEntry";
 import { ManualEventFields } from "./ManualEventFields";
+import { Button, Callout, Field, Input } from "../ui";
 
 type InstrumentSearchDto = components["schemas"]["InstrumentSearchDto"];
 type PanDto = components["schemas"]["PanDto"];
@@ -360,31 +361,22 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
 
   const searchSlot = supportsCatalogSearch(mForm.kind) ? (
     <div className="relative">
-      <label className="block">
-        <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-          Search NSE / AMFI catalog{" "}
-          <span className="font-normal text-[11px]">
-            optional — pick to autofill details
-          </span>
-        </span>
-        <div className="relative mt-1">
-          <Search className="w-3.5 h-3.5 text-[var(--cv-ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={searchQuery}
-            onFocus={() => searchResults.length > 0 && setDropdownOpen(true)}
-            onChange={(e) => {
-              skipSearchForRef.current = null;
-              setSearchQuery(e.target.value);
-              setManualShortfall(null);
-            }}
-            placeholder={catalogSearchPlaceholder(mForm.kind)}
-            className="w-full pl-8 pr-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px]"
-          />
-        </div>
-      </label>
+      <Field label="Search NSE / AMFI catalog" optional description="Pick a result to fill in the details.">
+        <Input
+          type="search"
+          value={searchQuery}
+          onFocus={() => searchResults.length > 0 && setDropdownOpen(true)}
+          onChange={(e) => {
+            skipSearchForRef.current = null;
+            setSearchQuery(e.target.value);
+            setManualShortfall(null);
+          }}
+          placeholder={catalogSearchPlaceholder(mForm.kind)}
+          icon={<Search />}
+        />
+      </Field>
       {dropdownOpen && searchResults.length > 0 && (
-        <div className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] divide-y divide-[var(--cv-rule)]">
+        <div className="absolute z-(--z-lifted) mt-1 w-full max-h-56 overflow-y-auto rounded-popup border border-rule-strong bg-surface-raised shadow-raised divide-y divide-rule">
           {searchResults.map((item) => (
             <button
               key={item.id}
@@ -412,16 +404,16 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
                   return next;
                 });
               }}
-              className="w-full text-left px-3 py-2 hover:bg-[var(--cv-surface-sunken)] flex items-center justify-between gap-2"
+              className="w-full text-left px-3 py-2 hover:bg-surface-hover flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
-                <div className="font-semibold text-[12px] truncate">{item.name}</div>
-                <div className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                <div className="font-semibold text-sm truncate">{item.name}</div>
+                <div className="font-mono-code text-xs text-ink-muted">
                   {item.kind.toUpperCase()} · {item.isin || item.ticker || "—"}
                 </div>
               </div>
               {item.latest_price && (
-                <span className="font-mono-code text-[11px] text-[var(--cv-accent)] shrink-0">
+                <span className="font-mono-figure text-xs text-accent shrink-0">
                   {privacy ? "₹ •••••" : `₹${Number(item.latest_price).toFixed(2)}`}
                 </span>
               )}
@@ -439,7 +431,7 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
       subtitle="Adds a dated transaction you can edit or reverse later"
       onClose={onClose}
     >
-      <form onSubmit={submitManual} className="space-y-3 text-[13px]">
+      <form onSubmit={submitManual} className="space-y-5 text-base">
         <ManualEventFields
           pans={pans}
           accounts={accounts}
@@ -469,47 +461,32 @@ export const ManualEventPanel: React.FC<ManualEventPanelProps> = ({
         )}
 
         {sharedFolio && (
-          <div
-            role="alert"
-            className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
-          >
-            <div className="font-semibold text-[var(--cv-warning)]">{sharedFolio}</div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  sendManual({ ...buildManualPayload(), confirm_shared_folio: true })
-                }
-                className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-warning)] text-[var(--cv-warning-ink)] font-semibold disabled:opacity-50"
-              >
-                {busy ? "Saving…" : "Save in the joint folio"}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setSharedFolio(null)}
-                className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
-              >
-                Cancel
-              </button>
-            </div>
+          <div role="alert">
+            <Callout tone="warning" title={sharedFolio}>
+              <div className="mt-1.5 flex items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    sendManual({ ...buildManualPayload(), confirm_shared_folio: true })
+                  }
+                >
+                  {busy ? "Saving…" : "Save in the joint folio"}
+                </Button>
+                <Button size="sm" disabled={busy} onClick={() => setSharedFolio(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </Callout>
           </div>
         )}
 
-        {formErr && (
-          <div className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
-            {formErr}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full py-2 px-3 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold transition-colors"
-        >
-          {busy ? "Saving…" : "Save transaction"}
-        </button>
+        <div className="sticky -bottom-4 -mx-4 -mb-4 space-y-3 border-t border-rule bg-surface-raised px-4 py-3">
+          {formErr && <Callout tone="error">{formErr}</Callout>}
+          <Button type="submit" variant="primary" disabled={busy} className="w-full">
+            {busy ? "Saving…" : "Save transaction"}
+          </Button>
+        </div>
       </form>
     </RightPanel>
   );

@@ -1,0 +1,193 @@
+/*
+ * Graphite: neutral greys, a dark primary button, an orange-red accent, round corners and Geist.
+ *
+ * The look and most of the colours come from the redesign ayush-that proposed in
+ * https://github.com/shantanugoel/chavanni/pull/205, whose styles are adapted from Ingot UI (MIT).
+ * See THIRD_PARTY_NOTICES.md. passbook.css explains what each role is for.
+ */
+[data-look="graphite"] {
+  --cv-font-text: "Geist Variable", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  --cv-font-display: var(--cv-font-text);
+  --cv-font-code: "Geist Mono Variable", ui-monospace, SFMono-Regular, monospace;
+  --cv-font-label: var(--cv-font-text);
+  --cv-font-control: var(--cv-font-text);
+  --cv-weight-strong: 550;
+  --cv-weight-display: 600;
+  --cv-tracking-display: -0.025em;
+
+  --cv-text-2xs: 11px;
+  --cv-text-xs: 12px;
+
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-control-case: none;
+  --cv-control-tracking: 0em;
+
+  --cv-radius-control: 9999px;
+  --cv-radius-field: 8px;
+  --cv-radius-card: 14px;
+  --cv-radius-box: 10px;
+  --cv-radius-popup: 12px;
+  --cv-radius-item: 6px;
+  --cv-radius-track: 8px;
+  --cv-radius-badge: 9999px;
+
+  --cv-focus-width: 2px;
+  --cv-total-rule: 1px solid;
+}
+
+[data-look="graphite"] {
+  color-scheme: light;
+
+  --cv-surface: #ffffff;
+  --cv-rail: #f5f5f5;
+  --cv-surface-raised: #ffffff;
+  --cv-surface-sunken: #fafafa;
+  --cv-surface-hover: #f4f4f5;
+  --cv-surface-track: #efeff0;
+  --cv-scrim: rgba(13, 13, 18, 0.32);
+
+  --cv-ink: #202020;
+  --cv-ink-muted: #696969;
+
+  --cv-rule: rgba(0, 0, 0, 0.08);
+  --cv-rule-strong: rgba(0, 0, 0, 0.14);
+  --cv-rule-control: #8a8a8a;
+  --cv-rule-button: rgba(0, 0, 0, 0.14);
+
+  --cv-primary: #2d2d2d;
+  --cv-primary-hover: #454545;
+  --cv-primary-edge: #2d2d2d;
+  --cv-primary-ink: #ffffff;
+  --cv-primary-finish: none;
+  --cv-primary-finish-hover: none;
+  --cv-button: #ffffff;
+  --cv-button-hover: #f4f4f5;
+
+  --cv-accent: #c2361a;
+  --cv-accent-hover: #a52c14;
+  --cv-accent-ink: #ffffff;
+  --cv-accent-soft: #fff1ed;
+  --cv-indicator: #fd4b23;
+  --cv-focus: #c2361a;
+  --cv-check: #c2361a;
+  --cv-check-edge: #c2361a;
+  --cv-check-ink: #ffffff;
+
+  --cv-highlight: #8a6000;
+  --cv-highlight-soft: #fdf6e3;
+  --cv-gain: #0f7d4f;
+  --cv-gain-soft: #ebf8f2;
+  --cv-loss: #c4282e;
+  --cv-loss-soft: #fdeeee;
+  --cv-loss-ink: #ffffff;
+  --cv-warning: #8a6000;
+  --cv-warning-ink: #ffffff;
+  --cv-warning-soft: #fdf6e3;
+  --cv-error: #c4282e;
+  --cv-error-soft: #fdeeee;
+
+  --cv-shadow-card: 0 1px 4px rgba(0, 0, 0, 0.05);
+  --cv-shadow-button: 0 2px 4px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --cv-shadow-raised: 0 16px 32px -12px rgba(13, 13, 18, 0.18), 0 1px 2px rgba(13, 13, 18, 0.05);
+  --cv-shadow-overlay: 0 24px 48px -16px rgba(13, 13, 18, 0.24), 0 2px 6px rgba(13, 13, 18, 0.06);
+
+  --cv-chart-main: #fd4b23;
+  --cv-chart-compare: #2f7df0;
+  --cv-chart-1: #fd4b23;
+  --cv-chart-2: #2f7df0;
+  --cv-chart-3: #b17f00;
+  --cv-chart-4: #12935c;
+  --cv-chart-5: #e0468a;
+  --cv-chart-6: #7d63ea;
+  --cv-chart-area-from: rgba(253, 75, 35, 0.18);
+  --cv-chart-area-to: rgba(253, 75, 35, 0);
+
+  --cv-brand: #1c1c1c;
+  --cv-brand-ink: #f5f5f5;
+  --cv-brand-ink-muted: #b8b8b8;
+  --cv-brand-ink-subtle: #969696;
+  --cv-brand-line: #fd6a48;
+  --cv-brand-icon: #fd6a48;
+  --cv-seal: #d93a16;
+  --cv-seal-ring: #ffc9bb;
+  --cv-seal-ink: #ffffff;
+}
+
+[data-look="graphite"][data-theme="dark"] {
+  color-scheme: dark;
+
+  --cv-surface: #161616;
+  --cv-rail: #101010;
+  --cv-surface-raised: #1c1c1c;
+  --cv-surface-sunken: #121212;
+  --cv-surface-hover: #262626;
+  --cv-surface-track: #262626;
+  --cv-scrim: rgba(0, 0, 0, 0.6);
+
+  --cv-ink: #ededed;
+  --cv-ink-muted: #a0a0a0;
+
+  --cv-rule: rgba(255, 255, 255, 0.08);
+  --cv-rule-strong: rgba(255, 255, 255, 0.15);
+  --cv-rule-control: #707070;
+  --cv-rule-button: rgba(255, 255, 255, 0.15);
+
+  --cv-primary: #ededed;
+  --cv-primary-hover: #ffffff;
+  --cv-primary-edge: #ededed;
+  --cv-primary-ink: #161616;
+  --cv-primary-finish: none;
+  --cv-primary-finish-hover: none;
+  --cv-button: #1c1c1c;
+  --cv-button-hover: #262626;
+
+  --cv-accent: #f99b86;
+  --cv-accent-hover: #fbb3a2;
+  --cv-accent-ink: #1c0f0b;
+  --cv-accent-soft: #3d1f18;
+  --cv-indicator: #fd6a48;
+  --cv-focus: #f99b86;
+  --cv-check: #f99b86;
+  --cv-check-edge: #f99b86;
+  --cv-check-ink: #1c0f0b;
+
+  --cv-highlight: #f1ad41;
+  --cv-highlight-soft: #362a14;
+  --cv-gain: #4ade80;
+  --cv-gain-soft: #162a22;
+  --cv-loss: #f87171;
+  --cv-loss-soft: #371a18;
+  --cv-loss-ink: #1c0f0b;
+  --cv-warning: #f1ad41;
+  --cv-warning-ink: #161616;
+  --cv-warning-soft: #362a14;
+  --cv-error: #f87171;
+  --cv-error-soft: #371a18;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --cv-shadow-raised: 0 16px 32px -12px rgba(0, 0, 0, 0.6);
+  --cv-shadow-overlay: 0 24px 48px -16px rgba(0, 0, 0, 0.75), 0 2px 8px rgba(0, 0, 0, 0.4);
+
+  --cv-chart-main: #fd6a48;
+  --cv-chart-compare: #69a7fb;
+  --cv-chart-1: #fd6a48;
+  --cv-chart-2: #69a7fb;
+  --cv-chart-3: #f1cd58;
+  --cv-chart-4: #1ec47e;
+  --cv-chart-5: #fc75ac;
+  --cv-chart-6: #a593f7;
+  --cv-chart-area-from: rgba(253, 106, 72, 0.2);
+  --cv-chart-area-to: rgba(253, 106, 72, 0);
+
+  --cv-brand: #101010;
+  --cv-brand-ink: #f5f5f5;
+  --cv-brand-ink-muted: #b8b8b8;
+  --cv-brand-ink-subtle: #969696;
+  --cv-brand-line: #fd6a48;
+  --cv-brand-icon: #fd6a48;
+  --cv-seal: #d93a16;
+  --cv-seal-ring: #ffc9bb;
+  --cv-seal-ink: #ffffff;
+}

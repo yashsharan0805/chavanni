@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 export interface OverflowResult {
   scrollWidth: number;
@@ -78,6 +78,8 @@ export async function addAxeFailures(
   failures: string[]
 ): Promise<void> {
   const results = await new AxeBuilder({ page })
+    // Base UI's invisible focus guards: they take focus only to pass it to the next control.
+    .exclude("[data-base-ui-focus-guard]")
     .options({
       runOnly: {
         type: "tag",
@@ -99,4 +101,26 @@ export async function addAxeFailures(
       }): ${targets}`
     );
   }
+}
+
+/** The words of every option in one of our dropdowns. Opens it, reads it and closes it again. */
+export async function optionNames(dropdown: Locator): Promise<string[]> {
+  const options = dropdown.page().getByRole("listbox").getByRole("option");
+  await dropdown.click();
+  await options.first().waitFor();
+  const names = (await options.allTextContents()).map((name) => name.trim());
+  await dropdown.page().keyboard.press("Escape");
+  await options.first().waitFor({ state: "hidden" });
+  return names;
+}
+
+/** Picks an option in one of our dropdowns by its words or its position, as a person does. */
+export async function choose(dropdown: Locator, option: string | RegExp | number): Promise<void> {
+  const options = dropdown.page().getByRole("listbox").getByRole("option");
+  await dropdown.click();
+  await (typeof option === "number"
+    ? options.nth(option)
+    : options.filter({ hasText: option }).first()
+  ).click();
+  await options.first().waitFor({ state: "hidden" });
 }

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ColumnMappingPlan } from "../../lib/inbox";
 import { ColumnMappingPanel } from "./ColumnMappingPanel";
+import { pickOption } from "../../test/select";
 
 const apiJson = vi.fn();
 
@@ -94,12 +95,8 @@ describe("ColumnMappingPanel", () => {
       />
     );
     await waitFor(() => expect(screen.getByLabelText("Meaning for Trade Date")).toBeTruthy());
-    expect((screen.getByLabelText("Meaning for Trade Date") as HTMLSelectElement).value).toBe(
-      "date"
-    );
-    expect((screen.getByLabelText("Meaning for Stock Name") as HTMLSelectElement).value).toBe(
-      "name"
-    );
+    expect(screen.getByLabelText("Meaning for Trade Date").textContent).toBe("Date");
+    expect(screen.getByLabelText("Meaning for Stock Name").textContent).toBe("Name");
     expect(screen.getByLabelText("Account name")).toBeTruthy();
     expect(screen.getByLabelText("Date order")).toBeTruthy();
     expect(screen.getByLabelText("Meaning of Buy")).toBeTruthy();
@@ -133,9 +130,7 @@ describe("ColumnMappingPanel", () => {
       />
     );
     await waitFor(() => expect(screen.getByLabelText("Meaning for Qty")).toBeTruthy());
-    fireEvent.change(screen.getByLabelText("Meaning for Stock Name"), {
-      target: { value: "ticker" },
-    });
+    await pickOption(screen.getByLabelText("Meaning for Stock Name"), "Ticker");
     await waitFor(() => expect(apiJson).toHaveBeenCalledTimes(2));
     const sent = JSON.parse(
       (apiJson.mock.calls[1][1] as RequestInit).body instanceof FormData
@@ -282,9 +277,7 @@ describe("ColumnMappingPanel edge cases", () => {
       />
     );
     await waitFor(() => expect(screen.getByLabelText("The amount is")).toBeTruthy());
-    expect((screen.getByLabelText("The amount is") as HTMLSelectElement).value).toBe(
-      "after_charges"
-    );
+    expect(screen.getByLabelText("The amount is").textContent).toBe("After charges");
     expect(screen.getByLabelText("Negative charges are credits")).toBeTruthy();
     expect(screen.getByLabelText("Meaning of status Rejected in Order Status")).toBeTruthy();
     const firstBody = (apiJson.mock.calls[0][1] as RequestInit).body as FormData;
@@ -369,14 +362,13 @@ describe("ColumnMappingPanel while the columns are checked", () => {
         onClose={vi.fn()}
       />
     );
-    const select = await screen.findByLabelText("Meaning for Stock Name") as HTMLSelectElement;
+    const select = await screen.findByLabelText<HTMLButtonElement>("Meaning for Stock Name");
     expect(select.disabled).toBe(false);
-    select.focus();
-    fireEvent.change(select, { target: { value: "ticker" } });
+    await pickOption(select, "Ticker");
     await waitFor(() => expect(apiJson).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(select.disabled).toBe(false));
-    expect(document.activeElement).toBe(select);
-    expect((screen.getByLabelText("Date order") as HTMLSelectElement).disabled).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(select));
+    expect((screen.getByLabelText("Date order") as HTMLButtonElement).disabled).toBe(false);
     resolveSecond?.(
       plan({
         mapping: { ...plan().mapping, fields: ["date", "type", "ticker", "quantity", "price"] },
@@ -385,7 +377,7 @@ describe("ColumnMappingPanel while the columns are checked", () => {
         can_preview: true,
       })
     );
-    await waitFor(() => expect(select.value).toBe("ticker"));
+    await waitFor(() => expect(select.textContent).toBe("Ticker"));
     expect(select.disabled).toBe(false);
     expect(document.activeElement).toBe(select);
   });
@@ -409,9 +401,9 @@ describe("ColumnMappingPanel failed plan read", () => {
         onClose={vi.fn()}
       />
     );
-    const select = (await screen.findByLabelText("Meaning for Stock Name")) as HTMLSelectElement;
+    const select = await screen.findByLabelText("Meaning for Stock Name");
     expect(screen.getByText("Still needed")).toBeTruthy();
-    fireEvent.change(select, { target: { value: "ticker" } });
+    await pickOption(select, "Ticker");
     await waitFor(() => expect(screen.getByText("Chavanni can't be reached.")).toBeTruthy());
     expect(screen.queryByText("Still needed")).toBeNull();
     expect(
@@ -453,13 +445,13 @@ describe("ColumnMappingPanel one plan read at a time", () => {
         onClose={vi.fn()}
       />
     );
-    const name = (await screen.findByLabelText("Meaning for Stock Name")) as HTMLSelectElement;
-    fireEvent.change(name, { target: { value: "ticker" } });
+    const name = await screen.findByLabelText("Meaning for Stock Name");
+    await pickOption(name, "Ticker");
     await waitFor(() => expect(apiJson).toHaveBeenCalledTimes(2));
-    const qty = screen.getByLabelText("Meaning for Qty") as HTMLSelectElement;
-    const price = screen.getByLabelText("Meaning for Rate") as HTMLSelectElement;
-    fireEvent.change(qty, { target: { value: "price" } });
-    fireEvent.change(price, { target: { value: "quantity" } });
+    const qty = screen.getByLabelText("Meaning for Qty");
+    const price = screen.getByLabelText("Meaning for Rate");
+    await pickOption(qty, "Price");
+    await pickOption(price, "Quantity");
     // No extra request starts while the first one is running.
     expect(apiJson).toHaveBeenCalledTimes(2);
     resolveOld?.(plan({ mapping: { ...plan().mapping, fields: ["date", "type", "ticker", "quantity", "price"] } }));
@@ -473,8 +465,6 @@ describe("ColumnMappingPanel one plan read at a time", () => {
         (screen.getByRole("button", { name: "Continue to preview" }) as HTMLButtonElement).disabled
       ).toBe(false)
     );
-    expect((screen.getByLabelText("Meaning for Stock Name") as HTMLSelectElement).value).toBe(
-      "ticker"
-    );
+    expect(screen.getByLabelText("Meaning for Stock Name").textContent).toBe("Ticker");
   });
 });

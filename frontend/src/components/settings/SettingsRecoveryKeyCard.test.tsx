@@ -24,7 +24,7 @@ describe("SettingsRecoveryKeyCard", () => {
 
     expect(
       screen.getByText(
-        /A recovery key is created automatically if you add a passkey, and you can always sign in locally by running chavanni start\./i
+        /A recovery key is created automatically if you add a passkey, and you can always sign in on this computer by opening Chavanni again\./i
       )
     ).toBeTruthy();
   });

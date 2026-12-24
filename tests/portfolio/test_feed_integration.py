@@ -44,6 +44,105 @@ def _auth_client(tmp_path: Path) -> tuple[Config, TestClient]:
     return cfg, client
 
 
+def test_empty_db_has_no_feed_or_backup_attention_items_until_data_exists(tmp_path: Path) -> None:
+    cfg, client = _auth_client(tmp_path)
+
+    with client:
+        ov_empty = client.get("/api/overview").json()
+        assert ov_empty["freshness_chips"] == []
+
+        health_empty = client.get("/api/data-health").json()
+        assert health_empty["empty"] is True
+        assert health_empty["summary"]["attention_count"] == 0
+        assert [
+            i for i in health_empty["items"] if i["category"] in ("feed", "backup", "source")
+        ] == []
+
+        # Once a statement is imported, feed freshness chips and backup/feed health checks appear.
+        conn = connect_rw(cfg.db_path)
+        z_csv = (
+            b"symbol,isin,trade_date,exchange,trade_type,quantity,price,trade_id\n"
+            b"INFY,INE009A01021,2026-04-10,NSE,buy,5,1800.00,T1\n"
+        )
+        prev = preview_import(conn, z_csv, "tradebook.csv")
+        commit_import(
+            conn,
+            cfg,
+            prev,
+            z_csv,
+            pan_confirmations={u.account_key: "ABCDE1234F" for u in prev.unconfirmed_accounts},
+        )
+        conn.close()
+
+        ov_pop = client.get("/api/overview").json()
+        kinds = {c["source_kind"] for c in ov_pop["freshness_chips"]}
+        assert {"sync-nav", "sync-bhavcopy", "sync-benchmark"} <= kinds
+
+        # Feed chips remain consistent when filtering to an empty bucket or another PAN.
+        ov_mf = client.get("/api/overview", params={"bucket": "mutual_funds"}).json()
+        assert {"sync-nav", "sync-bhavcopy", "sync-benchmark"} <= {
+            c["source_kind"] for c in ov_mf["freshness_chips"]
+        }
+        other_pan_res = client.post(
+            "/api/settings/pans",
+            json={"pan": "ZZZZZ9999Z", "label": "Spouse"},
+            headers={"Origin": "https://localhost"},
+        )
+        assert other_pan_res.status_code == 200
+        other_pan_id = other_pan_res.json()["pan_id"]
+        ov_other_pan = client.get("/api/overview", params={"pan_id": other_pan_id}).json()
+        assert {"sync-nav", "sync-bhavcopy", "sync-benchmark"} <= {
+            c["source_kind"] for c in ov_other_pan["freshness_chips"]
+        }
+
+
+def test_feed_freshness_chips_consistent_with_generic_csv_and_empty_filters(tmp_path: Path) -> None:
+    """Chavanni CSV emits no import-source chip; feed chips must still stay consistent across filters."""
+    cfg, client = _auth_client(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    generic_csv = (
+        b"account,pan,kind,isin,ticker,name,event_type,trade_date,quantity,price,amount,fees\n"
+        b"My Broker,ABCDE1234F,equity,INE009A01021,INFY,Infosys Ltd,BUY,2026-04-10,5,1800.00,9000.00,0\n"
+    )
+    prev = preview_import(conn, generic_csv, "trades.csv")
+    commit_import(
+        conn,
+        cfg,
+        prev,
+        generic_csv,
+        pan_confirmations={u.account_key: "ABCDE1234F" for u in prev.unconfirmed_accounts},
+    )
+    conn.close()
+
+    with client:
+        ov_all = client.get("/api/overview").json()
+        assert {"sync-nav", "sync-bhavcopy", "sync-benchmark"} <= {
+            c["source_kind"] for c in ov_all["freshness_chips"]
+        }
+        ov_mf = client.get("/api/overview", params={"bucket": "mutual_funds"}).json()
+        assert {"sync-nav", "sync-bhavcopy", "sync-benchmark"} <= {
+            c["source_kind"] for c in ov_mf["freshness_chips"]
+        }
+        other_pan_res = client.post(
+            "/api/settings/pans",
+            json={"pan": "ZZZZZ9999Z", "label": "Spouse"},
+            headers={"Origin": "https://localhost"},
+        )
+        assert other_pan_res.status_code == 200
+        ov_other_pan = client.get(
+            "/api/overview", params={"pan_id": other_pan_res.json()["pan_id"]}
+        ).json()
+        assert {"sync-nav", "sync-bhavcopy", "sync-benchmark"} <= {
+            c["source_kind"] for c in ov_other_pan["freshness_chips"]
+        }
+
+        health_pop = client.get("/api/data-health").json()
+        assert health_pop["empty"] is False
+        codes = {i["code"] for i in health_pop["items"]}
+        assert "feed_stale" in codes
+        assert "backup_missing" in codes
+
+
 def test_freshness_chips_omit_unimported_sources_and_track_imported(tmp_path: Path) -> None:
     cfg, client = _auth_client(tmp_path)
     conn = connect_rw(cfg.db_path)
@@ -636,5 +735,78 @@ def test_historical_mf_equity_backfill_split_unadjust_and_smooth_twr(tmp_path: P
     assert post_sell
     assert all(p.portfolio_value == Decimal("1250.00") for p in post_sell)
     conn2.close()
+    conn.close()
+
+
+def test_sync_all_triggers_equity_metadata_for_mf_only_portfolio(tmp_path: Path) -> None:
+    from unittest.mock import MagicMock, patch
+
+    from chavanni.core.jobs import _sync_all
+
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path)
+    conn = connect_rw(cfg.db_path)
+    now = "2026-12-23T00:00:00Z"
+
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Self', 1, ?)",
+            (now,),
+        )
+        acc_id = int(
+            conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, created_at) "
+                "VALUES ('mf_folio', 'PPFAS', '111', 'ABCDE1234F', 'single', ?)",
+                (now,),
+            ).lastrowid
+        )
+        mf_id = int(
+            conn.execute(
+                "INSERT INTO instruments (kind, isin, exchange, name, category, sub_category, currency) "
+                "VALUES ('mutual_fund', 'INF879O01027', 'AMFI', 'Sample Equity MF', 'Equity Scheme', 'Flexi Cap Fund', 'INR')"
+            ).lastrowid
+        )
+        conn.execute(
+            "INSERT INTO ledger_events (event_type, account_id, instrument_id, trade_date, quantity, price, amount, fees, source_kind, dedup_key, occurrence_index, created_at) "
+            "VALUES ('BUY', ?, ?, '2026-12-01', '100', '50', '5000', '0', 'manual', 'mf_only_1', 0, ?)",
+            (acc_id, mf_id, now),
+        )
+        # Only a non-share bond ISIN and a hedged share row: should NOT trigger sync_equity_metadata.
+        conn.execute(
+            "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, weight, asset_type, market_cap, is_hedged, source) "
+            "VALUES (?, '2026-11', 'INE002A07015', 'Sample Bond', '10.0', 'debt', NULL, 0, 'india_mf_info')",
+            (mf_id,),
+        )
+        conn.execute(
+            "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, weight, asset_type, market_cap, is_hedged, source) "
+            "VALUES (?, '2026-11', 'INE002A01018', 'Reliance Hedged', '5.0', 'equity', NULL, 1, 'india_mf_info')",
+            (mf_id,),
+        )
+
+    mock_eq_meta = MagicMock(return_value={"mf_holdings_updated": 1})
+    with (
+        patch("chavanni.core.jobs._sync_nav_with_nps", return_value={}),
+        patch("chavanni.core.jobs.sync_nse_bhavcopy", return_value={}),
+        patch("chavanni.core.jobs.sync_nifty_benchmark", return_value={}),
+        patch("chavanni.core.jobs.mf_portfolios_need_sync", return_value=False),
+        patch("chavanni.core.jobs.sync_historical_mf_navs", return_value={}),
+        patch("chavanni.core.jobs.sync_equity_metadata", mock_eq_meta),
+    ):
+        res_skip = _sync_all(conn, cfg)
+        assert "sync_equity_metadata" not in res_skip
+        assert mock_eq_meta.call_count == 0
+
+        # Now add an unhedged equity share ISIN missing market_cap.
+        with write_tx(conn):
+            conn.execute(
+                "INSERT INTO mf_portfolio_holdings (scheme_id, month, holding_isin, holding_name, weight, asset_type, market_cap, is_hedged, source) "
+                "VALUES (?, '2026-11', 'INE002A01018', 'Reliance Industries', '8.0', 'equity', NULL, 0, 'india_mf_info')",
+                (mf_id,),
+            )
+
+        res_run = _sync_all(conn, cfg)
+        assert "sync_equity_metadata" in res_run
+        assert mock_eq_meta.call_count == 1
     conn.close()
 

@@ -6,8 +6,11 @@ import asyncio
 import logging
 import os
 import re
+import shlex
 import sqlite3
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -25,7 +28,14 @@ from fastapi import (
 from fastapi.responses import PlainTextResponse
 
 from chavanni.core.analytics.data_health import second_backup_status
+from chavanni.core.backup_encryption import (
+    delete_plain_copies,
+    disable_encryption,
+    enable_encryption,
+    encryption_state,
+)
 from chavanni.core.backup_folders import (
+    BackupBusyError,
     SecondBackupConfirmRequired,
     SecondBackupError,
     configure_second_backup_folder,
@@ -62,6 +72,7 @@ from chavanni.core.ingest.recipes import (
     list_all_recipes,
     set_recipe_enabled,
 )
+from chavanni.core.install_kind import stdio_mcp_argv
 from chavanni.core.ledger.account_links import set_account_link
 from chavanni.core.ledger.mutations import (
     list_ignored_instruments,
@@ -72,6 +83,7 @@ from chavanni.core.pans import pan_for_id
 from chavanni.core.permissions import PRIVATE_DIR_MODE, PRIVATE_FILE_MODE
 from chavanni.core.scheduler import get_job_schedules, update_job_schedule
 from chavanni.core.secrets import (
+    RESERVED_SECRET_MESSAGE,
     SecretKeyError,
     is_reserved_secret_name,
     list_secret_names,
@@ -88,6 +100,11 @@ from chavanni.core.settings import (
     set_app_settings,
     set_mcp_token_auto_apply,
     token_is_expiring_soon,
+)
+from chavanni.core.statement_files import (
+    count_resolved_inbox_files,
+    delete_saved_statements,
+    saved_files,
 )
 from chavanni.web.auth import (
     LOCAL_START_HOST,
@@ -119,6 +136,7 @@ from chavanni.web.schemas import (
     CorporateActionCoverageDto,
     CorporateActionFeedResponse,
     CorporateActionFeedRowDto,
+    DeletedFilesResponse,
     DiagnosticsResponse,
     IgnoredInstrumentDto,
     McpTokenCreatedResponse,
@@ -175,12 +193,10 @@ def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryRespon
     db_size = cfg.db_path.stat().st_size if cfg.db_path.exists() else 0
 
     backups = [BackupFileDto(**b) for b in list_backup_files(cfg)]
-    raw_files: list[Path] = []
-    if cfg.imports_dir.is_dir():
-        try:
-            raw_files = [p for p in cfg.imports_dir.iterdir() if p.is_file() and not p.is_symlink()]
-        except OSError:
-            raw_files = []
+    try:
+        raw_files = saved_files(cfg)
+    except OSError:
+        raw_files = []
     raw_size = 0
     for raw_file in raw_files:
         try:
@@ -192,8 +208,7 @@ def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryRespon
     scheme = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
     host = request.headers.get("host") or f"{cfg.hostname}:8765"
     mcp_url = f"{scheme}://{host}/mcp"
-    repo_root = Path(__file__).resolve().parents[4]
-    stdio_cmd = f"uv run --directory {repo_root} chavanni mcp"
+    stdio_argv = stdio_mcp_argv()
 
     return SettingsSummaryResponse(
         db_path=str(cfg.db_path),
@@ -202,7 +217,8 @@ def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryRespon
         journal_mode=jmode,
         mcp_http_enabled=(prefs.get("mcp_http_enabled", "true") == "true"),
         mcp_http_url=mcp_url,
-        mcp_stdio_command=stdio_cmd,
+        mcp_stdio_command=shlex.join(stdio_argv),
+        mcp_stdio_argv=stdio_argv,
         preferences=prefs,
         dismissed_notes_count=dismissed_cnt,
         backups=backups,
@@ -211,6 +227,7 @@ def get_settings_summary(request: Request, conn: DbDep) -> SettingsSummaryRespon
         imports_path=str(cfg.imports_dir),
         raw_statements_count=len(raw_files),
         raw_statements_size_bytes=raw_size,
+        resolved_inbox_files_count=count_resolved_inbox_files(conn),
         second_backup=SecondBackupFolderDto(**second),
         corporate_action_coverage=CorporateActionCoverageDto(**corporate_action_coverage(conn)),
     )
@@ -318,7 +335,10 @@ def update_preferences(
     if "backup_second_dir" in prefs:
         try:
             normalized, warning = configure_second_backup_folder(
-                cfg, prefs["backup_second_dir"], confirm=body.confirm_backup_second_dir
+                cfg,
+                prefs["backup_second_dir"],
+                confirm=body.confirm_backup_second_dir,
+                encryption_id=encryption_state(conn, cfg, None).encryption_id,
             )
         except SecondBackupConfirmRequired as exc:
             raise HTTPException(
@@ -823,7 +843,7 @@ def save_secret(body: SecretSetRequest, request: Request, conn: DbDep) -> dict:
     if is_reserved_secret_name(name):
         raise HTTPException(
             status_code=400,
-            detail="This secret namespace is reserved for alert webhook settings.",
+            detail=RESERVED_SECRET_MESSAGE,
         )
     try:
         set_secret(conn, cfg, name, body.value)
@@ -842,7 +862,7 @@ def delete_secret(name: str, request: Request, conn: DbDep) -> dict:
     if is_reserved_secret_name(clean_name):
         raise HTTPException(
             status_code=400,
-            detail="This secret namespace is reserved for alert webhook settings.",
+            detail=RESERVED_SECRET_MESSAGE,
         )
     with write_tx(conn):
         cur = conn.execute("DELETE FROM secrets WHERE name = ?", (clean_name,))
@@ -860,10 +880,8 @@ def reset_dismissed_notes(request: Request, conn: DbDep) -> dict:
     return {"cleared": cur.rowcount}
 
 
-@router.post("/api/backup/full", tags=["settings"])
-async def create_full_backup_api(request: Request, conn: DbDep) -> Response:
-    cfg = get_config(request)
-    require_full_session(request, conn, cfg)
+async def _passphrase_from(request: Request) -> str:
+    """Read `{"passphrase": "..."}` by hand: a validation error would repeat what was sent."""
     try:
         body = await request.json()
     except Exception as exc:  # noqa: BLE001
@@ -874,7 +892,83 @@ async def create_full_backup_api(request: Request, conn: DbDep) -> Response:
         raise HTTPException(
             status_code=400, detail="Send a JSON object with a text passphrase."
         )
-    passphrase = body["passphrase"]
+    return body["passphrase"]
+
+
+@contextmanager
+def _backup_errors() -> Iterator[None]:
+    try:
+        yield
+    except BackupBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (SecondBackupError, PassphraseError, SecretKeyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"This could not be finished: {exc.strerror or exc}."
+        ) from exc
+
+
+@router.put(
+    "/api/settings/second-backup/encryption",
+    response_model=SecondBackupFolderDto,
+    tags=["settings"],
+)
+async def put_second_backup_encryption(request: Request, conn: DbDep) -> SecondBackupFolderDto:
+    """Encrypt later copies in the second backup folder with this passphrase, or change it."""
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    passphrase = await _passphrase_from(request)
+    with _backup_errors():
+        enable_encryption(conn, cfg, passphrase)
+    return SecondBackupFolderDto(**second_backup_status(conn, cfg))
+
+
+@router.delete(
+    "/api/settings/second-backup/encryption",
+    response_model=SecondBackupFolderDto,
+    tags=["settings"],
+)
+def delete_second_backup_encryption(request: Request, conn: DbDep) -> SecondBackupFolderDto:
+    """Write unencrypted copies again; encrypted copies stay."""
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    with _backup_errors():
+        disable_encryption(conn, cfg)
+    return SecondBackupFolderDto(**second_backup_status(conn, cfg))
+
+
+@router.delete(
+    "/api/settings/second-backup/plain-copies",
+    response_model=DeletedFilesResponse,
+    tags=["settings"],
+)
+def delete_second_backup_plain_copies(request: Request, conn: DbDep) -> DeletedFilesResponse:
+    """Delete this installation's unencrypted copies from the second backup folder."""
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    with _backup_errors():
+        deleted, kept = delete_plain_copies(conn, cfg)
+        return DeletedFilesResponse(deleted=deleted, kept=kept)
+
+
+@router.delete("/api/settings/statements", response_model=DeletedFilesResponse, tags=["settings"])
+def delete_statements(request: Request, conn: DbDep) -> DeletedFilesResponse:
+    """Delete the saved original statement files. Holdings and transactions do not change."""
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    if cfg.sample_mode:
+        raise HTTPException(status_code=400, detail="Not available with sample data.")
+    with _backup_errors():
+        deleted, kept = delete_saved_statements(conn, cfg)
+        return DeletedFilesResponse(deleted=deleted, kept=kept)
+
+
+@router.post("/api/backup/full", tags=["settings"])
+async def create_full_backup_api(request: Request, conn: DbDep) -> Response:
+    cfg = get_config(request)
+    require_full_session(request, conn, cfg)
+    passphrase = await _passphrase_from(request)
     try:
         content = create_full_backup_bytes(cfg, conn, passphrase)
     except (PassphraseError, BackupError, UnicodeError) as exc:

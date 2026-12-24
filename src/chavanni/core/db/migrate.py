@@ -72,7 +72,8 @@ _FOREIGN_KEYS = re.compile(r"\APRAGMA\s+(?:\w+\s*\.\s*)?foreign_keys\b", re.IGNO
 FINGERPRINT_SUFFIX = ".fingerprint"
 _BACKUP_NAME = re.compile(r"\Achavanni-v(\d+)-to-v(\d+)-")
 _UPSTREAM_SIGNIN_MIGRATION = "002_start_signin_and_passkey_rp_id.sql"
-_FD_ASSIGNMENTS_MIGRATION = "008_fixed_deposit_assignments.sql"
+_UPSTREAM_WASM_MIGRATION = "008_wasm_plugins.sql"
+_FD_ASSIGNMENTS_MIGRATION = "009_fixed_deposit_assignments.sql"
 # How long the migration connection waits for another connection's lock (busy timeout).
 LOCK_TIMEOUT_SECONDS = 5.0
 
@@ -621,6 +622,20 @@ def _restore_upstream_signin_schema(conn: sqlite3.Connection, migrations_dir: Pa
         conn.execute(statement)
 
 
+def _restore_upstream_wasm_schema(conn: sqlite3.Connection, migrations_dir: Path) -> None:
+    # Fork databases at v8 already support FD assignments but skipped upstream's v8 SQL.
+    tables = conn.execute(
+        "SELECT count(*) FROM sqlite_schema WHERE type = 'table' "
+        "AND name IN ('user_plugins', 'plugin_state', 'plugin_cards')"
+    ).fetchone()[0]
+    if tables == 3:
+        return
+    if tables:
+        raise MigrationError("The upstream v8 Extensions schema is incomplete.")
+    for statement in _checked_statements(migrations_dir / _UPSTREAM_WASM_MIGRATION):
+        conn.execute(statement)
+
+
 def _apply_one(
     conn: sqlite3.Connection,
     version: int,
@@ -646,6 +661,7 @@ def _apply_one(
             preexisting[:] = [row for rows in before_shown.values() for row in rows]
         if sql_file.name == _FD_ASSIGNMENTS_MIGRATION:
             _restore_upstream_signin_schema(conn, sql_file.parent)
+            _restore_upstream_wasm_schema(conn, sql_file.parent)
         for stmt in statements:
             conn.execute(stmt)
         after, after_shown = _fk_violations(conn)

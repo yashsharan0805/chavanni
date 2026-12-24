@@ -1,0 +1,133 @@
+/*
+ * Quartz on the parts of the app that aren't components: our colour roles, page titles, the ledger
+ * tables, the navigation. Every value is one of Quartz's own tokens or recipes.
+ */
+:is(html, div).quartz[data-look] {
+  --cv-surface: var(--surface-canvas);
+  --cv-rail: var(--surface-canvas);
+  --cv-surface-raised: var(--paper);
+  --cv-surface-sunken: var(--surface-frame);
+  --cv-surface-hover: var(--surface-hover);
+  --cv-surface-track: var(--surface-card);
+  --cv-ink: var(--text-1);
+  --cv-ink-muted: var(--text-3);
+  --cv-rule: var(--line-row);
+  --cv-rule-strong: var(--line-frame);
+  --cv-rule-control: var(--border-control);
+  --cv-rule-button: var(--line-control);
+  --cv-accent: var(--text-1);
+  --cv-accent-hover: var(--ink);
+  --cv-accent-ink: var(--text-inverse);
+  --cv-accent-soft: var(--surface-selected);
+  --cv-indicator: var(--cv-chart-1);
+  --cv-focus: var(--border-focus);
+  --cv-highlight: var(--warn-text);
+  --cv-highlight-soft: var(--warn-wash);
+  --cv-gain: var(--hue-5-line);
+  --cv-gain-soft: var(--hue-5-wash);
+  --cv-loss: var(--fail-text);
+  --cv-loss-soft: var(--fail-wash);
+  --cv-warning: var(--warn-text);
+  --cv-warning-soft: var(--warn-wash);
+  --cv-error: var(--fail-text);
+  --cv-error-soft: var(--fail-wash);
+  --cv-scrim: var(--surface-overlay);
+  --cv-font-text: var(--font-sans);
+  --cv-font-display: var(--font-sans);
+  --cv-font-label: var(--font-sans);
+  --cv-font-control: var(--font-sans);
+  --cv-font-code: var(--font-mono);
+  --cv-weight-strong: var(--weight-medium);
+  --cv-weight-display: var(--weight-medium);
+  --cv-tracking-display: var(--tracking-heading);
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-text-2xs: 12px;
+  --cv-text-xs: 12px;
+  --cv-text-sm: 13px;
+  --cv-text-base: 14px;
+  --cv-radius-card: var(--radius-frame);
+  --cv-radius-box: var(--radius-frame);
+  --cv-radius-popup: var(--radius-frame);
+  --cv-radius-item: var(--radius-soft);
+  --cv-radius-badge: var(--radius-inner);
+  --cv-radius-control: var(--radius-soft);
+  --cv-radius-field: var(--radius-soft);
+  --cv-radius-track: var(--radius-soft);
+  --cv-shadow-card: none;
+  --cv-shadow-raised: none;
+}
+
+.quartz {
+  /* Mono is for what a person copies; figures are the text face with even-width digits. */
+  .font-mono-figure { font-family: inherit; }
+
+  main h1 { font: var(--type-heading); letter-spacing: var(--tracking-heading); }
+  main h2 { font: var(--type-heading-xs); letter-spacing: var(--tracking-heading); }
+  main :is(h3, [data-card] h2) { font: var(--type-label); letter-spacing: 0; }
+  .cv-eyebrow, .font-label { font: var(--type-label-sm); letter-spacing: 0; text-transform: none; }
+
+  .cv-kbd {
+    @apply inline-flex min-h-5 min-w-5 w-fit items-center justify-center rounded-inner border border-input bg-page px-1 type-code-sm text-text-2;
+    height: auto;
+  }
+
+  .cv-ledger-table { @apply w-full border-separate border-spacing-0 text-start type-body-sm text-text-1; }
+  .cv-ledger-table :is(th, td) { border-width: 0; }
+  .cv-ledger-table thead th { @apply h-(--row-sm) border-b border-line-row bg-page px-3 py-0 text-start align-middle type-label-sm font-normal whitespace-nowrap text-text-3 first:ps-4 last:pe-4; text-transform: none; }
+  .cv-ledger-table td { @apply h-(--row) px-3 py-1 align-middle text-text-1 first:ps-4 last:pe-4; }
+  .cv-ledger-table td.text-ink-muted { color: var(--cv-ink-muted); }
+  .cv-ledger-table td.text-gain { color: var(--cv-gain); }
+  .cv-ledger-table td.text-loss { color: var(--cv-loss); }
+  .cv-ledger-table tbody tr:not(:last-child) > td { @apply border-b border-line-row; }
+  .cv-ledger-table tfoot td { @apply border-t border-line-row bg-page type-label; }
+  .cv-ledger-table :is(th, td).num { text-align: end; }
+  /* A phone has room for three columns only when their gutters are small. */
+  @media (max-width: 639px) {
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td) { padding-inline: 4px; }
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td):first-child { padding-inline-start: 8px; }
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td):last-child { padding-inline-end: 8px; }
+    .cv-ledger-table.cv-ledger-table-compact td.num { font-size: 12px; }
+  }
+  .cv-ledger-table tbody tr:hover, .cv-ledger-table tbody tr:hover .cv-sticky-col { @apply bg-hover; }
+  .cv-ledger-table tbody tr[data-selected="true"], .cv-ledger-table tbody tr[data-selected="true"] .cv-sticky-col { @apply bg-accent-wash; }
+  .cv-ledger-table tbody tr[data-selected="true"] td:first-child, .cv-sticky-col { box-shadow: none; }
+
+  /* Several figures: one box with ruled cells, never a row of equal cards. */
+  .cv-stats { @apply frame gap-px bg-line-row; overflow: clip; border: 0; }
+  .cv-stats > * { @apply rounded-none border-0 bg-page p-4; display: block; }
+  .cv-stats > [data-card] > div { @apply rounded-none border-0 p-0; }
+  .cv-stats > [data-card]::before { content: none; }
+
+  .cv-hero { border: 0; padding-block: 0; }
+  main .cv-hero h1 { font: var(--type-stat); letter-spacing: 0; }
+
+  .cv-topbar { @apply border-b border-(--line-frame) bg-page; }
+  .cv-rail { @apply border-e border-(--line-frame); }
+  .cv-rail > div:first-child { border: 0; }
+  .cv-wordmark { font: var(--type-heading-sm); }
+  .cv-tagline, .cv-nav-index { display: none; }
+  .cv-nav-item { @apply h-(--control) rounded-soft px-3 py-0 type-label text-text-2 hover:bg-hover hover:text-text-1; }
+  .cv-nav-item[aria-current] { @apply bg-selected text-text-1; }
+  .cv-nav-item .cv-nav-label { font: inherit; }
+  .cv-nav-item .cv-nav-icon { display: block; }
+  .cv-nav-mark { display: none; }
+
+  /* The passbook's double rules and heavy lines belong to the passbook. */
+  main .border-ink { border-color: var(--line-frame); }
+  .cv-topbar :is(.border-highlight, [class*="border-highlight"]) { border-width: 0; }
+
+  /* Room for the system's larger controls in the sidebar's foot. */
+  @media (min-width: 1280px) {
+    .cv-rail { width: 232px; }
+  }
+}
+
+/* Quartz shrinks a segment and fades its words when the row is tight. On a phone the row scrolls instead. */
+.quartz [data-slot="segmented-control-item"] {
+  flex-shrink: 0 !important;
+  min-width: max-content !important;
+}
+@media (max-width: 639px) {
+  .quartz [data-slot="segmented-control-item"] { padding-inline: 8px; }
+}

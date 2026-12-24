@@ -2,7 +2,8 @@ import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money } from "../money/Money";
-import { overviewPalette } from "../../lib/overview";
+import { chartSwatches } from "../../lib/overview";
+import { Card } from "../ui";
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
@@ -10,11 +11,10 @@ export const OverviewAllocationTable: React.FC<{
   data: OverviewResponse;
   privacy: boolean;
 }> = ({ data, privacy }) => {
-  const assetPalette = overviewPalette();
   return (
           <section className="space-y-2">
-            <h2 className="text-[15px] font-semibold tracking-tight">Asset allocation summary</h2>
-            <div className="cv-card overflow-x-auto" tabIndex={0}>
+            <h2 className="text-lg font-semibold tracking-tight">Asset allocation summary</h2>
+            <Card className="overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -31,8 +31,7 @@ export const OverviewAllocationTable: React.FC<{
                       <td className="font-semibold">
                         <span className="inline-flex items-center gap-2">
                           <span
-                            className="w-2 h-2 rounded-full shrink-0"
-                            style={{ backgroundColor: assetPalette[idx % assetPalette.length] }}
+                            className={`w-2 h-2 rounded-full shrink-0 ${chartSwatches[idx % chartSwatches.length]}`}
                           />
                           <span>{row.label}</span>
                         </span>
@@ -85,7 +84,7 @@ export const OverviewAllocationTable: React.FC<{
                   </tr>
                   {Number(data.bonus_stripping_adjustment ?? "0") > 0 && (
                     <tr>
-                      <td colSpan={5} className="text-[11.5px] font-normal text-[var(--cv-ink-muted)]">
+                      <td colSpan={5} className="text-sm font-normal text-ink-muted">
                         Unrealized gain includes a bonus-stripping tax adjustment of{" "}
                         <Money value={data.bonus_stripping_adjustment} privacy={privacy} /> added to
                         bonus units' cost; invested stays what was paid.
@@ -93,7 +92,7 @@ export const OverviewAllocationTable: React.FC<{
                     </tr>
                   )}
                   <tr>
-                    <td colSpan={5} className="text-[11.5px] font-normal">
+                    <td colSpan={5} className="text-sm font-normal">
                       <QualityBadge
                         quality={data.invested_quality}
                         subject="Asset allocation total"
@@ -103,7 +102,7 @@ export const OverviewAllocationTable: React.FC<{
                   </tr>
                 </tfoot>
               </table>
-            </div>
+            </Card>
           </section>
   );
 };

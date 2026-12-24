@@ -32,6 +32,22 @@ describe("InboxJobsTab", () => {
     expect(card?.className).toContain("ring-2");
     expect(container.querySelectorAll('[data-job]').length).toBeGreaterThan(1);
   });
+
+  it("includes and highlights sync-corporate-actions for Data Health links", () => {
+    const { container } = render(
+      <InboxJobsTab
+        s={state()}
+        jobs={[]}
+        scheduledJobs={[]}
+        focusJob="sync-corporate-actions"
+        onRunJob={vi.fn()}
+      />
+    );
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Corporate actions (NSE & BSE)");
+    const card = container.querySelector('[data-job="sync-corporate-actions"]');
+    expect(card?.textContent).toContain("Needed for this fix");
+  });
 });
 
   it("explains when a job is already running in the background", async () => {

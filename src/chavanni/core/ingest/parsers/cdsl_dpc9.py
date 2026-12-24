@@ -30,6 +30,7 @@ from chavanni.core.ledger.quality import is_bonus_credit, normalize_demat_id
 from chavanni.core.ledger.settlement import classify_narration
 
 PARSER_VERSION = "cdsl-dpc9-v2"
+ISO_UDIFF_PARSER_VERSION = "cdsl-udiff-iso-v1"
 
 ISIN_RE = re.compile(r"^IN[A-Z0-9]{10}$")
 BOID_RE = re.compile(r"^\d{16}$")
@@ -50,7 +51,7 @@ def transfer_quality(ev_type: str, detail: dict[str, Any]) -> dict[str, bool]:
     """
     if ev_type != "TRANSFER_IN":
         return {}
-    if is_bonus_credit(detail):
+    if not detail.get("narration_unclear") and is_bonus_credit(detail):
         return {"cost_known": True, "acquired_known": True}
     return {"cost_known": False, "acquired_known": False}
 
@@ -645,24 +646,167 @@ _QUANTITY_COLUMNS = (
 )
 
 
-def _detect_csv_section(norm_cells: list[str]) -> str | None:
-    if "isin" not in norm_cells:
+_ISO_UDIFF_DATE_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$"
+)
+
+
+def _parse_iso_udiff_date(val: str) -> date | None:
+    """Strictly parse ISO-8601 date or datetime from UDiFF ISO-tag CSVs."""
+    s = val.strip()
+    if not s:
         return None
+    m = _ISO_UDIFF_DATE_RE.match(s)
+    if not m:
+        return None
+    try:
+        if m.group(2):
+            return datetime.fromisoformat(s).date()
+        return date.fromisoformat(m.group(1))
+    except ValueError:
+        return None
+
+
+_ISO_EXCLUDED_ACCT_TYPES = frozenset({"PSB", "PLGB", "PLEEB", "ERMK", "PDV", "PDC", "PRC"})
+_ISO_UNSUPPORTED_ACCT_TYPES = frozenset({"PB", "SFK"})
+# Booking narration codes that represent actual ownership movements (used for LB/blank AcctTp
+# and for deriving settlement-safe narrations).
+_ISO_MARKET_BOOKING_CODES: dict[str, str] = {
+    "ONCR": "ON-CR",
+    "ONDR": "ON-DR",
+    "EPDR": "EP-DR",
+}
+_ISO_OFF_MARKET_BOOKING_CODES: dict[str, str] = {
+    "OFCR": "OF-CR",
+    "OFDR": "OF-DR",
+    "IDTCR": "Inter depository transfer CR",
+    "IDTDR": "Inter depository transfer DR",
+    "IDTXFR": "Inter depository transfer",
+    "DST": "Off market destat",
+    "DMTCB": "Off market demat credit",
+    "DMTCC": "Off market demat credit",
+    "DMTCL": "Off market demat credit (lock-in)",
+    "IPO": "IPO allotment",
+    "BON": "Bonus corporate action",
+    "BONUS": "Bonus corporate action",
+}
+# Expected transfer direction for directional booking codes.
+_ISO_CODE_EXPECTED_DIR: dict[str, str] = {
+    "ONCR": "TRANSFER_IN",
+    "OFCR": "TRANSFER_IN",
+    "IDTCR": "TRANSFER_IN",
+    "DST": "TRANSFER_IN",
+    "DMTCB": "TRANSFER_IN",
+    "DMTCC": "TRANSFER_IN",
+    "DMTCL": "TRANSFER_IN",
+    "IPO": "TRANSFER_IN",
+    "BON": "TRANSFER_IN",
+    "BONUS": "TRANSFER_IN",
+    "ONDR": "TRANSFER_OUT",
+    "EPDR": "TRANSFER_OUT",
+    "OFDR": "TRANSFER_OUT",
+    "IDTDR": "TRANSFER_OUT",
+}
+# Internal balance-reclassification / encumbrance codes that never represent ownership changes,
+# even when posted against CB or LB.
+_ISO_INTERNAL_BOOKING_CODES = frozenset({"LIR", "PLGS", "DRPSB", "PLGC", "PLGA", "ERMK"})
+_ISO_SOT_CRITICAL_COLS = frozenset(
+    {
+        "src",
+        "bnfclownrid",
+        "isin",
+        "execdt",
+        "cdtdbtind",
+        "possbookd",
+        "accttp",
+        "bookgnrrtncd",
+        "sctiessttlmtxid",
+        "cntrbnfclownrid",
+        "txnid",
+        "ordrref",
+        "rmks",
+        "rjctnrsncd",
+        "stmtfrmdt",
+        "stmttodt",
+        "txndesc",
+    }
+)
+_ISO_SOH_CRITICAL_COLS = frozenset(
+    {
+        "src",
+        "bnfclownrid",
+        "isin",
+        "rcrdtp",
+        "curbal",
+        "stmtdt",
+    }
+)
+
+
+def _detect_csv_section(norm_cells: list[str]) -> str | None:
+    cell_set = set(norm_cells)
+    if "isin" not in cell_set:
+        return None
+    if {"bnfclownrid", "execdt", "cdtdbtind", "possbookd"}.issubset(cell_set):
+        return "sot_iso"
+    if {"bnfclownrid", "curbal", "stmtdt"}.issubset(cell_set):
+        return "soh_iso"
     if (
-        "debit/credit" in norm_cells
-        or "dr/cr" in norm_cells
-        or "txn date" in norm_cells
-        or "transaction date" in norm_cells
+        "debit/credit" in cell_set
+        or "dr/cr" in cell_set
+        or "txn date" in cell_set
+        or "transaction date" in cell_set
     ):
         return "sot"
     if (
-        "total holding quantity" in norm_cells
-        or "free quantity" in norm_cells
-        or "current balance" in norm_cells
-        or "holding quantity" in norm_cells
+        "total holding quantity" in cell_set
+        or "free quantity" in cell_set
+        or "current balance" in cell_set
+        or "holding quantity" in cell_set
     ):
         return "soh"
     return None
+
+
+def _iso_sot_narration(
+    bookg_cd: str, txn_desc: str, rmks: str, ev_type: str
+) -> tuple[str, str, bool]:
+    """Return `(display_desc, settlement_narration, unclear)` for a CDSL ISO-tag SOT row."""
+    code = bookg_cd.strip().upper()
+    desc_clean = txn_desc.strip()
+    rmks_clean = rmks.strip()
+    display = desc_clean or rmks_clean
+
+    expected_dir = _ISO_CODE_EXPECTED_DIR.get(code)
+    if expected_dir is not None and expected_dir != ev_type:
+        return display or code, display or code, True
+
+    if code in _ISO_MARKET_BOOKING_CODES:
+        norm = _ISO_MARKET_BOOKING_CODES[code]
+        if desc_clean:
+            desc_cls = classify_narration({"narration": desc_clean})
+            if desc_cls == "off_market" or is_bonus_credit({"narration": desc_clean}):
+                return desc_clean, desc_clean, True
+        narr = f"{norm}: {desc_clean}" if desc_clean else norm
+        return display or norm, narr, False
+    if code in _ISO_OFF_MARKET_BOOKING_CODES:
+        norm = _ISO_OFF_MARKET_BOOKING_CODES[code]
+        if desc_clean:
+            desc_cls = classify_narration({"narration": desc_clean})
+            if desc_cls == "market":
+                return desc_clean, desc_clean, True
+        narr = f"{norm}: {desc_clean}" if desc_clean else norm
+        return display or norm, narr, False
+
+    if desc_clean:
+        cls = classify_narration({"narration": desc_clean})
+        if cls != "unknown" or is_bonus_credit({"narration": desc_clean}):
+            return desc_clean, desc_clean, False
+        return desc_clean, desc_clean, True
+    # Arbitrary remarks alone must never authorize automatic settlement or bonus zero-cost.
+    if rmks_clean:
+        return rmks_clean, "", True
+    return "", "", True
 
 
 def parse_cdsl_csv(data: bytes) -> ParsedStatement:
@@ -685,8 +829,15 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
 
     instruments: dict[str, ParsedInstrument] = {}
     raw_events: list[tuple[str, str, str, date, Decimal, str, dict[str, Any], str | None]] = []
-    raw_snapshots: list[tuple[str, str, Decimal, Decimal | None]] = []
+    raw_snapshots: list[tuple[str, str, date | None, Decimal, Decimal | None]] = []
+    # ISO SOH tracks (record_type, qty) per (bo, isin, stmt_date) so Summary ('S') and Breakup ('B')
+    # rows never double-count.
+    iso_soh_rows: dict[tuple[str, str, date], list[tuple[str, Decimal]]] = defaultdict(list)
+    iso_soh_tainted_breakups: set[tuple[str, str, date]] = set()
     warnings: list[str] = []
+    iso_mode_seen = False
+    iso_skipped_internal = 0
+    iso_skipped_rejected = 0
 
     section: str | None = None
     headers: list[str] = []
@@ -694,8 +845,9 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
     for line_no, row in enumerate(rows, start=1):
         cells = [c.strip() for c in row]
         if not any(cells):
-            section = None
-            headers = []
+            if section not in ("sot_iso", "soh_iso"):
+                section = None
+                headers = []
             continue
 
         norm_cells = [c.lower() for c in cells]
@@ -705,6 +857,8 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
         if new_sec is not None:
             section = new_sec
             headers = norm_cells
+            if new_sec in ("sot_iso", "soh_iso"):
+                iso_mode_seen = True
             continue
 
         if section is None:
@@ -750,6 +904,165 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
                             cov_start_by_bo[cur_bo_id] = cs
                         if ce and cur_bo_id not in cov_end_by_bo:
                             cov_end_by_bo[cur_bo_id] = ce
+            continue
+
+        if section in ("sot_iso", "soh_iso"):
+            # Require exact record width against the detected header so truncated rows or unquoted
+            # commas can never shift or drop AcctTp/BookgNrrtnCd/RjctnRsnCd/TxnDesc/StmtDt fields.
+            if len(cells) != len(headers):
+                warnings.append(f"Row {line_no}: skipped a malformed CDSL UDiFF row (column count mismatch).")
+                continue
+            if line_no == open_row:
+                last_col = headers[len(headers) - 1]
+                critical = _ISO_SOT_CRITICAL_COLS if section == "sot_iso" else _ISO_SOH_CRITICAL_COLS
+                if last_col in critical and open_number:
+                    warnings.append(f"Row {line_no}: skipped an incomplete last CDSL UDiFF row.")
+                    continue
+            row_map = {headers[i]: cells[i] for i in range(len(headers)) if headers[i]}
+            src_val = str(row_map.get("src") or "").strip().upper()
+            if src_val and src_val != "CDSL":
+                warnings.append(
+                    f"Row {line_no}: skipped unsupported depository source {src_val!r} in CDSL UDiFF file."
+                )
+                continue
+            raw_bo = normalize_demat_id(str(row_map.get("bnfclownrid") or "").strip())
+            if not BOID_RE.match(raw_bo):
+                warnings.append(
+                    f"Row {line_no}: skipped CDSL UDiFF row with missing or non-CDSL BO ID."
+                )
+                continue
+            isin = str(row_map.get("isin") or "").strip().upper()
+            if not ISIN_RE.match(isin):
+                warnings.append(f"Row {line_no}: skipped CDSL UDiFF row with invalid ISIN.")
+                continue
+            row_bo = normalize_demat_account(raw_bo)
+
+            if section == "sot_iso":
+                rjct = str(row_map.get("rjctnrsncd") or "").strip().upper()
+                if rjct and rjct != "DFT":
+                    iso_skipped_rejected += 1
+                    continue
+
+                acct_tp = str(row_map.get("accttp") or "").strip().upper()
+                bookg_cd = str(row_map.get("bookgnrrtncd") or "").strip().upper()
+                if acct_tp in _ISO_EXCLUDED_ACCT_TYPES or bookg_cd in _ISO_INTERNAL_BOOKING_CODES:
+                    iso_skipped_internal += 1
+                    continue
+                if acct_tp in _ISO_UNSUPPORTED_ACCT_TYPES:
+                    warnings.append(
+                        f"Row {line_no} ({isin}): skipped unsupported CDSL UDiFF balance type {acct_tp!r}."
+                    )
+                    continue
+                if acct_tp == "LB":
+                    if (
+                        bookg_cd not in _ISO_MARKET_BOOKING_CODES
+                        and bookg_cd not in _ISO_OFF_MARKET_BOOKING_CODES
+                    ):
+                        warnings.append(
+                            f"Row {line_no} ({isin}): skipped lock-in balance row with unrecognized booking code {bookg_cd!r}."
+                        )
+                        continue
+                elif acct_tp != "CB":
+                    if (
+                        bookg_cd not in _ISO_MARKET_BOOKING_CODES
+                        and bookg_cd not in _ISO_OFF_MARKET_BOOKING_CODES
+                    ):
+                        warnings.append(
+                            f"Row {line_no} ({isin}): skipped CDSL UDiFF row with unsupported balance type {acct_tp!r}."
+                        )
+                        continue
+
+                t_date = _parse_iso_udiff_date(str(row_map.get("execdt") or ""))
+                drcr = str(row_map.get("cdtdbtind") or "").strip().upper()
+                qty = _dec(row_map.get("possbookd"))
+                if t_date is None or qty is None or qty <= Decimal("0"):
+                    warnings.append(f"Row {line_no} ({isin}): skipped malformed CDSL UDiFF SOT row.")
+                    continue
+                if drcr in ("C", "CR"):
+                    ev_type = "TRANSFER_IN"
+                elif drcr in ("D", "DR"):
+                    ev_type = "TRANSFER_OUT"
+                else:
+                    warnings.append(
+                        f"Row {line_no} ({isin}): skipped unsupported CDSL UDiFF direction marker {drcr!r}."
+                    )
+                    continue
+
+                stmt_from = _parse_iso_udiff_date(str(row_map.get("stmtfrmdt") or ""))
+                stmt_to = _parse_iso_udiff_date(str(row_map.get("stmttodt") or ""))
+                if stmt_from and stmt_to and stmt_from > stmt_to:
+                    warnings.append(
+                        f"Row {line_no} ({isin}): ignored reversed statement period {stmt_from} to {stmt_to}."
+                    )
+                    stmt_from = None
+                    stmt_to = None
+
+                _register_bo(row_bo)
+                _ensure_instrument(instruments, isin, isin)
+                if stmt_from and (row_bo not in cov_start_by_bo or stmt_from < cov_start_by_bo[row_bo]):
+                    cov_start_by_bo[row_bo] = stmt_from
+                end_candidate = stmt_to or t_date
+                if row_bo not in cov_end_by_bo or end_candidate > cov_end_by_bo[row_bo]:
+                    cov_end_by_bo[row_bo] = end_candidate
+
+                settle_id = str(row_map.get("sctiessttlmtxid") or "").strip()
+                txn_id = str(row_map.get("txnid") or "").strip()
+                ordr_ref = str(row_map.get("ordrref") or "").strip()
+                counter_bo = str(row_map.get("cntrbnfclownrid") or "").strip()
+                txn_desc = str(row_map.get("txndesc") or "").strip()
+                rmks = str(row_map.get("rmks") or "").strip()
+
+                display_desc, settle_narr, unclear = _iso_sot_narration(bookg_cd, txn_desc, rmks, ev_type)
+                desc = display_desc or f"CDSL {drcr} {isin}"
+                detail: dict[str, Any] = {
+                    "cdsl_depository_txn": True,
+                    "description": desc,
+                }
+                if settle_narr:
+                    detail["narration"] = settle_narr
+                if unclear:
+                    detail["narration_unclear"] = True
+                if acct_tp:
+                    detail["acct_tp"] = acct_tp
+                if bookg_cd:
+                    detail["booking_narration_code"] = bookg_cd
+                if settle_id:
+                    detail["settlement_id"] = settle_id
+                if txn_id:
+                    detail["txn_id"] = txn_id
+                if ordr_ref:
+                    detail["order_ref"] = ordr_ref
+                if counter_bo:
+                    detail["counter_bo_id"] = counter_bo
+                if txn_desc:
+                    detail["txn_desc"] = txn_desc
+                if rmks:
+                    detail["remarks"] = rmks
+
+                # Keep external_ref aligned with legacy CDSL CSV (settlement ID or None) so
+                # re-importing the same transaction across legacy and ISO formats deduplicates.
+                ext_ref = settle_id or None
+                raw_events.append((row_bo, isin, ev_type, t_date, abs(qty), desc, detail, ext_ref))
+                continue
+
+            # section == "soh_iso"
+            snap_d = _parse_iso_udiff_date(str(row_map.get("stmtdt") or ""))
+            if snap_d is None:
+                warnings.append(f"Row {line_no} ({isin}): skipped CDSL UDiFF SOH row with invalid StmtDt.")
+                continue
+            rcrd_tp = str(row_map.get("rcrdtp") or "").strip().upper()
+            if rcrd_tp not in ("S", "B"):
+                warnings.append(
+                    f"Row {line_no} ({isin}): skipped CDSL UDiFF SOH row with unsupported RcrdTp {rcrd_tp!r}."
+                )
+                continue
+            cur_bal = _dec(row_map.get("curbal"))
+            if cur_bal is None or cur_bal < Decimal("0"):
+                if rcrd_tp == "B":
+                    iso_soh_tainted_breakups.add((row_bo, isin, snap_d))
+                warnings.append(f"Row {line_no} ({isin}): skipped CDSL UDiFF SOH row with invalid CurBal.")
+                continue
+            iso_soh_rows[(row_bo, isin, snap_d)].append((rcrd_tp, cur_bal))
             continue
 
         row_map = {headers[i]: cells[i] for i in range(min(len(headers), len(cells))) if headers[i]}
@@ -831,9 +1144,41 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
             mkt_val = (
                 _dec(row_map[value_column]) if value_column in whole else None
             )
-            raw_snapshots.append((row_bo, isin, abs(total_qty), abs(mkt_val) if mkt_val is not None else None))
+            raw_snapshots.append((row_bo, isin, None, abs(total_qty), abs(mkt_val) if mkt_val is not None else None))
 
-    if not bo_order:
+    if iso_skipped_internal:
+        warnings.append(
+            f"Skipped {iso_skipped_internal} internal pledge, earmark, or pending sub-balance row(s) in CDSL UDiFF statement."
+        )
+    if iso_skipped_rejected:
+        warnings.append(
+            f"Skipped {iso_skipped_rejected} rejected transaction row(s) in CDSL UDiFF statement."
+        )
+
+    for (row_bo, isin, snap_d), entries in sorted(iso_soh_rows.items()):
+        summary_vals = [q for rt, q in entries if rt == "S"]
+        if summary_vals:
+            unique_summaries = set(summary_vals)
+            if len(unique_summaries) > 1:
+                warnings.append(
+                    f"Skipped {isin} on {snap_d.isoformat()}: conflicting CDSL UDiFF summary balances."
+                )
+                continue
+            chosen_qty = summary_vals[0]
+        else:
+            if (row_bo, isin, snap_d) in iso_soh_tainted_breakups:
+                warnings.append(
+                    f"Skipped {isin} on {snap_d.isoformat()}: incomplete CDSL UDiFF breakup balances."
+                )
+                continue
+            chosen_qty = sum((q for _, q in entries), Decimal("0"))
+        _register_bo(row_bo)
+        _ensure_instrument(instruments, isin, isin)
+        if row_bo not in cov_end_by_bo or snap_d > cov_end_by_bo[row_bo]:
+            cov_end_by_bo[row_bo] = snap_d
+        raw_snapshots.append((row_bo, isin, snap_d, chosen_qty, None))
+
+    if not bo_order and not iso_mode_seen:
         bo_order.append(cur_bo_id)
 
     seen_occ_by_acc: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -869,8 +1214,8 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
         )
 
     snap_agg2: dict[tuple[str, str, date], list[Decimal | None]] = {}
-    for row_bo, isin, qty, val in raw_snapshots:
-        snap_d = cov_end_by_bo.get(row_bo) or today_ist()
+    for row_bo, isin, row_snap_d, qty, val in raw_snapshots:
+        snap_d = row_snap_d or cov_end_by_bo.get(row_bo) or today_ist()
         key_s = (row_bo, isin, snap_d)
         if key_s not in snap_agg2:
             snap_agg2[key_s] = [qty, val]
@@ -914,7 +1259,7 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
     ]
     return ParsedStatement(
         source_kind="cdsl_dpc9",
-        parser_version=PARSER_VERSION,
+        parser_version=ISO_UDIFF_PARSER_VERSION if iso_mode_seen else PARSER_VERSION,
         accounts=accounts,
         instruments=instruments,
         events=events,
@@ -924,6 +1269,10 @@ def parse_cdsl_csv(data: bytes) -> ParsedStatement:
 
 
 def _is_cdsl_csv_head(head: str) -> bool:
+    for row in list(csv.reader(io.StringIO(head)))[:25]:
+        norm = [c.strip().lower() for c in row if c.strip()]
+        if _detect_csv_section(norm) in ("sot_iso", "soh_iso"):
+            return True
     if "central depository services" in head or "bo id" in head or "boid" in head:
         if "isin" in head or "holding" in head or "debit/credit" in head or "dr/cr" in head:
             return True

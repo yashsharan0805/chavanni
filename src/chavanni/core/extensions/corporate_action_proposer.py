@@ -221,6 +221,24 @@ def _row_evidence(row: sqlite3.Row) -> dict[str, str]:
     return ev
 
 
+def _classify_receipt(conn: sqlite3.Connection, receipt: Any) -> str:
+    """Return 'created', 'already_in_inbox', or 'skipped' for a proposer submission receipt."""
+    row = conn.execute(
+        "SELECT status, review_item_id FROM review_submissions WHERE id = ?",
+        (receipt.submission_id,),
+    ).fetchone()
+    if row is None:
+        return "already_in_inbox" if getattr(receipt, "deduplicated", False) else "created"
+    status = str(row["status"])
+    if status in ("already_recorded", "suppressed_rejected", "already_imported", "auto_applied"):
+        return "skipped"
+    if getattr(receipt, "deduplicated", False) or status == "merged":
+        return "already_in_inbox"
+    if status == "queued" and row["review_item_id"] is not None:
+        return "created"
+    return "skipped"
+
+
 def run_corporate_action_proposer(
     conn: sqlite3.Connection,
     *,
@@ -238,6 +256,10 @@ def run_corporate_action_proposer(
             "reason": "Built-in corporate-action proposer is off in Settings -> Extensions.",
             "proposals_submitted": 0,
             "notices_submitted": 0,
+            "proposals_created": 0,
+            "notices_created": 0,
+            "proposals_deduplicated": 0,
+            "notices_deduplicated": 0,
         }
 
     effective_as_of = as_of or today_ist()
@@ -256,6 +278,10 @@ def run_corporate_action_proposer(
             "feed_rows_scanned": 0,
             "proposals_submitted": 0,
             "notices_submitted": 0,
+            "proposals_created": 0,
+            "notices_created": 0,
+            "proposals_deduplicated": 0,
+            "notices_deduplicated": 0,
         }
 
     # Resolve candidate rows to canonical instruments and collect required pre-ex checkpoint dates.
@@ -282,6 +308,10 @@ def run_corporate_action_proposer(
             "feed_rows_scanned": len(feed_rows),
             "proposals_submitted": 0,
             "notices_submitted": 0,
+            "proposals_created": 0,
+            "notices_created": 0,
+            "proposals_deduplicated": 0,
+            "notices_deduplicated": 0,
         }
 
     # Replay across ALL live accounts (including manual holdings with owner_pan=None).
@@ -311,6 +341,28 @@ def run_corporate_action_proposer(
 
     proposals_submitted = 0
     notices_submitted = 0
+    proposals_created = 0
+    notices_created = 0
+    proposals_deduplicated = 0
+    notices_deduplicated = 0
+
+    def _record_proposal(receipt: Any) -> None:
+        nonlocal proposals_submitted, proposals_created, proposals_deduplicated
+        proposals_submitted += 1
+        outcome = _classify_receipt(conn, receipt)
+        if outcome == "created":
+            proposals_created += 1
+        elif outcome == "already_in_inbox":
+            proposals_deduplicated += 1
+
+    def _record_notice(receipt: Any) -> None:
+        nonlocal notices_submitted, notices_created, notices_deduplicated
+        notices_submitted += 1
+        outcome = _classify_receipt(conn, receipt)
+        if outcome == "created":
+            notices_created += 1
+        elif outcome == "already_in_inbox":
+            notices_deduplicated += 1
 
     for (canon_id, ex_d), items in sorted(groups.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         canon_isin = items[0][0]
@@ -422,28 +474,29 @@ def run_corporate_action_proposer(
                     elif ak == "ISIN_CHANGE":
                         title_parts.append("ISIN change")
                 title = f"{inst_name}: {' + '.join(title_parts)} ({ex_iso})"
-                enqueue_change_set(
-                    conn,
-                    operations=remaining_ops,
-                    producer=PRODUCER,
-                    producer_label=PRODUCER_LABEL,
-                    evidence=nse_exec_evidence,
-                    retry_key=_retry_key(
-                        f"builtin:ca:nse:{canon_isin}:{ex_iso}",
-                        {
-                            "ops": remaining_ops,
-                            "evidence": nse_exec_evidence,
+                _record_proposal(
+                    enqueue_change_set(
+                        conn,
+                        operations=remaining_ops,
+                        producer=PRODUCER,
+                        producer_label=PRODUCER_LABEL,
+                        evidence=nse_exec_evidence,
+                        retry_key=_retry_key(
+                            f"builtin:ca:nse:{canon_isin}:{ex_iso}",
+                            {
+                                "ops": remaining_ops,
+                                "evidence": nse_exec_evidence,
+                                "warnings": warnings,
+                            },
+                        ),
+                        title=title,
+                        proposal_meta={
+                            "inferred_from_prices": False,
                             "warnings": warnings,
+                            "target_instrument_id": canon_id,
                         },
-                    ),
-                    title=title,
-                    proposal_meta={
-                        "inferred_from_prices": False,
-                        "warnings": warnings,
-                        "target_instrument_id": canon_id,
-                    },
+                    )
                 )
-                proposals_submitted += 1
 
         # Enqueue standalone "Needs details" notices for NSE demerger/merger/rights/unparseable.
         for nkind, r in nse_notice_rows:
@@ -465,25 +518,26 @@ def run_corporate_action_proposer(
             if r["record_date"]:
                 notice_op["record_date"] = str(r["record_date"])
             notice_ev = [_row_evidence(r)]
-            enqueue_change_set(
-                conn,
-                operations=[notice_op],
-                producer=PRODUCER,
-                producer_label=PRODUCER_LABEL,
-                evidence=notice_ev,
-                retry_key=_retry_key(
-                    f"builtin:ca:notice:{canon_isin}:{ex_iso}:{nkind}",
-                    {"op": notice_op, "evidence": notice_ev},
-                ),
-                title=f"{inst_name}: {nkind.replace('_', ' ').title()} needs details ({ex_iso})",
-                proposal_meta={
-                    "inferred_from_prices": False,
-                    "warnings": [],
-                    "target_instrument_id": canon_id,
-                },
-                allow_internal_ops=True,
+            _record_notice(
+                enqueue_change_set(
+                    conn,
+                    operations=[notice_op],
+                    producer=PRODUCER,
+                    producer_label=PRODUCER_LABEL,
+                    evidence=notice_ev,
+                    retry_key=_retry_key(
+                        f"builtin:ca:notice:{canon_isin}:{ex_iso}:{nkind}",
+                        {"op": notice_op, "evidence": notice_ev},
+                    ),
+                    title=f"{inst_name}: {nkind.replace('_', ' ').title()} needs details ({ex_iso})",
+                    proposal_meta={
+                        "inferred_from_prices": False,
+                        "warnings": [],
+                        "target_instrument_id": canon_id,
+                    },
+                    allow_internal_ops=True,
+                )
             )
-            notices_submitted += 1
 
         # 2. Process BSE-only observations NOT already covered by official NSE evidence on this date.
         if not bse_rows:
@@ -528,24 +582,25 @@ def run_corporate_action_proposer(
                             elif ak == "ISIN_CHANGE":
                                 bse_title_parts.append("ISIN change")
                         bse_title_summary = " + ".join(bse_title_parts) or f"Split {ratio.label} + ISIN change"
-                        enqueue_change_set(
-                            conn,
-                            operations=remaining,
-                            producer=PRODUCER,
-                            producer_label=PRODUCER_LABEL,
-                            evidence=ev,
-                            retry_key=_retry_key(
-                                f"builtin:ca:bse:{canon_isin}:{ex_iso}:split_isin",
-                                {"ops": remaining, "evidence": ev},
-                            ),
-                            title=f"{inst_name}: {bse_title_summary} ({ex_iso})",
-                            proposal_meta={
-                                "inferred_from_prices": True,
-                                "warnings": [],
-                                "target_instrument_id": canon_id,
-                            },
+                        _record_proposal(
+                            enqueue_change_set(
+                                conn,
+                                operations=remaining,
+                                producer=PRODUCER,
+                                producer_label=PRODUCER_LABEL,
+                                evidence=ev,
+                                retry_key=_retry_key(
+                                    f"builtin:ca:bse:{canon_isin}:{ex_iso}:split_isin",
+                                    {"ops": remaining, "evidence": ev},
+                                ),
+                                title=f"{inst_name}: {bse_title_summary} ({ex_iso})",
+                                proposal_meta={
+                                    "inferred_from_prices": True,
+                                    "warnings": [],
+                                    "target_instrument_id": canon_id,
+                                },
+                            )
                         )
-                        proposals_submitted += 1
                 else:
                     # Check if there was a large ambiguous price move (outside 0.80x..1.25x):
                     # if ambiguous, surface as Needs details without guessing a ratio.
@@ -571,25 +626,26 @@ def run_corporate_action_proposer(
                                 "ratio and new ISIN from the official circular."
                             ),
                         }
-                        enqueue_change_set(
-                            conn,
-                            operations=[notice_op],
-                            producer=PRODUCER,
-                            producer_label=PRODUCER_LABEL,
-                            evidence=ev,
-                            retry_key=_retry_key(
-                                f"builtin:ca:bse:notice:{canon_isin}:{ex_iso}",
-                                {"op": notice_op, "evidence": ev},
-                            ),
-                            title=f"{inst_name}: ISIN change needs details ({ex_iso})",
-                            proposal_meta={
-                                "inferred_from_prices": True,
-                                "warnings": [],
-                                "target_instrument_id": canon_id,
-                            },
-                            allow_internal_ops=True,
+                        _record_notice(
+                            enqueue_change_set(
+                                conn,
+                                operations=[notice_op],
+                                producer=PRODUCER,
+                                producer_label=PRODUCER_LABEL,
+                                evidence=ev,
+                                retry_key=_retry_key(
+                                    f"builtin:ca:bse:notice:{canon_isin}:{ex_iso}",
+                                    {"op": notice_op, "evidence": ev},
+                                ),
+                                title=f"{inst_name}: ISIN change needs details ({ex_iso})",
+                                proposal_meta={
+                                    "inferred_from_prices": True,
+                                    "warnings": [],
+                                    "target_instrument_id": canon_id,
+                                },
+                                allow_internal_ops=True,
+                            )
                         )
-                        notices_submitted += 1
                     else:
                         ops = [
                             {
@@ -600,24 +656,25 @@ def run_corporate_action_proposer(
                                 "new_isin": new_isin,
                             }
                         ]
-                        enqueue_change_set(
-                            conn,
-                            operations=ops,
-                            producer=PRODUCER,
-                            producer_label=PRODUCER_LABEL,
-                            evidence=ev,
-                            retry_key=_retry_key(
-                                f"builtin:ca:bse:{canon_isin}:{ex_iso}:isin",
-                                {"ops": ops, "evidence": ev},
-                            ),
-                            title=f"{inst_name}: ISIN change -> {new_isin} ({ex_iso})",
-                            proposal_meta={
-                                "inferred_from_prices": True,
-                                "warnings": [],
-                                "target_instrument_id": canon_id,
-                            },
+                        _record_proposal(
+                            enqueue_change_set(
+                                conn,
+                                operations=ops,
+                                producer=PRODUCER,
+                                producer_label=PRODUCER_LABEL,
+                                evidence=ev,
+                                retry_key=_retry_key(
+                                    f"builtin:ca:bse:{canon_isin}:{ex_iso}:isin",
+                                    {"ops": ops, "evidence": ev},
+                                ),
+                                title=f"{inst_name}: ISIN change -> {new_isin} ({ex_iso})",
+                                proposal_meta={
+                                    "inferred_from_prices": True,
+                                    "warnings": [],
+                                    "target_instrument_id": canon_id,
+                                },
+                            )
                         )
-                        proposals_submitted += 1
         elif bse_ratio_rows and not nse_covered_split_or_bonus:
             r = bse_ratio_rows[0]
             prv = Decimal(str(r["prev_close"])) if r["prev_close"] else None
@@ -658,44 +715,46 @@ def run_corporate_action_proposer(
                         "evidence": ev,
                     },
                 ]
-                enqueue_change_set(
-                    conn,
-                    operations=[split_op],
-                    choices=choices,
-                    producer=PRODUCER,
-                    producer_label=PRODUCER_LABEL,
-                    evidence=ev,
-                    retry_key=_retry_key(
-                        f"builtin:ca:bse:{canon_isin}:{ex_iso}:choice",
-                        {"choices": choices, "evidence": ev},
-                    ),
-                    title=f"{inst_name}: Split {ratio.label} or Bonus {b_num}:{b_den} ({ex_iso})",
-                    proposal_meta={
-                        "inferred_from_prices": True,
-                        "warnings": [],
-                        "target_instrument_id": canon_id,
-                    },
+                _record_proposal(
+                    enqueue_change_set(
+                        conn,
+                        operations=[split_op],
+                        choices=choices,
+                        producer=PRODUCER,
+                        producer_label=PRODUCER_LABEL,
+                        evidence=ev,
+                        retry_key=_retry_key(
+                            f"builtin:ca:bse:{canon_isin}:{ex_iso}:choice",
+                            {"choices": choices, "evidence": ev},
+                        ),
+                        title=f"{inst_name}: Split {ratio.label} or Bonus {b_num}:{b_den} ({ex_iso})",
+                        proposal_meta={
+                            "inferred_from_prices": True,
+                            "warnings": [],
+                            "target_instrument_id": canon_id,
+                        },
+                    )
                 )
-                proposals_submitted += 1
             else:
-                enqueue_change_set(
-                    conn,
-                    operations=[split_op],
-                    producer=PRODUCER,
-                    producer_label=PRODUCER_LABEL,
-                    evidence=ev,
-                    retry_key=_retry_key(
-                        f"builtin:ca:bse:{canon_isin}:{ex_iso}:consolidation",
-                        {"split": split_op, "evidence": ev},
-                    ),
-                    title=f"{inst_name}: Consolidation {ratio.label} ({ex_iso})",
-                    proposal_meta={
-                        "inferred_from_prices": True,
-                        "warnings": [],
-                        "target_instrument_id": canon_id,
-                    },
+                _record_proposal(
+                    enqueue_change_set(
+                        conn,
+                        operations=[split_op],
+                        producer=PRODUCER,
+                        producer_label=PRODUCER_LABEL,
+                        evidence=ev,
+                        retry_key=_retry_key(
+                            f"builtin:ca:bse:{canon_isin}:{ex_iso}:consolidation",
+                            {"split": split_op, "evidence": ev},
+                        ),
+                        title=f"{inst_name}: Consolidation {ratio.label} ({ex_iso})",
+                        proposal_meta={
+                            "inferred_from_prices": True,
+                            "warnings": [],
+                            "target_instrument_id": canon_id,
+                        },
+                    )
                 )
-                proposals_submitted += 1
 
     return {
         "skipped": False,
@@ -703,4 +762,8 @@ def run_corporate_action_proposer(
         "feed_rows_scanned": len(feed_rows),
         "proposals_submitted": proposals_submitted,
         "notices_submitted": notices_submitted,
+        "proposals_created": proposals_created,
+        "notices_created": notices_created,
+        "proposals_deduplicated": proposals_deduplicated,
+        "notices_deduplicated": notices_deduplicated,
     }

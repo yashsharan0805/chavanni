@@ -1,102 +1,60 @@
 @import "tailwindcss";
+@import "./reset.css";
+@import "./names.css";
+@import "./themes/passbook.css";
+@import "./themes/graphite.css";
+@import "./themes/quartz.css";
+@import "./themes/glaze.css";
+@import "./themes/lime.css";
+@import "./themes/sodium.css";
+@import "./themes/contrast.css";
 
 /*
- * Chavanni Wealth Passbook Design System
- * Light: Khadi Paper & Indigo Ink
- * Dark: Night Passbook
- * Two weights only (400, 600); self-hosted fonts only; no CDN.
+ * Chavanni design system. Three layers:
+ *   1. Themes (themes/*.css). Each sets the same list of --cv-* roles, once for light and once for
+ *      dark: colour, type, corners, labels, lift. <html data-look="graphite" data-theme="dark">
+ *      picks one; src/theme sets both attributes.
+ *   2. Scales (names.css, @theme): what every theme shares, so layouts never move between themes:
+ *      spacing, type sizes, line heights, stacking, motion.
+ *   3. Names (names.css, @theme inline): roles as Tailwind classes, such as bg-surface, text-ink-muted,
+ *      rounded-card. Tailwind's own palette and scales are off, so only these exist.
+ *
+ * Components use layer 3 and never ask which theme is on. Name a value by its job, never by how it
+ * looks. Self-hosted fonts only; a 4px spacing grid with 2px half-steps; numbers never animate.
+ * See docs/design-system.md.
  */
 :root {
-  color-scheme: light;
-  /* Light: Khadi paper & indigo ink (Passbook / Ledger Paper) */
-  --cv-surface: #f3ead8;
-  --cv-rail: #efe4cf;
-  --cv-surface-raised: #f8f2e4;
-  --cv-surface-sunken: #eadfc8;
-  --cv-ink: #1b2748;
-  --cv-ink-muted: #6a6254;
-  --cv-rule: #d3c3a5;
-  --cv-rule-strong: #b3a07e;
-  --cv-accent: #a83424;
-  --cv-accent-hover: #8c291c;
-  --cv-accent-ink: #fff8ec;
-  --cv-accent-soft: #f0ddd3;
-  --cv-gold: #8a590a;
-  --cv-gold-soft: #f4e5c8;
-  --cv-gain: #1f5d43;
-  --cv-gain-soft: #e2ede4;
-  --cv-loss: #a83424;
-  --cv-loss-soft: #f4dfd8;
-  --cv-loss-ink: #fff8ec;
-  --cv-warning: #8a590a;
-  --cv-warning-ink: #fff8ec;
-  --cv-warning-soft: #f7eacd;
-  --cv-error: #a83424;
-  --cv-error-ink: #fff8ec;
-  --cv-error-soft: #f4dfd8;
-  --cv-shadow-card: none;
-  --cv-shadow-raised: 0 18px 36px -20px rgba(27, 39, 72, 0.45), 0 2px 8px -2px rgba(27, 39, 72, 0.18);
-  /* Chart series and area fill tokens (read by charts/theme.ts, readable on light surfaces). */
-  --cv-chart-1: #1b2748;
-  --cv-chart-2: #a83424;
-  --cv-chart-3: #9c6510;
-  --cv-chart-4: #3f6b5a;
-  --cv-chart-5: #5b6f96;
-  --cv-chart-6: #7a5a86;
-  --cv-chart-area-from: rgba(27, 39, 72, 0.16);
-  --cv-chart-area-to: rgba(27, 39, 72, 0);
+  /* Motion durations: hover and press, small reveals, panels. */
+  --cv-duration-fast: 120ms;
+  --cv-duration-base: 160ms;
+  --cv-duration-slow: 220ms;
 }
 
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  /* Dark: indigo-black night passbook */
-  --cv-surface: #10131c;
-  --cv-rail: #131724;
-  --cv-surface-raised: #171c2a;
-  --cv-surface-sunken: #0d1018;
-  --cv-ink: #ece6d8;
-  --cv-ink-muted: #9a9586;
-  --cv-rule: #2b3245;
-  --cv-rule-strong: #3e475c;
-  --cv-accent: #e0836c;
-  --cv-accent-hover: #eb9b87;
-  --cv-accent-ink: #1c0f0b;
-  --cv-accent-soft: #33201d;
-  --cv-gold: #dfa74b;
-  --cv-gold-soft: #2e2515;
-  --cv-gain: #64c99a;
-  --cv-gain-soft: #142b23;
-  --cv-loss: #e0836c;
-  --cv-loss-soft: #321d19;
-  --cv-loss-ink: #1c0f0b;
-  --cv-warning: #e0aa50;
-  --cv-warning-ink: #161816;
-  --cv-warning-soft: #2c2414;
-  --cv-error: #f08d7f;
-  --cv-error-ink: #161816;
-  --cv-error-soft: #331d1a;
-  --cv-shadow-card: none;
-  --cv-shadow-raised: 0 22px 44px -18px rgba(0, 0, 0, 0.7), 0 2px 8px -2px rgba(0, 0, 0, 0.45);
-  --cv-chart-1: #ece6d8;
-  --cv-chart-2: #e0836c;
-  --cv-chart-3: #dfa74b;
-  --cv-chart-4: #64c99a;
-  --cv-chart-5: #8aa4d6;
-  --cv-chart-6: #c5a3d4;
-  --cv-chart-area-from: rgba(236, 230, 216, 0.14);
-  --cv-chart-area-to: rgba(236, 230, 216, 0);
+/* Geist's shape on a font every computer has, so text doesn't move when Geist arrives (from PR 205). */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial"), local("Helvetica"), local("Liberation Sans");
+  size-adjust: 101.47%;
+  ascent-override: 99.04%;
+  descent-override: 29.07%;
+  line-gap-override: 0%;
 }
 
 @layer base {
+  /* Base UI portals its popups to the end of body; this keeps the app's own layers beneath them. */
+  #root {
+    isolation: isolate;
+  }
+
   html {
     /* Keep keyboard focus clear of the fixed top bar and, on phones, the bottom navigation. */
-    scroll-padding-top: 96px;
-    scroll-padding-bottom: 20px;
+    scroll-padding-top: calc(var(--spacing) * 24);
+    scroll-padding-bottom: calc(var(--spacing) * 5);
   }
 
   @media (max-width: 767px) {
     html {
-      scroll-padding-bottom: 76px;
+      scroll-padding-bottom: calc(var(--spacing) * 19);
     }
   }
 
@@ -104,18 +62,24 @@
   body {
     background-color: var(--cv-surface);
     color: var(--cv-ink);
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
-    font-size: 14px;
+    font-family: var(--cv-font-text);
+    font-size: var(--cv-text-md, 14px);
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     margin: 0;
   }
 
+  /* A part of the page showing another theme: a preview card, a gallery panel. */
+  [data-look] {
+    font-family: var(--cv-font-text);
+    color: var(--cv-ink);
+  }
+
   .font-serif-lead,
   .font-serif-display {
-    font-family: "Source Serif 4", Georgia, serif;
-    letter-spacing: -0.015em;
+    font-family: var(--cv-font-display);
+    letter-spacing: var(--cv-tracking-display);
     font-weight: 400;
   }
 
@@ -123,40 +87,54 @@
   h2,
   h3,
   h4 {
-    font-family: "Source Serif 4", Georgia, serif;
-    font-weight: 600;
-    letter-spacing: -0.015em;
+    font-family: var(--cv-font-display);
+    font-weight: var(--cv-weight-display);
+    letter-spacing: var(--cv-tracking-display);
   }
 
   .font-serif-lead {
-    font-size: 20px;
-    line-height: 1.42;
+    font-size: var(--cv-text-xl, 20px);
+    line-height: var(--cv-lead-xl, 28px);
   }
 
-  .font-mono-code {
-    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  /* -code is for what a person copies (a PAN, an ISIN, a command); -figure is for dates and amounts,
+     which some themes set in their text face. */
+  .font-mono-code,
+  .font-mono-figure {
+    font-family: var(--cv-font-code);
     font-variant-numeric: tabular-nums;
   }
 
   *:focus-visible {
-    outline: 2px solid var(--cv-accent);
+    outline: var(--cv-focus-width) solid var(--cv-focus);
     outline-offset: 2px;
   }
 }
 
 @layer components {
+  /* Small capitals label above a figure or a section: "INVESTED CAPITAL", "SCOPE". */
+  .cv-eyebrow {
+    font-family: var(--cv-font-label);
+    font-size: var(--cv-text-2xs);
+    line-height: 14px;
+    font-weight: var(--font-weight-normal);
+    text-transform: var(--cv-label-case);
+    letter-spacing: calc(0.08em * var(--cv-label-spread));
+    color: var(--cv-ink-muted);
+  }
+
   .cv-card {
     background-color: var(--cv-surface-raised);
     border: 1px solid var(--cv-rule);
-    border-radius: 2px;
-    box-shadow: none;
-    transition: border-color 140ms ease-out;
+    border-radius: var(--cv-radius-card);
+    box-shadow: var(--cv-shadow-card);
+    transition: border-color var(--cv-duration-fast) var(--ease-out);
   }
 
   .cv-surface-subtle {
     background-color: var(--cv-surface-sunken);
     border: 1px solid var(--cv-rule);
-    border-radius: 2px;
+    border-radius: var(--cv-radius-box);
   }
 
   .cv-kbd {
@@ -165,39 +143,47 @@
     justify-content: center;
     min-width: 20px;
     height: 20px;
-    padding: 0 5px;
-    border-radius: 2px;
+    padding: 0 calc(var(--spacing) * 1);
+    border-radius: min(var(--cv-radius-item), 4px);
     border: 1px solid var(--cv-rule-strong);
     background-color: var(--cv-surface);
     color: var(--cv-ink-muted);
-    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-    font-size: 11px;
-    line-height: 1;
+    font-family: var(--cv-font-code);
+    font-size: var(--cv-text-xs);
+    line-height: var(--leading-none);
   }
 }
 
 @layer components {
 
+/* Base UI's class for a list that scrolls without a bar. Its own inline <style> is off (main.tsx). */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .cv-ledger-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 13px;
+  font-size: var(--cv-text-base, 13px);
   font-variant-numeric: tabular-nums;
 }
 
 .cv-ledger-table th {
   position: sticky;
   top: 0;
-  z-index: 3;
+  z-index: var(--z-sticky-head);
   text-align: left;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--cv-font-label);
   font-weight: 400;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: var(--cv-text-2xs);
+  text-transform: var(--cv-label-case);
+  letter-spacing: calc(0.08em * var(--cv-label-spread));
   color: var(--cv-ink-muted);
-  padding: 8px 10px;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
   border-bottom: 1px solid var(--cv-rule-strong);
   background-color: var(--cv-surface-sunken);
   white-space: nowrap;
@@ -209,41 +195,46 @@
 }
 
 .cv-ledger-table td {
-  padding: 7px 10px;
-  height: 38px;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+  height: 40px;
   border-bottom: 1px solid var(--cv-rule);
   vertical-align: middle;
 }
 
 .cv-ledger-table-compact th {
-  padding: 6px 8px;
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
 }
 
 .cv-ledger-table-compact td {
   height: 32px;
-  padding: 5px 8px;
+  padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
+}
+
+.cv-quality-badge-label {
+  white-space: nowrap;
 }
 
 /* The details panel is about 420px wide on a laptop, and Edit and Delete must stay in view. */
 .cv-ledger-table.cv-transactions-table th,
 .cv-ledger-table.cv-transactions-table td {
-  padding-left: 4px;
-  padding-right: 4px;
+  padding-left: calc(var(--spacing) * 1);
+  padding-right: calc(var(--spacing) * 1);
 }
 
 .cv-transactions-table .cv-quality-badge-label {
   display: inline-block;
   max-width: 90px;
   white-space: normal;
-  line-height: 1.1;
+  overflow-wrap: anywhere;
+  line-height: var(--leading-display);
   text-align: right;
 }
 
 @media (max-width: 639px) {
   .cv-ledger-table.cv-transactions-table th,
   .cv-ledger-table.cv-transactions-table td {
-    padding-left: 2px;
-    padding-right: 2px;
+    padding-left: calc(var(--spacing) * 0.5);
+    padding-right: calc(var(--spacing) * 0.5);
   }
 
   .cv-transactions-table .cv-quality-badge-label {
@@ -252,11 +243,13 @@
 }
 
 .cv-ledger-table tbody tr {
-  transition: background-color 110ms ease-out;
+  transition: background-color var(--cv-duration-fast) var(--ease-out);
 }
 
-.cv-ledger-table tbody tr:hover {
-  background-color: var(--cv-surface-sunken);
+@media (hover: hover) {
+  .cv-ledger-table tbody tr:hover {
+    background-color: var(--cv-surface-hover);
+  }
 }
 
 .cv-ledger-table tbody tr[data-selected="true"] {
@@ -264,7 +257,7 @@
 }
 
 .cv-ledger-table tbody tr[data-selected="true"] td:first-child {
-  box-shadow: inset 3px 0 0 var(--cv-accent);
+  box-shadow: inset 3px 0 0 var(--cv-indicator);
 }
 
 .cv-ledger-table tbody tr.cv-expanded-row td {
@@ -274,33 +267,46 @@
   vertical-align: top;
 }
 
+/* --cv-top-bar is the height of the sticky top bar; AppShell sets it. */
+.cv-below-top-bar {
+  position: sticky;
+  top: calc(var(--cv-top-bar, 53px) + 8px);
+  z-index: 20;
+}
+
+.cv-scroll-below-top-bar {
+  scroll-margin-top: calc(var(--cv-top-bar, 53px) + 8px);
+}
+
 .cv-expanded-cell {
   position: sticky;
   left: 0;
   width: min(100%, calc(100vw - 2.5rem));
   max-width: 100%;
   box-sizing: border-box;
-  padding: 12px 14px;
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
 }
 
 .cv-ledger-table tfoot td {
-  font-weight: 600;
+  font-weight: var(--cv-weight-strong);
   border-top: 1px solid var(--cv-rule-strong);
-  border-bottom: 3px double var(--cv-rule-strong);
+  border-bottom: var(--cv-total-rule) var(--cv-rule-strong);
   background-color: var(--cv-surface-sunken);
-  padding: 8px 12px;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
 }
 
 .cv-sticky-col {
   position: sticky;
   left: 0;
   background-color: var(--cv-surface-raised);
-  z-index: 2;
+  z-index: var(--z-sticky-cell);
   box-shadow: inset -1px 0 0 var(--cv-rule);
 }
 
-.cv-ledger-table tbody tr:hover .cv-sticky-col {
-  background-color: var(--cv-surface-sunken);
+@media (hover: hover) {
+  .cv-ledger-table tbody tr:hover .cv-sticky-col {
+    background-color: var(--cv-surface-hover);
+  }
 }
 
 .cv-ledger-table tbody tr[data-selected="true"] .cv-sticky-col {
@@ -312,18 +318,23 @@
 }
 
 .cv-ledger-table th.cv-sticky-col {
-  z-index: 4;
+  z-index: var(--z-sticky-corner);
 }
 
 .cv-panel-slide {
-  transition: transform 200ms ease-out;
+  transition: transform var(--cv-duration-slow) var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cv-panel-slide,
-  * {
+  *,
+  *::before,
+  *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    /* Loading pulses stop after one beat instead of blinking forever. */
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
   }
 }
 }

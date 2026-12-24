@@ -16,6 +16,7 @@ from typing import Any
 from chavanni import __version__
 from chavanni.core.config import Config
 from chavanni.core.db.connect import SCHEMA_VERSION, connect_ro
+from chavanni.core.install_kind import is_in_docker
 from chavanni.core.log_redaction import (
     PanRedactingFilter,
     mask_pans_in_text,
@@ -274,15 +275,6 @@ def read_diagnostic_logs(
     return scrubbed, total_available, truncated, source, source_label
 
 
-def _is_in_docker() -> bool:
-    if os.environ.get("CHAVANNI_IN_DOCKER", "").strip().lower() in ("1", "true", "yes"):
-        return True
-    try:
-        return Path("/.dockerenv").exists()
-    except OSError:
-        return False
-
-
 def _read_db_schema_version(real_config: Config) -> int | None:
     try:
         conn = connect_ro(real_config.db_path, check_version=False)
@@ -315,7 +307,7 @@ def collect_environment_metadata(
         "arch": platform.machine(),
         "launch_mode": launch_mode,
         "data_mode": data_mode,
-        "in_docker": _is_in_docker(),
+        "in_docker": is_in_docker(),
     }
 
 

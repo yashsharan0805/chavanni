@@ -1,6 +1,6 @@
 /** Pure field rules for the manual transaction form. */
 
-import { isBalanceAsset } from "./manualAccounts";
+import { isBalanceAsset } from "./manualAccounts.ts";
 
 export const CATALOG_SEARCH_KINDS = ["equity", "etf", "mutual_fund", "sgb"] as const;
 

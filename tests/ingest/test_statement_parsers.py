@@ -1486,3 +1486,386 @@ def test_written_forms_of_a_demat_number_are_one_account(written):
 def test_nsdl_number_is_a_demat_number():
     parsed = parse_cdsl_dpc9(b"01~IN300123-12345678~ABCDE1234F~31102025\n")
     assert [a.external_id for a in parsed.accounts] == ["IN30012312345678"]
+
+
+# ---------------------------------------------------------------------------
+# Official CDSL UDiFF ISO-tag SOT_EXP & SOH_EXP regression tests
+# ---------------------------------------------------------------------------
+
+_ISO_SOT_HDR = (
+    "Src,LineNb,CntrlSctiesDpstryPtcpt,BrnchId,BnfclOwnrId,ISIN,ExecDt,CdtDbtInd,"
+    "PossBookd,AcctTp,BookgNrrtnCd,BookgTp,ClrSysId,MktTpAndId,SctiesSttlmTxId,"
+    "BlckOrLckFlg,BlckOrLckCd,CntrCntrlSctiesDpstryPtcpt,CntrBnfclOwnrId,TxnID,"
+    "OrdrRef,Rmks,CntrCMBPId,RjctnRsnCd,OthrSctiesSttlmTxId,LqdtnSts,UnqClntId,"
+    "UnqClrMmbId,BrkrOrCtdnPtcptId,Xchg,Sgmt,CustdlTxnFlg,UCCClrSysId,ReplgId,"
+    "LckInRlsDt,TrnCrnDtTme,StmtFrmDt,StmtToDt,PartCntr,TxnDesc,Rsvd3,Rsvd4"
+)
+
+_ISO_SOH_HDR = (
+    "Src,CntrlSctiesDpstryPtcpt,BrnchId,LineNb,BnfcryAcctCtgy,BnfclOwnrId,ISIN,"
+    "MktTpAndId,SctiesSttlmTxId,RcrdTp,CurBal,BnfcryAcctPos,DmtrlstnPdgVrfctnBal,"
+    "DmtrlstnPdgConfBal,LndBal,BrrwdBal,LckdInBalUdrRmtrlstn,ISINFrzForDbtOrCdtBoth,"
+    "BOIdFrzForDbtOrCdtBoth,BOISINFrzForDbtOrCdtBoth,RpldgBal,ClrSysId,BlckOrLckFlg,"
+    "BlckOrLckCd,LckdInBal,LckInRlsDt,PldgdBal,EarmrkdBal,SkfpBal,RmtrlstnPdgBal,"
+    "AvlblForLndBal,CmDlry,CmRcpt,BeneficiaryHldTrnNHse,BeneficiaryHldNHse,CmPool,"
+    "CmTrns,TrnsNHse,StmtDt,Rmks,Rsvd1,Rsvd2,Rsvd3,Rsvd4"
+)
+
+
+def _iso_sot_row(**overrides: str) -> str:
+    cols = _ISO_SOT_HDR.split(",")
+    base = {c: "" for c in cols}
+    base.update(
+        {
+            "Src": "CDSL",
+            "LineNb": "1",
+            "CntrlSctiesDpstryPtcpt": "081600",
+            "BrnchId": "000000",
+            "BnfclOwnrId": "1208160099990001",
+            "ISIN": "INE040A01034",
+            "ExecDt": "2025-12-30",
+            "CdtDbtInd": "C",
+            "PossBookd": "10.000",
+            "AcctTp": "CB",
+            "BookgNrrtnCd": "ONCR",
+            "RjctnRsnCd": "DFT",
+            "StmtFrmDt": "2025-12-30",
+            "StmtToDt": "2025-12-30",
+            "TxnDesc": "Market Purchase",
+        }
+    )
+    base.update(overrides)
+    return ",".join(base[c] for c in cols)
+
+
+def _iso_soh_row(**overrides: str) -> str:
+    cols = _ISO_SOH_HDR.split(",")
+    base = {c: "" for c in cols}
+    base.update(
+        {
+            "Src": "CDSL",
+            "CntrlSctiesDpstryPtcpt": "081600",
+            "BrnchId": "000000",
+            "LineNb": "7000001",
+            "BnfcryAcctCtgy": "NHB",
+            "BnfclOwnrId": "1208160099990001",
+            "ISIN": "INE040A01034",
+            "RcrdTp": "S",
+            "CurBal": "100.000",
+            "BnfcryAcctPos": "100.000",
+            "StmtDt": "2025-12-30T00:00:00",
+        }
+    )
+    base.update(overrides)
+    return ",".join(base[c] for c in cols)
+
+
+def test_cdsl_udiff_iso_official_sot_fixture_imports_cb_and_skips_pledges() -> None:
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    parsed = parse_cdsl_csv((fixtures / "cdsl_udiff_iso_sot.csv").read_bytes())
+    assert [a.external_id for a in parsed.accounts] == ["1208160099990001"]
+    assert parsed.accounts[0].coverage_start == date(2025, 12, 30)
+    assert parsed.accounts[0].coverage_end == date(2025, 12, 30)
+    assert len(parsed.events) == 1
+    ev = parsed.events[0]
+    assert ev.instrument_key == "INF879O01027"
+    assert ev.event_type == "TRANSFER_IN"
+    assert ev.quantity == Decimal("500000.000")
+    assert ev.detail["txn_id"] == "08230037"
+    assert ev.detail["booking_narration_code"] == "DST"
+    assert any("Skipped 3 internal pledge" in w for w in parsed.warnings)
+
+
+def test_cdsl_udiff_iso_official_soh_fixture_parses_five_snapshots() -> None:
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    parsed = parse_cdsl_csv((fixtures / "cdsl_udiff_iso_soh.csv").read_bytes())
+    assert [a.external_id for a in parsed.accounts] == ["1208160099990001"]
+    assert len(parsed.snapshots) == 5
+    assert {s.as_of for s in parsed.snapshots} == {date(2025, 12, 30)}
+    by_isin = {s.instrument_key: s.reported_units for s in parsed.snapshots}
+    assert by_isin == {
+        "INE040A01034": Decimal("100.000"),
+        "INE009A01021": Decimal("50.000"),
+        "INE002A01018": Decimal("25.000"),
+        "INE467B01029": Decimal("10.000"),
+        "INF879O01027": Decimal("20000.000"),
+    }
+
+
+def test_cdsl_udiff_iso_soh_summary_vs_breakup_and_zero_and_invalid_balances() -> None:
+    text = "\n".join(
+        [
+            _ISO_SOH_HDR,
+            # Summary + breakup for same BO/ISIN/date must NOT double-count (keeps 100, not 200).
+            _iso_soh_row(LineNb="1", ISIN="INE040A01034", RcrdTp="S", CurBal="100.000"),
+            _iso_soh_row(LineNb="2", ISIN="INE040A01034", RcrdTp="B", CurBal="60.000"),
+            _iso_soh_row(LineNb="3", ISIN="INE040A01034", RcrdTp="B", CurBal="40.000"),
+            # Explicit zero CurBal with nonzero sub-balance preserves explicit 0.
+            _iso_soh_row(LineNb="4", ISIN="INE009A01021", RcrdTp="S", CurBal="0.000", BnfcryAcctPos="50.000"),
+            # Missing / invalid CurBal must warn and NOT fabricate a zero snapshot.
+            _iso_soh_row(LineNb="5", ISIN="INE002A01018", RcrdTp="S", CurBal="", BnfcryAcctPos="25.000"),
+            _iso_soh_row(LineNb="6", ISIN="INE467B01029", RcrdTp="S", CurBal="bad", BnfcryAcctPos="10.000"),
+            # Invalid StmtDt must warn and NOT fall back to today.
+            _iso_soh_row(LineNb="7", ISIN="INE001A01036", RcrdTp="S", CurBal="15.000", StmtDt="2025-12-30T99"),
+        ]
+    )
+    parsed = parse_cdsl_csv(text.encode())
+    by_isin = {s.instrument_key: (s.as_of, s.reported_units) for s in parsed.snapshots}
+    assert by_isin == {
+        "INE040A01034": (date(2025, 12, 30), Decimal("100.000")),
+        "INE009A01021": (date(2025, 12, 30), Decimal("0.000")),
+    }
+    assert len(parsed.warnings) >= 3
+
+
+def test_cdsl_udiff_iso_sot_pending_demat_rejected_and_unsupported_directions() -> None:
+    text = "\n".join(
+        [
+            _ISO_SOT_HDR,
+            # Pending demat (PDV, PDC) followed by confirmed demat (CB) -> count confirmed once.
+            _iso_sot_row(LineNb="1", AcctTp="PDV", BookgNrrtnCd="DMTCB", PossBookd="50.000", TxnID="T1"),
+            _iso_sot_row(LineNb="2", AcctTp="PDC", BookgNrrtnCd="DMTCB", PossBookd="50.000", TxnID="T2"),
+            _iso_sot_row(LineNb="3", AcctTp="CB", BookgNrrtnCd="DMTCB", PossBookd="50.000", TxnID="T3", TxnDesc="Demat Confirmed"),
+            # Rejected transaction (non-DFT RjctnRsnCd) -> skipped.
+            _iso_sot_row(LineNb="4", AcctTp="CB", BookgNrrtnCd="DMTCB", PossBookd="20.000", RjctnRsnCd="R01", TxnID="T4"),
+            # Unsupported direction markers S / DC / DF -> skipped.
+            _iso_sot_row(LineNb="5", CdtDbtInd="S", TxnID="T5"),
+            _iso_sot_row(LineNb="6", CdtDbtInd="DC", TxnID="T6"),
+            # Unsupported source NSDL / missing BO / mixed BO.
+            _iso_sot_row(LineNb="7", Src="NSDL", TxnID="T7"),
+            _iso_sot_row(LineNb="8", BnfclOwnrId="", TxnID="T8"),
+        ]
+    )
+    parsed = parse_cdsl_csv(text.encode())
+    assert len(parsed.events) == 1
+    assert parsed.events[0].quantity == Decimal("50.000")
+    assert parsed.events[0].detail["txn_id"] == "T3"
+    assert any("Skipped 2 internal pledge" in w for w in parsed.warnings)
+    assert any("Skipped 1 rejected" in w for w in parsed.warnings)
+
+
+def test_cdsl_udiff_iso_sot_settlement_classification_and_distinct_txns(tmp_path: Path) -> None:
+    from chavanni.core.config import Config
+    from chavanni.core.db.connect import connect_rw
+    from chavanni.core.db.migrate import migrate
+    from chavanni.core.ingest.pipeline import commit_import, preview_import
+    from chavanni.core.ledger.engine import load_ledger, replay_lots
+
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path, backup=False)
+    conn = connect_rw(cfg.db_path)
+    try:
+        # 1. Import a broker purchase of 10 shares of HDFC Bank on 2025-12-30.
+        broker_csv = (
+            b"symbol,isin,trade_date,exchange,segment,series,trade_type,auction,quantity,price,trade_id,order_id,order_execution_time\n"
+            b"HDFCBANK,INE040A01034,2025-12-30,NSE,EQ,EQ,buy,false,10,1600.00,TRD1,ORD1,2025-12-30T10:00:00\n"
+        )
+        p_broker_init = preview_import(conn, broker_csv, "zerodha.csv")
+        broker_key = p_broker_init.accounts[0].account_key
+        p_broker = preview_import(conn, broker_csv, "zerodha.csv", pan_confirmations={broker_key: "ABCDE1234F"})
+        commit_import(conn, cfg, p_broker, broker_csv, pan_confirmations={broker_key: "ABCDE1234F"})
+
+        # 2. Import ISO SOT with:
+        #    - Destat credit (DST) of 10 shares -> must NOT settle the broker buy!
+        #    - On-market credit (ONCR) of 10 shares -> MUST settle the broker buy!
+        #    - Two distinct transactions in the same settlement cycle (distinct TxnIDs).
+        sot_csv = "\n".join(
+            [
+                _ISO_SOT_HDR,
+                _iso_sot_row(LineNb="1", BookgNrrtnCd="DST", PossBookd="10.000", TxnID="000101", TxnDesc="Destat 000101 Close - Cr Confirmed Balance"),
+                _iso_sot_row(LineNb="2", BookgNrrtnCd="ONCR", PossBookd="10.000", SctiesSttlmTxId="2025245", TxnID="000102", TxnDesc="Market Pay-in/out"),
+                _iso_sot_row(LineNb="3", BookgNrrtnCd="OFCR", PossBookd="5.000", SctiesSttlmTxId="2025245", TxnID="000103", TxnDesc="Off market gift"),
+                _iso_sot_row(LineNb="4", BookgNrrtnCd="OFCR", PossBookd="5.000", SctiesSttlmTxId="2025245", TxnID="000104", TxnDesc="Off market gift"),
+            ]
+        ).encode()
+        from chavanni.core.ingest.accounts import account_key
+        bo_key = account_key("demat", "CDSL", "1208160099990001")
+        p_sot = preview_import(conn, sot_csv, "SOT_EXP_test.csv", pan_confirmations={bo_key: "ABCDE1234F"})
+        assert p_sot.source_kind == "cdsl_dpc9"
+        by_txn = {d.event.detail.get("txn_id"): d.status for d in p_sot.diff_events}
+        # ONCR settles the broker buy; DST + 2x OFCR do NOT auto-settle it.
+        assert by_txn == {
+            "000101": "question",
+            "000102": "settles",
+            "000103": "question",
+            "000104": "question",
+        }
+        answers = {g.group_key: "add" for g in p_sot.depository_groups}
+        commit_import(
+            conn,
+            cfg,
+            p_sot,
+            sot_csv,
+            pan_confirmations={bo_key: "ABCDE1234F"},
+            depository_answers=answers,
+        )
+
+        # Total units: 10 (broker buy settled by ONCR) + 10 (DST) + 5 + 5 (2x OFCR) = 30.
+        rep = replay_lots(load_ledger(conn, as_of=date(2025, 12, 31)))
+        assert sum(rep.units_by_acc_inst.values(), Decimal("0")) == Decimal("30")
+
+        # Repeated import with force_reparse=True must add zero additional units.
+        p_again = preview_import(conn, sot_csv, "SOT_EXP_test.csv", pan_confirmations={bo_key: "ABCDE1234F"}, force_reparse=True)
+        assert [d for d in p_again.diff_events if d.status in ("new", "question")] == []
+    finally:
+        conn.close()
+
+
+def test_cdsl_udiff_iso_truncation_after_quantity_never_imports_pledge_or_bad_date() -> None:
+    pledge_row = _iso_sot_row(
+        LineNb="1",
+        AcctTp="PSB",
+        BookgNrrtnCd="PLGS",
+        PossBookd="10.000",
+        TxnID="0154995197",
+        TxnDesc="Pledge Setup CR PSB",
+    )
+    text = f"{_ISO_SOT_HDR}\n{pledge_row}"
+    start = text.index("\n") + 1
+    for end in range(start + 1, len(text) + 1):
+        cut = parse_cdsl_csv(text[:end].encode())
+        # Whether truncated before AcctTp or complete, a pledge row must NEVER become a transfer!
+        assert cut.events == [], text[start:end]
+
+    soh_row = _iso_soh_row(LineNb="1", CurBal="100.000", StmtDt="2025-12-30T00:00:00")
+    soh_text = f"{_ISO_SOH_HDR}\n{soh_row}"
+    soh_start = soh_text.index("\n") + 1
+    for end in range(soh_start + 1, len(soh_text) + 1):
+        cut = parse_cdsl_csv(soh_text[:end].encode())
+        assert [(s.as_of, s.reported_units) for s in cut.snapshots] in (
+            [],
+            [(date(2025, 12, 30), Decimal("100.000"))],
+        ), soh_text[soh_start:end]
+
+
+def test_cdsl_udiff_iso_edge_cases_and_contradictions() -> None:
+    # 1. Extra CSV cell (unquoted comma in Rmks shifting RjctnRsnCd) -> rejected.
+    shifted_row = _iso_sot_row(Rmks="bad,comma", RjctnRsnCd="R01", TxnID="SHIFT1")
+    # 2. Conflicting narrations & directions:
+    #    - ONCR + Gift -> unclear (not market)
+    #    - ONCR + Bonus Issue -> unclear AND cost_known=False
+    #    - ONCR + Debit -> unclear
+    #    - Unknown code + blank TxnDesc + Rmks="Market purchase" -> unclear
+    # 3. Internal booking codes on CB (CB/LIR, CB/PLGS) -> skipped.
+    # 4. LB with DMTCL -> imported; LB with LIR -> skipped.
+    # 5. Blank line between valid ISO rows -> subsequent row still parsed under ISO section.
+    # 6. Invalid timezone offset (+99:99) -> skipped.
+    # 7. Mixed beneficiaries -> separate accounts, both registered.
+    text = "\n".join(
+        [
+            _ISO_SOT_HDR,
+            shifted_row,
+            _iso_sot_row(LineNb="2", BookgNrrtnCd="ONCR", TxnDesc="Gift", TxnID="C1"),
+            _iso_sot_row(LineNb="3", BookgNrrtnCd="ONCR", TxnDesc="Bonus Issue", TxnID="C2"),
+            _iso_sot_row(LineNb="4", BookgNrrtnCd="ONCR", CdtDbtInd="D", TxnDesc="Market Sale", TxnID="C3"),
+            _iso_sot_row(LineNb="5", BookgNrrtnCd="UNK", TxnDesc="", Rmks="Market purchase", TxnID="C4"),
+            _iso_sot_row(LineNb="6", AcctTp="CB", BookgNrrtnCd="LIR", TxnID="I1"),
+            _iso_sot_row(LineNb="7", AcctTp="CB", BookgNrrtnCd="PLGS", TxnID="I2"),
+            _iso_sot_row(LineNb="8", AcctTp="LB", BookgNrrtnCd="DMTCL", PossBookd="15.000", TxnID="LB1", TxnDesc="Demat lock-in"),
+            _iso_sot_row(LineNb="9", AcctTp="LB", BookgNrrtnCd="LIR", PossBookd="15.000", TxnID="LB2"),
+            "",
+            _iso_sot_row(LineNb="10", BnfclOwnrId="1208160099990002", BookgNrrtnCd="OFCR", PossBookd="7.000", TxnID="B2", TxnDesc="Off market", Rmks="Note"),
+            _iso_sot_row(LineNb="11", ExecDt="2025-12-30T10:00:00+99:99", TxnID="BADTZ"),
+        ]
+    )
+    parsed = parse_cdsl_csv(text.encode())
+    assert parsed.parser_version == "cdsl-udiff-iso-v1"
+    by_txn = {e.detail.get("txn_id"): e for e in parsed.events}
+    assert set(by_txn) == {"C1", "C2", "C3", "C4", "LB1", "B2"}
+    for cid in ("C1", "C2", "C3", "C4"):
+        assert by_txn[cid].detail.get("narration_unclear") is True
+    assert by_txn["C2"].detail.get("cost_known") is False
+    assert by_txn["LB1"].quantity == Decimal("15.000")
+    assert by_txn["B2"].detail.get("txn_desc") == "Off market"
+    assert by_txn["B2"].detail.get("remarks") == "Note"
+    assert {a.external_id for a in parsed.accounts} == {"1208160099990001", "1208160099990002"}
+
+
+def test_cdsl_udiff_iso_soh_strict_record_types_conflicting_summaries_and_incomplete_breakups() -> None:
+    text = "\n".join(
+        [
+            _ISO_SOH_HDR,
+            # Conflicting summaries for BO 1 / INE040A01034 -> skipped AND must NOT register BO 1.
+            _iso_soh_row(LineNb="1", BnfclOwnrId="1208160099990011", ISIN="INE040A01034", RcrdTp="S", CurBal="100.000"),
+            _iso_soh_row(LineNb="2", BnfclOwnrId="1208160099990011", ISIN="INE040A01034", RcrdTp="S", CurBal="120.000"),
+            # Blank RcrdTp rejected; incomplete breakup (40 + bad) must NOT publish partial 40.
+            _iso_soh_row(LineNb="3", BnfclOwnrId="1208160099990012", ISIN="INE009A01021", RcrdTp="", CurBal="100.000"),
+            _iso_soh_row(LineNb="4", BnfclOwnrId="1208160099990012", ISIN="INE009A01021", RcrdTp="B", CurBal="40.000"),
+            _iso_soh_row(LineNb="5", BnfclOwnrId="1208160099990012", ISIN="INE009A01021", RcrdTp="B", CurBal="bad"),
+            # Valid breakup-only group -> sums cleanly.
+            _iso_soh_row(LineNb="6", BnfclOwnrId="1208160099990013", ISIN="INE002A01018", RcrdTp="B", CurBal="30.000"),
+            _iso_soh_row(LineNb="7", BnfclOwnrId="1208160099990013", ISIN="INE002A01018", RcrdTp="B", CurBal="20.000"),
+        ]
+    )
+    parsed = parse_cdsl_csv(text.encode())
+    assert [a.external_id for a in parsed.accounts] == ["1208160099990013"]
+    assert [(s.instrument_key, s.reported_units) for s in parsed.snapshots] == [
+        ("INE002A01018", Decimal("50.000"))
+    ]
+
+
+def test_cdsl_udiff_iso_soh_parser_upgrade_and_legacy_to_iso_dedup(tmp_path: Path) -> None:
+    import hashlib
+
+    from chavanni.core.config import Config
+    from chavanni.core.db.connect import connect_rw, write_tx
+    from chavanni.core.db.migrate import migrate
+    from chavanni.core.ingest.accounts import account_key
+    from chavanni.core.ingest.pipeline import commit_import, preview_import
+    from chavanni.core.ledger.engine import load_ledger, replay_lots
+
+    cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
+    cfg.ensure_dirs()
+    migrate(cfg.db_path, backup=False)
+    conn = connect_rw(cfg.db_path)
+    try:
+        # 1. Simulate a previously imported ISO SOH file recorded under old parser_version 'cdsl-dpc9-v2'.
+        soh_bytes = (FIXTURES / "cdsl_udiff_iso_soh.csv").read_bytes()
+        sha = hashlib.sha256(soh_bytes).hexdigest()
+        with write_tx(conn):
+            conn.execute(
+                """
+                INSERT INTO import_files (sha256, filename, parser_version, source_kind, imported_at)
+                VALUES (?, 'SOH_EXP.csv', 'cdsl-dpc9-v2', 'cdsl_dpc9', '2025-12-30T00:00:00+00:00')
+                """,
+                (sha,),
+            )
+        bo_key = account_key("demat", "CDSL", "1208160099990001")
+        p_upgrade = preview_import(conn, soh_bytes, "SOH_EXP.csv", pan_confirmations={bo_key: "ABCDE1234F"})
+        assert p_upgrade.already_imported is False
+        assert p_upgrade.parser_version == "cdsl-udiff-iso-v1"
+        assert len(p_upgrade.snapshots) == 5
+
+        # 2. Legacy-to-ISO reimport of the same 10-unit off-market credit must deduplicate (10 units, not 20).
+        legacy_csv = (
+            b"BO ID,ISIN,Security Description,Txn Date,Debit/Credit,Quantity,Description\n"
+            b"1208160099990001,INE040A01034,HDFC BANK LTD,2025-12-30,CR,10,Off market gift\n"
+        )
+        p_leg = preview_import(conn, legacy_csv, "legacy.csv", pan_confirmations={bo_key: "ABCDE1234F"})
+        commit_import(conn, cfg, p_leg, legacy_csv, pan_confirmations={bo_key: "ABCDE1234F"})
+
+        iso_same = "\n".join(
+            [
+                _ISO_SOT_HDR,
+                _iso_sot_row(LineNb="1", BookgNrrtnCd="OFCR", PossBookd="10.000", TxnID="999001", TxnDesc="Off market gift"),
+            ]
+        ).encode()
+        p_iso_dup = preview_import(conn, iso_same, "iso_same.csv", pan_confirmations={bo_key: "ABCDE1234F"})
+        assert [d.status for d in p_iso_dup.diff_events] == ["duplicate"]
+
+        # 3. Overlapping export adding a second identical-day transaction preserves the new transaction.
+        iso_overlap = "\n".join(
+            [
+                _ISO_SOT_HDR,
+                _iso_sot_row(LineNb="1", BookgNrrtnCd="OFCR", PossBookd="10.000", TxnID="999001", TxnDesc="Off market gift"),
+                _iso_sot_row(LineNb="2", BookgNrrtnCd="OFCR", PossBookd="10.000", TxnID="999002", TxnDesc="Off market gift"),
+            ]
+        ).encode()
+        p_overlap = preview_import(conn, iso_overlap, "iso_overlap.csv", pan_confirmations={bo_key: "ABCDE1234F"})
+        assert [d.status for d in p_overlap.diff_events] == ["duplicate", "new"]
+        commit_import(conn, cfg, p_overlap, iso_overlap, pan_confirmations={bo_key: "ABCDE1234F"})
+        rep = replay_lots(load_ledger(conn, as_of=date(2025, 12, 31)))
+        assert sum(rep.units_by_acc_inst.values(), Decimal("0")) == Decimal("20")
+    finally:
+        conn.close()

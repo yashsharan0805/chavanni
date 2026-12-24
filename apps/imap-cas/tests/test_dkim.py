@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import base64
+from email import policy
 from email.message import EmailMessage
 
 import dkim
-from chavanni_imap_cas.dkim_verify import verify_message_dkim
+import pytest
+from chavanni_imap_cas.dkim_verify import DkimDnsLookupError, verify_message_dkim
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+
+_GMAIL_TWO_DKIM_PASSES = (
+    b"Authentication-Results: mx.google.com;\r\n"
+    b"       dkim=pass header.i=@camsonline.com header.s=s1 header.b=TestOne;\r\n"
+    b"       dkim=pass header.i=@camsonline.com header.s=s2 header.b=TestTwo\r\n"
+)
 
 
 def _generate_rsa_pair() -> tuple[bytes, bytes]:
@@ -28,7 +36,7 @@ def _generate_rsa_pair() -> tuple[bytes, bytes]:
 
 
 def _build_mime_email(from_hdr: str, *, pdf_bytes: bytes = b"%PDF-1.4\n%test\n") -> bytes:
-    msg = EmailMessage()
+    msg = EmailMessage(policy=policy.SMTP)
     msg["From"] = from_hdr
     msg["To"] = "investor@example.com"
     msg["Subject"] = "Consolidated Account Statement"
@@ -72,6 +80,102 @@ def test_valid_rsa_signed_aligned_email_passes() -> None:
     assert res.passed is True
     assert res.from_domain == "camsonline.com"
     assert res.signing_domain == "camsonline.com"
+
+
+def test_gmail_dual_dkim_passes_with_a_valid_second_signature() -> None:
+    priv, txt = _generate_rsa_pair()
+    raw = _build_mime_email("donotreply@camsonline.com")
+    second = _sign_email(raw, priv_pem=priv, domain=b"camsonline.com", selector=b"s2")
+    signed = _sign_email(
+        second,
+        priv_pem=priv,
+        domain=b"camsonline.com",
+        include_headers=[b"from", b"mime-version"],
+    )
+    looked_up: list[bytes] = []
+
+    def lookup(name: bytes, timeout: float = 5.0) -> bytes | None:
+        looked_up.append(name)
+        return txt
+
+    result = verify_message_dkim(
+        _GMAIL_TWO_DKIM_PASSES + signed, allowed_senders=("@camsonline.com",), dnsfunc=lookup
+    )
+
+    assert result.passed
+    assert not result.review_only
+    assert result.signing_domain == "camsonline.com"
+    assert looked_up == [b"s1._domainkey.camsonline.com.", b"s2._domainkey.camsonline.com."]
+
+
+@pytest.mark.parametrize(
+    ("variant", "expected_reason"),
+    [
+        ("unsigned", "no_dkim_signature"),
+        ("body_changed", "dkim_signature_invalid"),
+        ("unsigned_mime_body_changed", "dkim_signature_invalid"),
+        ("different_domain", "dkim_domain_unaligned"),
+        ("duplicate_content_type", "ambiguous_mime_headers"),
+        ("partial_body", "partial_body_signature_rejected"),
+    ],
+)
+def test_gmail_dual_dkim_passes_do_not_override_validation(
+    variant: str, expected_reason: str
+) -> None:
+    priv, txt = _generate_rsa_pair()
+    raw = _build_mime_email("donotreply@camsonline.com")
+    signed_headers = [b"from", b"to", b"subject", b"mime-version", b"content-type"]
+    if variant in ("unsigned_mime_body_changed", "duplicate_content_type", "partial_body"):
+        signed_headers.remove(b"content-type")
+    if variant in ("unsigned_mime_body_changed", "partial_body"):
+        signed_headers.remove(b"mime-version")
+    domain = b"example.invalid" if variant == "different_domain" else b"camsonline.com"
+    if variant != "unsigned":
+        raw = _sign_email(
+            raw,
+            priv_pem=priv,
+            domain=domain,
+            include_headers=signed_headers,
+            length=variant == "partial_body",
+        )
+    if variant in ("body_changed", "unsigned_mime_body_changed"):
+        raw += b"Body changed after signing\r\n"
+    if variant == "duplicate_content_type":
+        raw = b"Content-Type: text/plain\r\n" + raw
+
+    result = verify_message_dkim(
+        _GMAIL_TWO_DKIM_PASSES + raw,
+        allowed_senders=("@camsonline.com",),
+        dnsfunc=lambda name, timeout=5.0: txt if name == b"s1._domainkey." + domain + b"." else None,
+    )
+
+    assert not result.passed
+    assert not result.review_only
+    assert result.signing_domain is None
+    assert result.reason == expected_reason
+
+
+@pytest.mark.parametrize(
+    "duplicate_header",
+    [b"Content-Type: text/plain\r\n", b"MIME-Version: 1.0\r\n"],
+    ids=["content-type", "mime-version"],
+)
+def test_rejects_duplicate_mime_headers_even_with_a_signed_mime_header_list(
+    duplicate_header: bytes,
+) -> None:
+    priv, txt = _generate_rsa_pair()
+    raw = duplicate_header + _build_mime_email("donotreply@camsonline.com")
+    signed = _sign_email(raw, priv_pem=priv, domain=b"camsonline.com")
+
+    result = verify_message_dkim(
+        signed,
+        allowed_senders=("@camsonline.com",),
+        dnsfunc=lambda name, timeout=5.0: txt if name == b"s1._domainkey.camsonline.com." else None,
+    )
+
+    assert not result.passed
+    assert not result.review_only
+    assert result.reason == "ambiguous_mime_headers"
 
 
 def test_exact_domain_rule_does_not_authorize_subdomains_unless_explicit() -> None:
@@ -143,22 +247,39 @@ def test_partial_body_length_tag_and_missing_from_or_mime_headers_rejected() -> 
         dnsfunc=lambda name, timeout=5.0: dns_map.get(name),
     )
     assert res_l.passed is False
+    assert res_l.review_only is False
     assert res_l.reason == "partial_body_signature_rejected"
 
-    # Missing content-type in h= rejected
-    signed_no_ct = _sign_email(
+
+@pytest.mark.parametrize(
+    "unsigned_headers",
+    [(b"content-type",), (b"mime-version",), (b"content-type", b"mime-version")],
+)
+def test_verified_signature_with_unsigned_mime_headers_can_only_be_reviewed(
+    unsigned_headers: tuple[bytes, ...],
+) -> None:
+    priv, txt = _generate_rsa_pair()
+    raw = _build_mime_email("donotreply@camsonline.com")
+    signed_headers = [
+        name
+        for name in (b"from", b"to", b"subject", b"mime-version", b"content-type")
+        if name not in unsigned_headers
+    ]
+    signed = _sign_email(
         raw,
         priv_pem=priv,
         domain=b"camsonline.com",
-        include_headers=[b"from", b"to", b"subject", b"mime-version"],
+        include_headers=signed_headers,
     )
-    res_no_ct = verify_message_dkim(
-        signed_no_ct,
+    result = verify_message_dkim(
+        _GMAIL_TWO_DKIM_PASSES + signed,
         allowed_senders=("@camsonline.com",),
-        dnsfunc=lambda name, timeout=5.0: dns_map.get(name),
+        dnsfunc=lambda name, timeout=5.0: txt if name == b"s1._domainkey.camsonline.com." else None,
     )
-    assert res_no_ct.passed is False
-    assert res_no_ct.reason == "content_type_not_signed"
+    assert result.passed is False
+    assert result.review_only is True
+    assert result.signing_domain == "camsonline.com"
+    assert result.reason == "mime_headers_not_signed"
 
 
 def test_multiple_from_headers_rejected() -> None:
@@ -223,8 +344,6 @@ def test_exact_mailbox_rule_passes_and_wildcard_rejects_ancestor_domains() -> No
 
 
 def test_transient_dns_error_surfaces_as_dkim_dns_error() -> None:
-    from chavanni_imap_cas.dkim_verify import DkimDnsLookupError
-
     priv, _txt = _generate_rsa_pair()
     raw = _build_mime_email("donotreply@camsonline.com")
     signed = _sign_email(raw, priv_pem=priv, domain=b"camsonline.com")

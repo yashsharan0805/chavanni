@@ -8,7 +8,7 @@ import {
   type AppServer,
 } from "./fixtures";
 import { HOLDING, PAN_AND_CONFLICT_CSV } from "./testData";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, optionNames } from "./uiChecks";
 
 let server: AppServer;
 
@@ -31,24 +31,19 @@ async function openApp(page: Page, path: string): Promise<void> {
 }
 
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  const button = page.getByRole("button", { name: /^Theme:/ });
-  for (let i = 0; i < 6; i += 1) {
-    const info = await page.evaluate(() => ({
-      resolved: document.documentElement.getAttribute("data-theme"),
-      mode: document.querySelector('button[aria-label^="Theme:"]')?.getAttribute("aria-label") || "",
-    }));
-    if (info.resolved === theme) return;
-    await button.click();
-    await expect(button).not.toHaveAttribute("aria-label", info.mode);
-    await page.evaluate(
-      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-    );
-  }
+  const resolved = () => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+  if ((await resolved()) === theme) return;
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: theme === "light" ? "Light" : "Dark", exact: true }).click();
+  await expect.poll(resolved).toBe(theme);
+  await page.keyboard.press("Escape");
 }
 
 async function prepareTaxPerson(page: Page): Promise<void> {
   const fy = page.getByLabel("Financial Year");
-  if (await fy.count()) await fy.selectOption("2025-26").catch(() => undefined);
+  if ((await fy.count()) && (await optionNames(fy)).some((name) => name.includes("2025-26"))) {
+    await choose(fy, "2025-26");
+  }
   const picker = page.locator("main button").filter({ hasText: /View FY .* tax worksheet/ });
   if ((await picker.count()) > 0) {
     const preferred = picker.filter({ hasText: /Member 789K/ }).first();
@@ -63,7 +58,7 @@ test("Holdings cards on phones show name, value, gain, warning and open details"
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const cards = page.getByTestId("holdings-cards");
   await expect(cards).toBeVisible();
   const holdingCard = cards
@@ -105,7 +100,7 @@ test("Holdings cards on phones show name, value, gain, warning and open details"
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${server.url}/holdings`);
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const row = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   await expect(row).toContainText("₹1,200");
   await expect(row).toContainText("+₹200");
@@ -117,7 +112,7 @@ test("Open lots table scrolls inside its box with an opaque sticky first column 
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await page.getByRole("button", { name: /^Open lots \(/ }).click();
+  await page.getByRole("tab", { name: /^Open lots \(/ }).click();
   await expect(page.getByRole("columnheader", { name: "Acq date" }).first()).toBeVisible();
   const scrollBox = page
     .locator("div.overflow-x-auto")
@@ -214,7 +209,7 @@ test("Show as table works on the income chart, Overview and holding panel", asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/tax");
   await prepareTaxPerson(page);
-  await page.getByRole("button", { name: /^Dividends & Interest/ }).first().click();
+  await page.getByRole("tab", { name: /^Dividends & Interest/ }).first().click();
   await expect(page.getByText("Monthly Dividend & Interest Cashflow")).toBeVisible();
   const incomeChart = page
     .locator("section.cv-card")
@@ -255,7 +250,7 @@ test("keyboard focus stays in panels and dialogs, Escape closes and returns focu
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const detailsButton = page
     .getByTestId("holdings-cards")
     .getByRole("button", { name: `View details for ${HOLDING.name}` })
@@ -322,7 +317,7 @@ test("keyboard focus stays in panels and dialogs, Escape closes and returns focu
   await page.keyboard.type("Holdings & Ledger");
   await expect(palette.getByText("Holdings & Ledger")).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
 
   // Shortcuts dialog
   await page.keyboard.press("?");
@@ -464,7 +459,9 @@ test("keyboard focus is visible and not hidden under fixed bars; popup notes are
   await prepareTaxPerson(page);
   const explainLoss = page.getByRole("button", { name: "Explain Loss set-off order" });
   await explainLoss.scrollIntoViewIfNeeded();
-  await explainLoss.click();
+  // Not a click: its mouse move already opens the popup, which covers the button in a window this
+  // small, so on a slow computer the press would hit the popup and never reach the button.
+  await explainLoss.hover();
   const tinyTip = page.locator('[role="tooltip"]');
   await expect(tinyTip).toBeVisible();
   const bodyInfo = await tinyTip.locator("[data-infotip-body]").evaluate((el) => ({
@@ -524,7 +521,7 @@ test("theme tokens and chart colours stay readable in light and dark", async ({ 
           ratio: ratio(token(`--cv-chart-${n}`), raised),
         })),
         warning: ratio(token("--cv-warning"), token("--cv-warning-soft")),
-        gold: ratio(token("--cv-gold"), token("--cv-gold-soft")),
+        highlight: ratio(token("--cv-highlight"), token("--cv-highlight-soft")),
         muted: ratio(token("--cv-ink-muted"), raised),
       };
     });
@@ -532,7 +529,7 @@ test("theme tokens and chart colours stay readable in light and dark", async ({ 
       if (c.ratio < 3) failures.push(`${theme} ${c.token} contrast ${c.ratio.toFixed(2)} < 3`);
     }
     if (results.warning < 4.5) failures.push(`${theme} warning contrast ${results.warning.toFixed(2)} < 4.5`);
-    if (results.gold < 4.5) failures.push(`${theme} gold contrast ${results.gold.toFixed(2)} < 4.5`);
+    if (results.highlight < 4.5) failures.push(`${theme} highlight contrast ${results.highlight.toFixed(2)} < 4.5`);
     if (results.muted < 4.5) failures.push(`${theme} muted contrast ${results.muted.toFixed(2)} < 4.5`);
   }
   expect(failures, failures.join("\n")).toEqual([]);
@@ -560,7 +557,7 @@ test("NPS holdings table and forms fit and pass axe in light and dark", async ({
       await nps.getByRole("button", { name: "Add or manage NPS" }).click();
     }
     for (const tab of formTabs) {
-      await nps.getByRole("button", { name: tab, exact: true }).click();
+      await nps.getByRole("tab", { name: tab, exact: true }).click();
       await page.waitForTimeout(60);
       await addOverflowFailures(page, `NPS ${tab} @${viewport.width}`, failures);
     }
@@ -574,7 +571,7 @@ test("NPS holdings table and forms fit and pass axe in light and dark", async ({
       await nps.getByRole("button", { name: "Add or manage NPS" }).click();
     }
     for (const tab of formTabs) {
-      await nps.getByRole("button", { name: tab, exact: true }).click();
+      await nps.getByRole("tab", { name: tab, exact: true }).click();
       await page.waitForTimeout(60);
       await addAxeFailures(page, `NPS ${tab} @390 ${theme}`, failures);
     }
@@ -587,11 +584,11 @@ test("NPS holdings table and forms fit and pass axe in light and dark", async ({
   expect(failures, failures.join("\n")).toEqual([]);
 });
 
-test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ page }) => {
+test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ page, browser }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const failures: string[] = [];
 
   const runTheme = async (p: Page, theme: "light" | "dark") => {
@@ -600,7 +597,7 @@ test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ 
       if (withAxe) await addAxeFailures(p, label, failures);
     };
     await p.goto(`${server.url}/holdings`);
-    await expect(p.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+    await expect(p.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
     await ensureTheme(p, theme);
     // Holding panel and its corporate-action form.
     await p
@@ -675,10 +672,17 @@ test("open panels, dialogs, menus, popups and forms fit and pass axe", async ({ 
     await check(`import preview ${theme}`);
   };
 
-  const second = await page.context().newPage();
-  await second.setViewportSize({ width: 390, height: 844 });
-  await Promise.all([runTheme(page, "light"), runTheme(second, "dark")]);
-  await second.close();
+  // Tabs in one browser share the theme, so dark gets a session of its own.
+  const other = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  try {
+    await signInWithCreateSession(server, other);
+    await Promise.all([runTheme(page, "light"), runTheme(await other.newPage(), "dark")]);
+  } finally {
+    await other.close();
+  }
   expect(failures, failures.join("\n")).toEqual([]);
 });
 
@@ -758,11 +762,11 @@ test("a whole import (choose file, answer PAN and conflicts, commit) works with 
     (info) => info.tag === "INPUT" && info.aria.startsWith("PAN for ")
   );
   expect(panField.tag).toBe("INPUT");
-  await page.keyboard.press("Control+a");
-  await page.keyboard.type("WWWWW1234W");
+  await page.keyboard.press("ControlOrMeta+a");
   const repreview = page.waitForResponse(
     (res) => res.url().includes("/api/imports/preview") && res.request().method() === "POST"
   );
+  await page.keyboard.type("WWWWW1234W");
   await page.keyboard.press("Tab");
   await repreview;
   await page.waitForTimeout(100);
@@ -770,11 +774,17 @@ test("a whole import (choose file, answer PAN and conflicts, commit) works with 
   // Answer the conflict by choosing "Keep both".
   const conflict = await tabUntil(
     page,
-    (info) => info.tag === "SELECT" && info.aria.startsWith("Conflict resolution for row")
+    (info) => info.tag === "BUTTON" && info.aria.startsWith("Conflict resolution for row")
   );
-  expect(conflict.value).toBe("skip");
-  await page.keyboard.press("ArrowDown");
-  expect(await activeInfo(page)).toMatchObject({ value: "keep_both" });
+  expect(conflict.text).toMatch(/^Skip/);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("option", { name: /^Skip/ })).toBeFocused();
+  await page.keyboard.type("Keep");
+  await expect(page.getByRole("option", { name: /^Keep both/ })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => activeInfo(page))
+    .toMatchObject({ text: expect.stringMatching(/^Keep both/) });
 
   // Go back to the commit button in the preview header and commit with Enter.
   const commit = await tabUntil(
@@ -798,7 +808,7 @@ test("Esc on a phone closes a panel even when pressed right after opening it", a
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const details = page
     .getByTestId("holdings-cards")
     .getByRole("button", { name: `View details for ${HOLDING.name}` })
@@ -816,7 +826,7 @@ test("at 1500px the holding panel is non-modal; below 1500 it still traps focus"
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1500, height: 900 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const positionsTable = page
     .locator("table.cv-ledger-table")
     .filter({ has: page.getByRole("columnheader", { name: "Unrealized P&L" }) })
@@ -842,7 +852,7 @@ test("at 1500px the holding panel is non-modal; below 1500 it still traps focus"
   // Just below the non-modal width, Tab still stays inside the panel.
   await page.setViewportSize({ width: 1499, height: 900 });
   await page.goto(`${server.url}/holdings`);
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   row = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   await row.focus();
   await page.keyboard.press("Enter");

@@ -469,6 +469,7 @@ class _ZRow:
     line: int
     data: dict[str, Any]
     text_cells: list[str]
+    trade: bool
     unquoted_quotes: tuple[int, ...] = ()
 
 
@@ -572,6 +573,7 @@ def parse_zerodha_tradebook(
                     line=line,
                     data=data,
                     text_cells=text_cells,
+                    trade=_is_trade_candidate(data),
                     unquoted_quotes=quotes,
                 )
             )
@@ -579,7 +581,7 @@ def parse_zerodha_tradebook(
             StatusRow(
                 number=row.line,
                 cells=row.text_cells,
-                trade=_is_trade_candidate(row.data),
+                trade=row.trade,
             )
             for row in rows_meta
         ]
@@ -619,7 +621,7 @@ def parse_zerodha_tradebook(
                 row_word=row_word,
             )
         for idx in status_columns:
-            trade_rows = [row for row in rows_meta if _is_trade_candidate(row.data)]
+            trade_rows = [row for row in rows_meta if row.trade]
             values = [
                 (row, row.text_cells[idx] if idx < len(row.text_cells) else "")
                 for row in trade_rows
@@ -657,9 +659,8 @@ def parse_zerodha_tradebook(
         raw_symbol = str(row.get("symbol") or "").strip().upper()
         if not raw_symbol:
             continue
-        is_trade = _is_trade_candidate(row)
         closed_status = False
-        if is_trade:
+        if zrow.trade:
             for status_col in status_columns:
                 raw_status = (
                     zrow.text_cells[status_col] if status_col < len(zrow.text_cells) else ""

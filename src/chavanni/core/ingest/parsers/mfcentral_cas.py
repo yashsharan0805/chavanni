@@ -143,6 +143,9 @@ class _Glyph:
     ch: str
     x0: float
     x1: float
+    # Where the font starts and ends the character, with the empty space at its sides.
+    advance_x0: float
+    advance_x1: float
     baseline: float
     height: float
     stream_idx: int
@@ -372,6 +375,12 @@ def _extract_page_lines(
                 x0, y0, x1, y1 = tp.get_charbox(ci)
             except pdfium.PdfiumError:
                 continue
+            try:
+                advance_x0, _, advance_x1, _ = tp.get_charbox(ci, loose=True)
+            except pdfium.PdfiumError:
+                advance_x0, advance_x1 = x0, x1
+            if not (advance_x1 > advance_x0):
+                advance_x0, advance_x1 = x0, x1
             if not (
                 math.isfinite(x0)
                 and math.isfinite(y0)
@@ -388,6 +397,8 @@ def _extract_page_lines(
                     ch=ch,
                     x0=float(x0),
                     x1=float(x1),
+                    advance_x0=float(advance_x0),
+                    advance_x1=float(advance_x1),
                     baseline=baseline,
                     height=float(y1 - y0),
                     stream_idx=ci,
@@ -423,7 +434,12 @@ def _extract_page_lines(
         cur_x1 = prev_g.x1
         for g in cluster[1:]:
             explicit_space = g.space_before and g.stream_idx > prev_g.stream_idx
-            if explicit_space or (g.x0 - cur_x1 > gap_thresh):
+            # Narrow characters such as "1" have empty space at their sides. That isn't a gap: a
+            # gap also lies between the places where the font ends one and starts the next.
+            gap = g.x0 - cur_x1 > gap_thresh and (
+                g.advance_x0 - prev_g.advance_x1 > 0.25 * gap_thresh
+            )
+            if explicit_space or gap:
                 words.append(_Word(text="".join(cur_chars), x0=cur_x0, x1=cur_x1))
                 cur_chars = [g.ch]
                 cur_x0 = g.x0

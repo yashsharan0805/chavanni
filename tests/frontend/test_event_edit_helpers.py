@@ -25,6 +25,7 @@ import assert from "node:assert/strict";
 import {
   changedEventFields,
   derivedPriceHint,
+  editEventChanges,
   eventEditHint,
   eventEditSavedMessage,
   eventFormValues,
@@ -279,6 +280,103 @@ assert.equal(
   eventEditSavedMessage(lt, { ...lt, fees: "10" }, 7, "Larsen & Toubro Ltd"),
   "Updated transaction #7 (Larsen & Toubro Ltd)."
 );
+
+// Amount-only events and custom valuations never emit a synthetic "Price will become" hint.
+for (const [kind, event_type] of [
+  ["epf", "CONTRIBUTION"],
+  ["epf", "INTEREST"],
+  ["epf", "WITHDRAWAL"],
+  ["epf", "VALUATION"],
+  ["epf", "OPENING_LOT"],
+  ["ppf", "CONTRIBUTION"],
+  ["ppf", "OPENING_LOT"],
+  ["fixed_deposit", "CONTRIBUTION"],
+  ["equity", "DIVIDEND"],
+  ["sgb", "INTEREST"],
+]) {
+  const row = eventFormValues({
+    event_type,
+    trade_date: "2025-04-01",
+    quantity: "1",
+    price: "1",
+    amount: "1000",
+    fees: "0",
+  });
+  assert.equal(eventEditHint(row, { ...row, amount: "2500" }, kind), null, `${kind} ${event_type}`);
+}
+const customVal = eventFormValues({
+  event_type: "VALUATION",
+  trade_date: "2025-04-01",
+  quantity: "2",
+  price: "500",
+  amount: "1000",
+  fees: "0",
+});
+assert.equal(eventEditHint(customVal, { ...customVal, amount: "1800" }, "custom"), null);
+assert.equal(
+  eventEditHint(customVal, { ...customVal, quantity: "3", amount: "1800" }, "custom"),
+  null
+);
+assert.equal(
+  eventEditHint(customVal, { ...customVal, quantity: "0" }, "custom"),
+  "Enter the number of units this stated value is for. A custom asset is counted in units; for a one-off asset such as a plot, enter 1."
+);
+assert.equal(
+  eventEditHint(customVal, { ...customVal, price: "750" }, "custom"),
+  null
+);
+assert.deepEqual(
+  editEventChanges(customVal, { ...customVal, price: "750", fees: "10" }, "custom"),
+  {}
+);
+
+// Hidden draft fields are filtered identically in editEventChanges and eventEditHint.
+const epfContrib = eventFormValues({
+  event_type: "CONTRIBUTION",
+  trade_date: "2025-04-01",
+  quantity: "1",
+  price: "1",
+  amount: "10000",
+  fees: "0",
+  employee_amount: "6000",
+  employer_amount: "4000",
+});
+assert.deepEqual(
+  editEventChanges(
+    epfContrib,
+    {
+      ...epfContrib,
+      event_type: "INTEREST",
+      employee_amount: "not-a-number",
+      employer_amount: "99999",
+      taxable_corpus: "bad",
+    },
+    "epf"
+  ),
+  { event_type: "INTEREST" }
+);
+assert.equal(
+  eventEditHint(
+    epfContrib,
+    {
+      ...epfContrib,
+      event_type: "INTEREST",
+      employee_amount: "not-a-number",
+      employer_amount: "99999",
+      taxable_corpus: "bad",
+    },
+    "epf"
+  ),
+  null
+);
+assert.deepEqual(
+  editEventChanges(lt, { ...lt, event_type: "DIVIDEND", price: "", quantity: "bad", fees: "bad" }, "equity"),
+  { event_type: "DIVIDEND" }
+);
+assert.equal(
+  eventEditHint(lt, { ...lt, event_type: "DIVIDEND", price: "", quantity: "bad", fees: "bad" }, "equity"),
+  null
+);
 """
 
 
@@ -307,29 +405,47 @@ def test_frontend_event_edit_helpers() -> None:
 
 _PARITY_SCRIPT = r"""
 import { readFileSync } from "node:fs";
-import { changedEventFields, eventEditHint } from "./frontend/src/lib/eventEdit.ts";
+import { editEventChanges, eventEditHint } from "./frontend/src/lib/eventEdit.ts";
 const cases = JSON.parse(readFileSync(0, "utf8"));
-console.log(JSON.stringify(cases.map(([original, draft]) => ({
-  sent: changedEventFields(original, draft),
-  hint: eventEditHint(original, draft),
+console.log(JSON.stringify(cases.map(([original, draft, kind]) => ({
+  sent: editEventChanges(original, draft, kind),
+  hint: eventEditHint(original, draft, kind),
 }))));
 """
 _EDIT_TYPES = (
     "BUY", "SELL", "REDEMPTION", "SWITCH_IN", "SWITCH_OUT", "DIVIDEND_REINVEST", "SGB_ISSUE",
     "RSU_VEST", "OPENING_LOT", "TRANSFER_IN", "TRANSFER_OUT", "DIVIDEND",
 )
+_KIND_EDIT_TYPES = {
+    "equity": ("BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT", "RSU_VEST"),
+    "mutual_fund": (
+        "BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT",
+        "SWITCH_IN", "SWITCH_OUT", "REDEMPTION", "DIVIDEND_REINVEST",
+    ),
+    "sgb": ("SGB_ISSUE", "BUY", "SELL", "OPENING_LOT", "TRANSFER_IN", "TRANSFER_OUT", "REDEMPTION"),
+}
 _LONG_PRICE = "3333.333333333333333333333333"
 
 
-def _random_edits(rng: random.Random, count: int) -> list[tuple[dict[str, str], dict[str, str]]]:
+def _kind_for_type(ev_type: str) -> str:
+    if ev_type in ("REDEMPTION", "SWITCH_IN", "SWITCH_OUT", "DIVIDEND_REINVEST"):
+        return "mutual_fund"
+    if ev_type == "SGB_ISSUE":
+        return "sgb"
+    return "equity"
+
+
+def _random_edits(rng: random.Random, count: int) -> list[tuple[dict[str, str], dict[str, str], str]]:
     cases = []
     for _ in range(count):
+        ev_type = rng.choice(_EDIT_TYPES)
+        kind = _kind_for_type(ev_type)
         qty = rng.choice(["10.0000", "3", "0.00000001", "1000000000", "593.152"])
         price = rng.choice(["50.00", "185.45", "12.3456789012", _LONG_PRICE, "0.00", "1"])
         exact = Decimal(qty) * Decimal(price)
         amount = rng.choice([f"{exact:.2f}", f"{exact:.8f}", "0.00", "500.00", "0.01"])
         original = {
-            "event_type": rng.choice(_EDIT_TYPES),
+            "event_type": ev_type,
             "trade_date": "2024-06-03",
             "quantity": qty,
             "price": price,
@@ -345,8 +461,8 @@ def _random_edits(rng: random.Random, count: int) -> list[tuple[dict[str, str], 
                  if re.fullmatch(r"[0-9.]+", draft["quantity"]) else "506"]
             )
         if rng.random() < 0.25:
-            draft["event_type"] = rng.choice(_EDIT_TYPES)
-        cases.append((original, draft))
+            draft["event_type"] = rng.choice(_KIND_EDIT_TYPES[kind])
+        cases.append((original, draft, kind))
     return cases
 
 
@@ -376,9 +492,9 @@ def test_edit_hint_matches_the_api_on_random_edits(tmp_path: Path) -> None:
             "INSERT INTO accounts (kind, institution, external_id, created_at) "
             "VALUES ('demat', 'TestBroker', 'ACC-1', '2026-01-01')"
         ).lastrowid
-        for i, (original, _draft) in enumerate(cases):
+        for i, (original, _draft, kind) in enumerate(cases):
             inst = conn.execute(
-                "INSERT INTO instruments (kind, name) VALUES ('equity', ?)", (f"Company {i}",)
+                "INSERT INTO instruments (kind, name) VALUES (?, ?)", (kind, f"Company {i}")
             ).lastrowid
             ids.append(
                 conn.execute(
@@ -398,7 +514,7 @@ def test_edit_hint_matches_the_api_on_random_edits(tmp_path: Path) -> None:
 
     problems = []
     seen = {"error": 0, "price": 0, "amount": 0, "none": 0}
-    for (original, draft), result, event_id in zip(cases, results, ids, strict=True):
+    for (original, draft, _kind), result, event_id in zip(cases, results, ids, strict=True):
         hint = result["hint"]
         try:
             stored = edit_event(conn, event_id, **result["sent"], confirm_shortfall=True)
@@ -410,10 +526,19 @@ def test_edit_hint_matches_the_api_on_random_edits(tmp_path: Path) -> None:
         match = re.fullmatch(r"(Price|Amount) will become \u20b9([0-9,.]+)", hint or "")
         if hint is None:
             seen["none"] += 1
-            # No hint means nothing was worked out: what was typed is what is stored.
-            agrees = all(
-                Decimal(str(stored[k])) == Decimal(draft[k]) for k in ("price", "amount")
-            )
+            # No hint means nothing was worked out: every visible field sent matches what is stored.
+            if draft["event_type"] == "DIVIDEND":
+                agrees = Decimal(str(stored["amount"])) == Decimal(draft["amount"])
+                if original["event_type"] != "DIVIDEND":
+                    agrees = agrees and (
+                        Decimal(str(stored["quantity"])) == Decimal("1")
+                        and Decimal(str(stored["price"])) == Decimal("1")
+                        and Decimal(str(stored["fees"])) == Decimal("0")
+                    )
+            else:
+                agrees = all(
+                    Decimal(str(stored[k])) == Decimal(draft[k]) for k in ("price", "amount")
+                )
         elif match:
             field = match.group(1).lower()
             seen[field] += 1

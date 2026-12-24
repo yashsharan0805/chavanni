@@ -168,6 +168,7 @@ class AlertInput:
     body: str
     link: str | None = None
     figure_unknown: bool = False
+    inbox_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,8 +514,9 @@ def _escape_slack_mrkdwn(text: str) -> str:
 
 def _encode_rfc2047_header(value: str) -> str:
     """Encode an HTTP header value safely for ntfy `Title` (ASCII or single-line RFC 2047 UTF-8)."""
-    cleaned = " ".join(ch if (ord(ch) >= 0x20 and ord(ch) != 0x7F) else " " for ch in value)
-    cleaned = " ".join(cleaned.split())[:250]
+    cleaned = "".join(ch if (ord(ch) >= 0x20 and ord(ch) != 0x7F) else " " for ch in value)
+    # A header can't end in a space, so strip again after the cut.
+    cleaned = " ".join(cleaned.split())[:250].strip()
     try:
         cleaned.encode("ascii")
         return cleaned
@@ -870,11 +872,13 @@ def ingest_alerts(
     items: Sequence[AlertInput],
     *,
     now: datetime | None = None,
+    deliver_webhook: bool = True,
 ) -> IngestAlertsResult:
     """Persist alerts to Inbox and enqueue webhook deliveries atomically (ready for #213 plugins)."""
     now_dt = (now or datetime.now(UTC)).astimezone(UTC)
     now_iso = now_dt.isoformat()
     sample_mode = bool(config.sample_mode) or read_active_mode(config) == "sample"
+    suppress_delivery = sample_mode or not deliver_webhook
 
     created = 0
     updated = 0
@@ -931,7 +935,7 @@ def ingest_alerts(
                     conn,
                     alert_id=alert_id,
                     severity=item.severity,
-                    sample_mode=sample_mode,
+                    sample_mode=suppress_delivery or item.inbox_only,
                     webhook_row=webhook_row,
                     now_iso=now_iso,
                 ):
@@ -979,7 +983,7 @@ def ingest_alerts(
                     conn,
                     alert_id=alert_id,
                     severity=item.severity,
-                    sample_mode=sample_mode,
+                    sample_mode=suppress_delivery or item.inbox_only,
                     webhook_row=webhook_row,
                     now_iso=now_iso,
                 ):
@@ -1002,7 +1006,7 @@ def ingest_alerts(
                     conn,
                     alert_id=alert_id,
                     severity=item.severity,
-                    sample_mode=sample_mode,
+                    sample_mode=suppress_delivery or item.inbox_only,
                     webhook_row=webhook_row,
                     now_iso=now_iso,
                 ):

@@ -45,6 +45,25 @@ describe("AuthScreen", () => {
     expect(screen.queryByText(/docker/i)).toBeNull();
   });
 
+  it.each([true, false])(
+    "names no terminal command in the desktop app (passkeys: %s)",
+    (hasPasskeys) => {
+      const { container } = render(
+        <AuthScreen
+          hasPasskeys={hasPasskeys}
+          rpId="chavanni.localhost"
+          launchMode="start"
+          isDesktopApp
+          onAuthenticated={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText(/open the Chavanni app again/i)).toBeTruthy();
+      expect(container.textContent).not.toContain("chavanni start");
+      expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
+    }
+  );
+
   it("renders only reopen instructions in start mode when webauthnError is set", () => {
     render(
       <AuthScreen

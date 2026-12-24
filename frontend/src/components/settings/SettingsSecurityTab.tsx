@@ -5,6 +5,7 @@ import { SettingsSecretsCard } from "./SettingsSecretsCard";
 import { SettingsSessionsCard } from "./SettingsSessionsCard";
 import { SettingsRecoveryKeyCard } from "./SettingsRecoveryKeyCard";
 import type { components } from "../../api/schema";
+import { Card } from "../ui";
 
 type PasskeyDto = components["schemas"]["PasskeyDto"];
 type SessionDto = components["schemas"]["SessionDto"];
@@ -86,7 +87,7 @@ export const SettingsSecurityTab: React.FC<{
   return (
     <div className="space-y-4">
       {issuedPasskeyRecoveryKey && (
-        <div className="cv-card p-4 sm:p-5">
+        <Card className="p-4 sm:p-5">
           <RecoveryKeyNotice
             recoveryKey={issuedPasskeyRecoveryKey}
             title="Passkey registered. Save your recovery key."
@@ -94,7 +95,7 @@ export const SettingsSecurityTab: React.FC<{
             description="This recovery key is shown once and stored only as a one-way hash. Store it somewhere safe, away from this computer, to regain access if you lose your device. It will not be shown again."
             onDismiss={() => setIssuedPasskeyRecoveryKey(null)}
           />
-        </div>
+        </Card>
       )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <SettingsPasskeysCard

@@ -128,6 +128,8 @@ export interface BatchItem {
   mapping?: Record<string, unknown> | null;
   /** The app state number this preview answer was made for; Commit needs it to match. */
   previewVersion?: number;
+  /** The format override used for this preview, so a changed override picks a new parser. */
+  lastSourceKind?: string;
   /** A visible note when a saved conflict or depository answer no longer fits a changed row. */
   answerNotice?: string | null;
   /** A plain note when an earlier file in the batch changed this file's preview. */
@@ -233,6 +235,7 @@ export function fileId(f: File): string {
 export const JOB_LIST: Array<{ name: string; label: string; onDemand?: boolean }> = [
   { name: "sync-nav", label: "AMFI Daily NAVs (NAVAll.txt)" },
   { name: "sync-bhavcopy", label: "NSE UDiFF CM Bhavcopy" },
+  { name: "sync-corporate-actions", label: "Corporate actions (NSE & BSE)" },
   {
     name: "sync-equity-metadata",
     label: "NSE Stock Sector & Market Cap",

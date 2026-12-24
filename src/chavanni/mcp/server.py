@@ -11,7 +11,7 @@ import logging
 import re
 import sqlite3
 import sys
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -345,32 +345,25 @@ def _scrub_ca_summary_dict(data: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _shared_job_summary(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """The part of a job's summary that says nothing about who holds what.
+
+    Counts, tickers and error texts of the other jobs describe every PAN's holdings.
+    """
+    out: dict[str, Any] = {"scoped": True}
+    if summary.get("data_date"):
+        out["data_date"] = summary["data_date"]
+    if summary.get("error"):
+        out["error"] = "Failed."
+    return out
+
+
 def _scrub_restricted_job_row(
     job_name: str, summary_raw: Any, error_raw: Any, status_raw: Any = None
 ) -> tuple[Any, Any, Any]:
     """Ensure PAN-limited tokens never see household-only summaries, paths, or another PAN's errors."""
     if job_name == "propose-corporate-actions":
         return json.dumps({"scoped": True}), None, "ok" if status_raw == "failed" else status_raw
-    if job_name not in ("sync-corporate-actions", "sync-all"):
-        # Household-only jobs (backup paths, alert counts, etc.) must not leak details to PAN-limited tokens.
-        if job_name in ("backup", "evaluate-alerts", "deliver-alerts"):
-            return (
-                json.dumps({"scoped": True}),
-                "Job failed." if error_raw else None,
-                status_raw,
-            )
-        safe_summary = (
-            redact_text_keep_example(summary_raw)
-            if isinstance(summary_raw, str)
-            else summary_raw
-        )
-        safe_error = (
-            redact_text_keep_example(error_raw)[:240]
-            if isinstance(error_raw, str)
-            else error_raw
-        )
-        return safe_summary, safe_error, status_raw
-
     parsed: dict[str, Any] | None = None
     if isinstance(summary_raw, str) and summary_raw.strip():
         try:
@@ -379,6 +372,18 @@ def _scrub_restricted_job_row(
                 parsed = loaded
         except ValueError:
             parsed = None
+
+    if job_name != "sync-corporate-actions":
+        shared = _shared_job_summary(parsed or {})
+        if job_name == "sync-all":
+            for key, part in (parsed or {}).items():
+                if isinstance(part, dict):
+                    shared[key] = (
+                        _scrub_ca_summary_dict(part)
+                        if key == "sync_corporate_actions"
+                        else _shared_job_summary(part)
+                    )
+        return json.dumps(shared), "Job failed." if error_raw else None, status_raw
 
     new_summary = summary_raw
     new_error = error_raw
@@ -406,13 +411,6 @@ def _scrub_restricted_job_row(
             new_error = _scrub_restricted_ca_error(error_raw)
             if status_raw == "failed" and new_error is None:
                 new_status = "ok"
-    elif job_name == "sync-all" and parsed is not None:
-        if isinstance(parsed.get("sync_corporate_actions"), dict):
-            copy = dict(parsed)
-            copy["sync_corporate_actions"] = _scrub_ca_summary_dict(
-                copy["sync_corporate_actions"]
-            )
-            new_summary = json.dumps(copy)
 
     return new_summary, new_error, new_status
 
@@ -1368,6 +1366,7 @@ def create_ext_read_service(
             empty=is_empty,
             pan_id=ov_pid,
             has_events=has_events,
+            old_price_ids=twr_res.old_price_ids,
         )
         prov = provenance_dates(ledger, hs, pan=eff_pan)
         return {
@@ -1996,6 +1995,7 @@ def create_ext_read_service(
                 ],
                 "note": r.note,
                 "corporate_action_hint": r.corporate_action_hint,
+                "outside_broker_hint": r.outside_broker_hint,
             }
             for r in compute_reconcile(ledger, pan=eff_pan, bucket=bucket)
         ]
@@ -2805,7 +2805,31 @@ def create_mcp_server(
         retry_key: str | None = None,
         title: str | None = None,
     ) -> dict[str, Any]:
-        """Propose one or more corporate actions (e.g. split, bonus, demerger, merger, ISIN change) for owner review in Inbox."""
+        """Propose one or more corporate actions for owner review in Inbox.
+
+        Each entry in `operations` is one action on one share:
+        - `action_kind`: `SPLIT`, `BONUS`, `MERGER`, `DEMERGER` or `ISIN_CHANGE`
+        - `isin` (or `instrument_id` from `get_holdings`): the share held before the action
+        - `ex_date`: `YYYY-MM-DD`, not in the future; `record_date` is optional
+        - `ratio_num` and `ratio_den`: decimal strings, default `"1"`. Their meaning depends on the kind:
+          - `SPLIT`: new units for old units. Rs 10 to Rs 2 is `"5"` and `"1"`.
+          - `BONUS`: free shares for shares held. A 1:2 bonus is `"1"` and `"2"`.
+          - `MERGER` and `DEMERGER`: new-company shares for shares held
+          - `ISIN_CHANGE`: leave out
+        - `new_isin` (or `new_instrument_id`): the new company or ISIN. Required for `MERGER` and
+          `ISIN_CHANGE`. Without it a `DEMERGER` doesn't add the new holding.
+        - `new_name`: name of the new company, for `MERGER` and `DEMERGER`
+        - `retained_cost_pct`: `DEMERGER` only. The percentage of the cost that stays with the old
+          company, from its circular, such as `"95.32"`. Or give `new_cost_pct`, the rest.
+        - `allotment_date`: `BONUS` only, when the bonus shares were credited later
+
+        A split that also changes the ISIN is two entries: `SPLIT`, then `ISIN_CHANGE`.
+
+        `evidence`: one object or a list, each with `source` and optional `url` and `quote`.
+        `choices`: when the terms are uncertain, 1 to 10 alternatives for the owner to pick from,
+        each with `label`, `operations` and optional `id` and `evidence`.
+        `retry_key`: send the same key when you repeat a call, so that it isn't queued twice.
+        """
         conn, scope = _open_rw_for_write("propose")
         try:
             producer = f"mcp_token:{scope.token_id}" if scope.token_id is not None else "mcp_stdio"

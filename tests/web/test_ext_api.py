@@ -501,6 +501,18 @@ def test_restricted_token_job_status_scrubs_backup_and_alert_details(tmp_path: P
                         '{"created": 5, "household_rules": 3}', NULL)
                 """
             )
+            history = {"held_instruments": 16, "failed_tickers": ["HIDDENTICK"], "errored_instruments": [77]}
+            jobs = [
+                ("sync-historical-equity", history, "None of the 16 shares could be read: HIDDENTICK"),
+                ("sync-nav", {"data_date": "2026-01-01", "nps": {"schemes_matched": 16}}, None),
+                ("sync-all", {"sync_historical_equity": {**history, "error": "HIDDENTICK"}}, "HIDDENTICK"),
+            ]
+            for name, summary, error in jobs:
+                conn.execute(
+                    "INSERT INTO job_runs (job_name, status, started_at, finished_at, summary, error) "
+                    "VALUES (?, 'failed', '2026-01-01T00:02:00+00:00', '2026-01-01T00:02:01+00:00', ?, ?)",
+                    (name, json.dumps(summary), error),
+                )
         with TestClient(env["app"]) as client:
             r_rest = client.get(
                 "/api/ext/jobs",
@@ -510,6 +522,9 @@ def test_restricted_token_job_status_scrubs_backup_and_alert_details(tmp_path: P
             raw_text = r_rest.text
             assert "/mnt/nas/private-household" not in raw_text
             assert "household_rules" not in raw_text
+            assert "HIDDENTICK" not in raw_text and "77" not in raw_text and "16" not in raw_text
+            nav = next(j for j in r_rest.json() if j["job_name"] == "sync-nav")
+            assert json.loads(nav["summary"])["data_date"] == "2026-01-01"
 
             mcp_jobs = _mcp_call(client, env["tok_a"], "get_job_status")
             assert json.dumps(mcp_jobs) == json.dumps(r_rest.json())

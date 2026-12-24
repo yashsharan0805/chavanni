@@ -50,6 +50,7 @@ from chavanni.core.ledger.quality import plain_units
 from chavanni.core.nps import nps_change_id
 from chavanni.core.rounding import without_noise
 from chavanni.core.secrets import mask_pan
+from chavanni.core.statement_files import store_statement
 
 _FINGERPRINT_TABLES = (
     "pans",
@@ -1108,12 +1109,7 @@ def commit_reread_import(
                 "Tick to confirm that these changes will be lost."
             )
 
-    from chavanni.core.data_mode import guard_sample_write
-
-    config.ensure_dirs()
-    raw_dest = guard_sample_write(config, config.imports_dir / preview.file_sha256)
-    if not raw_dest.exists():
-        raw_dest.write_bytes(raw_bytes)
+    store_statement(conn, config, preview.file_sha256, raw_bytes)
     return outcome.result
 
 

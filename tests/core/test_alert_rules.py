@@ -81,7 +81,8 @@ def _seed_basic_equity(conn: sqlite3.Connection, *, price: str | None = "200") -
 
 
 def test_rule_config_validation():
-    assert len(validate_rule_config("ltcg_112a_headroom", {"min_headroom_inr": "50000"})) == 3
+    headroom = validate_rule_config("ltcg_112a_headroom", {"min_headroom_inr": "50000"})
+    assert len(headroom) == 3 and headroom["min_headroom_inr"] == "50000"
     with pytest.raises(AlertValidationError):
         validate_rule_config("ltcg_112a_headroom", {"window_end_mmdd": "03-31"})
     with pytest.raises(AlertValidationError):
@@ -231,6 +232,32 @@ def test_rule4_holding_concentration_and_unpriced_unknown(tmp_path):
         assert c_alerts2[0]["figure_unknown"] is False
         assert "100.0%" in c_alerts2[0]["body"]
         assert c_alerts2[0]["link"] == f"/holdings?instrument={inst_id}"
+
+        # A round threshold is stored and shown as typed.
+        saved = update_alert_rule(
+            conn,
+            "holding_concentration",
+            enabled=True,
+            severity="warning",
+            config={"max_pct": "20", "scope": "family"},
+        )
+        assert saved["config"]["max_pct"] == "20"
+        evaluate_alert_rules(conn, cfg, today=date(2026, 3, 10))
+        [alert] = [
+            a
+            for a in list_alerts(conn)["alerts"]
+            if a["rule_id"] == "holding_concentration" and a["state"] == "active"
+        ]
+        assert "20%" in alert["title"] and "20%" in alert["body"]
+
+        # Earlier versions saved 20 as 2E+1. It is shown as 20, and a dismissed alert stays so.
+        with write_tx(conn):
+            conn.execute(
+                "UPDATE alert_rules SET config_json = replace(config_json, '\"20\"', '\"2E+1\"')"
+            )
+        [rule] = [r for r in list_alert_rules(conn) if r["rule_id"] == "holding_concentration"]
+        assert rule["config"]["max_pct"] == "20"
+        assert alert["dedup_key"].endswith(":gt2E+1")
     finally:
         conn.close()
 

@@ -6,8 +6,9 @@
 {
 	servers {
 		# A slow upload that never finishes is cut off by Caddy (uvicorn has no body read timeout).
+		# Long enough to restore a large encrypted backup over home Wi-Fi.
 		timeouts {
-			read_body 60s
+			read_body 30m
 		}
 	}
 }
@@ -16,9 +17,14 @@ chavanni.home.example.com {
 	tls {
 		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
 	}
-	# Matches the server's 54 MB multipart import limit (JSON and sign-in routes are much smaller
-	# and are capped again inside the app).
-	request_body {
+	# These match the server's own limits: 513 MiB to restore an encrypted backup, 54 MB for a
+	# statement import (JSON and sign-in routes are much smaller and are capped again inside the app).
+	@restore path /api/backup/restore/upload
+	request_body @restore {
+		max_size 513MiB
+	}
+	@other not path /api/backup/restore/upload
+	request_body @other {
 		max_size 54MB
 	}
 	reverse_proxy 127.0.0.1:8765

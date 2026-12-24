@@ -279,7 +279,7 @@ def test_yahoo_429_and_5xx_leave_instrument_eligible_for_retry(
         res = immediate.refresh_missing_prices(conn, cfg, http=http)
 
     assert "sync_historical_equity" in res["errors"]
-    assert str(inst) in res["errors"]["sync_historical_equity"]
+    assert "Yahoo" in res["errors"]["sync_historical_equity"]
     assert len(yahoo_urls) == 2  # one attempt per exchange suffix, not an in-refresh retry loop
     assert immediate.instruments_needing_prices(conn) == [inst]
 

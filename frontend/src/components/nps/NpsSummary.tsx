@@ -1,9 +1,9 @@
-import { Lock } from "lucide-react";
+import { Lock } from "../ui/icons";
 import React from "react";
 import { accountNameWithOwner } from "../../lib/pan";
 import { showsEventAmount } from "../../lib/holdingsPanel";
 import { Money, ReturnBadge } from "../money/Money";
-import { ToggleSwitch } from "../common/ToggleSwitch";
+import { Badge, Switch } from "../ui";
 import type { NpsAccount, NpsEvent, NpsHolding } from "./npsShared";
 
 export interface NpsSummaryProps {
@@ -28,21 +28,21 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
   onToggleFeed,
 }) => (
   <>
-    <p className="text-[11.5px] text-[var(--cv-ink-muted)] leading-snug mt-0.5">
+    <p className="text-sm text-ink-muted leading-snug mt-0.5">
       {taxNote}. Tier I is locked.
     </p>
 
-    <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-2.5 space-y-1.5">
+    <div className="rounded-box border border-rule bg-surface-sunken p-2.5 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <ToggleSwitch
+        <Switch
           checked={feedEnabled}
           disabled={feedBusy}
-          ariaLabel="Download NPS NAVs automatically"
+          aria-label="Download NPS NAVs automatically"
           label="Download NPS NAVs automatically"
-          onChange={(next) => void onToggleFeed(next)}
+          onCheckedChange={(next) => void onToggleFeed(next)}
         />
       </div>
-      <p className="text-[11px] text-[var(--cv-ink-muted)] leading-snug">
+      <p className="text-xs text-ink-muted leading-snug">
         When on, Chavanni downloads the daily public NPS NAV ZIP from Protean eGov at{" "}
         <span className="font-mono-code">npscra.proteantech.in</span> (the same file for everyone;
         no holdings or personal details are sent).{" "}
@@ -50,7 +50,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
           href="https://www.npscra.proteantech.in/terms-of-use.php"
           target="_blank"
           rel="noreferrer"
-          className="text-[var(--cv-accent)] underline"
+          className="text-accent underline"
         >
           Terms of use
         </a>
@@ -58,19 +58,19 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
     </div>
 
     {accounts.length > 0 && (
-      <div className="flex flex-wrap gap-2 text-[11.5px]">
+      <div className="flex flex-wrap gap-2 text-sm">
         {accounts.map((a) => (
           <span
             key={a.id}
-            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] whitespace-nowrap"
+            className="inline-flex max-w-full flex-wrap items-center gap-1.5 px-2 py-1 rounded-box border border-rule bg-surface-sunken whitespace-nowrap"
           >
             <span className="font-semibold whitespace-nowrap">
               {accountNameWithOwner(a.label, a.owner_pan)}
             </span>
             {a.locked && (
-              <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[10px] font-semibold text-[var(--cv-ink-muted)] whitespace-nowrap">
-                <Lock className="w-2.5 h-2.5" aria-hidden /> Locked
-              </span>
+              <Badge variant="outline">
+                <Lock aria-hidden /> Locked
+              </Badge>
             )}
           </span>
         ))}
@@ -78,8 +78,8 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
     )}
 
     {holdings.length > 0 && (
-      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
-        <table className="cv-ledger-table cv-ledger-table-compact text-[12px] w-full sm:min-w-[780px] [&_th]:px-1 [&_td]:px-1 sm:[&_th]:px-2 sm:[&_td]:px-2">
+      <div className="border border-rule rounded-box overflow-x-auto" tabIndex={0}>
+        <table className="cv-ledger-table cv-ledger-table-compact text-sm w-full sm:min-w-[780px] [&_th]:px-1 [&_td]:px-1 sm:[&_th]:px-2 sm:[&_td]:px-2">
           <thead>
             <tr>
               <th>Scheme</th>
@@ -96,28 +96,28 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
             {holdings.map((h) => (
               <tr key={h.instrument_id}>
                 <td className="min-w-0 sm:min-w-[180px]">
-                  <div className="font-semibold text-[11.5px] sm:text-[12px] break-words">
+                  <div className="font-semibold text-sm sm:text-sm break-words">
                     {h.name}
                   </div>
-                  <div className="font-mono-code text-[10.5px] text-[var(--cv-ink-muted)] break-words">
-                    {h.nps_details?.scheme_code || h.ticker || "—"} ·{" "}
+                  <div className="font-mono-figure text-xs text-ink-muted break-words">
+                    <span className="font-mono-code">{h.nps_details?.scheme_code || h.ticker || "—"}</span> ·{" "}
                     {h.nps_details?.pension_fund_manager || h.amc || "—"}
                     {h.nps_details?.asset_class ? ` · Scheme ${h.nps_details.asset_class}` : ""}
                   </div>
                   {h.nps_details?.tax_note && (
-                    <div className="text-[10.5px] text-[var(--cv-warning)]">
+                    <div className="text-xs text-warning">
                       {h.nps_details.tax_note}
                     </div>
                   )}
-                  <div className="sm:hidden mt-1 space-y-0.5 text-[10.5px] text-[var(--cv-ink-muted)]">
+                  <div className="sm:hidden mt-1 space-y-0.5 text-xs text-ink-muted">
                     <div className="whitespace-nowrap">
-                      <span className="font-semibold text-[var(--cv-ink)]">
+                      <span className="font-semibold text-ink">
                         Tier {h.nps_details?.tier || "—"}
                       </span>
                       {h.nps_details?.locked && (
-                        <span className="ml-1 inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[9.5px] font-semibold whitespace-nowrap">
-                          <Lock className="w-2.5 h-2.5" aria-hidden /> Locked
-                        </span>
+                        <Badge variant="outline" className="ml-1">
+                          <Lock aria-hidden /> Locked
+                        </Badge>
                       )}
                     </div>
                     <div>
@@ -136,18 +136,18 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                         compact
                       />
                       {h.xirr_pct === null && h.xirr_note && (
-                        <span className="text-[var(--cv-warning)]"> · {h.xirr_note}</span>
+                        <span className="text-warning"> · {h.xirr_note}</span>
                       )}
                     </div>
                   </div>
                 </td>
                 <td className="hidden sm:table-cell whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1 text-[11px] whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap">
                     <span className="whitespace-nowrap">Tier {h.nps_details?.tier || "—"}</span>
                     {h.nps_details?.locked && (
-                      <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[10px] font-semibold whitespace-nowrap">
-                        <Lock className="w-2.5 h-2.5" aria-hidden /> Locked
-                      </span>
+                      <Badge variant="outline">
+                        <Lock aria-hidden /> Locked
+                      </Badge>
                     )}
                   </span>
                 </td>
@@ -158,13 +158,13 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                 <td className="num whitespace-nowrap hidden sm:table-cell">
                   <Money value={h.latest_price} privacy={privacy} decimals={4} />
                   {h.price_date && (
-                    <div className="text-[10px] text-[var(--cv-ink-muted)]">{h.price_date}</div>
+                    <div className="text-2xs text-ink-muted">{h.price_date}</div>
                   )}
                 </td>
                 <td className="num font-semibold whitespace-nowrap">
                   <Money value={h.market_value} privacy={privacy} decimals={2} />
-                  <div className="sm:hidden mt-0.5 text-[10.5px] font-normal">
-                    <span className="text-[var(--cv-ink-muted)]">Gain </span>
+                  <div className="sm:hidden mt-0.5 text-xs font-normal">
+                    <span className="text-ink-muted">Gain </span>
                     <Money
                       value={h.unrealized_gain}
                       privacy={privacy}
@@ -193,7 +193,7 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
                     compact
                   />
                   {h.xirr_pct === null && h.xirr_note && (
-                    <div className="text-[10px] text-[var(--cv-warning)] whitespace-normal max-w-[170px] leading-tight text-right ml-auto">
+                    <div className="text-2xs text-warning whitespace-normal max-w-[170px] leading-tight text-right ml-auto">
                       {h.xirr_note}
                     </div>
                   )}
@@ -206,8 +206,8 @@ export const NpsSummary: React.FC<NpsSummaryProps> = ({
     )}
 
     {events.length > 0 && (
-      <div className="text-[11.5px] text-[var(--cv-ink-muted)]">
-        <span className="font-semibold text-[var(--cv-ink)]">Recent NPS activity: </span>
+      <div className="text-sm text-ink-muted">
+        <span className="font-semibold text-ink">Recent NPS activity: </span>
         {events.slice(0, 5).map((ev) => (
           <span key={ev.id} className="inline-block mr-3">
             {ev.trade_date} · {ev.event_type} · {ev.instrument_name} ·{" "}

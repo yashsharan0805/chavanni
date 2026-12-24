@@ -70,8 +70,8 @@ SCHEDULED_JOBS: tuple[ScheduledJobSpec, ...] = (
         job_name="sync-corporate-actions",
         slug="sync_corporate_actions",
         label="Corporate-action data (NSE & BSE)",
-        description="Daily exchange corporate actions (NSE PR) and BSE-only bhavcopy (opt-in)",
-        default_enabled="false",
+        description="Daily exchange corporate actions (NSE PR) and BSE-only bhavcopy",
+        default_enabled="true",
         default_cron="15 19 * * 1-5",
     ),
     ScheduledJobSpec(
@@ -89,6 +89,15 @@ SCHEDULED_JOBS: tuple[ScheduledJobSpec, ...] = (
         description="Checked daily backup with retention",
         default_enabled="true",
         default_cron="30 3 * * *",
+    ),
+    # Kept LAST so startup catch-up runs plugins strictly AFTER core feeds, alerts, and backups.
+    ScheduledJobSpec(
+        job_name="run-plugins",
+        slug="run_plugins",
+        label="WASM Plugins",
+        description="Run enabled sandboxed plugins",
+        default_enabled="true",
+        default_cron="0 4 * * *",
     ),
 )
 

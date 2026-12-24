@@ -9,46 +9,99 @@ on:
 permissions:
   contents: read
 
+env:
+  # Fail on a stale uv.lock, and stop later `uv run` calls from silently re-locking.
+  UV_LOCKED: "1"
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  # A pull request that touches only docs gets the short `docs` job. Pushes to main and releases
+  # always run everything: GitHub drops a queued main run when a newer push arrives, so a docs push
+  # could otherwise replace the only full run of the code before it.
+  changes:
+    name: What changed
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      # Fail on a stale uv.lock, and stop later `uv run` calls from silently re-locking.
-      UV_LOCKED: "1"
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.diff.outputs.full }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@v10.4.2
+        if: github.event_name == 'pull_request'
         with:
-          version: "0.13.15"
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: uv.lock
+          fetch-depth: 2 # the pull request's merge commit and its parents
 
-      # frontend/package.json has no packageManager field; pin the pnpm that wrote pnpm-lock.yaml.
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+      - name: Choose the full or the docs-only checks
+        id: diff
+        run: |
+          set -euo pipefail
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            # --no-renames lists both sides of a move, so moving code into docs/ still counts as code.
+            files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            printf '%s\n' "$files"
+            docs='^(docs/.*|[^/]+\.md|\.github/ISSUE_TEMPLATE/.*|\.github/pull_request_template\.md)$'
+            if [ -n "$files" ] && ! grep -qvE "$docs" <<<"$files"; then
+              full=false
+            fi
+          fi
+          echo "full=$full" | tee -a "$GITHUB_OUTPUT"
+
+  docs:
+    name: Docs only
+    needs: changes
+    if: needs.changes.outputs.full == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: ./scripts/check.sh docs
+
+  static:
+    name: Lint, types and components
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
         with:
-          version: 12.29.0
+          frontend: "true"
+      - run: ./scripts/check.sh static
 
-      - name: Set up Node
-        uses: actions/setup-node@v7
+  # Business dates are IST whatever the server zone, so the tests run in both.
+  python:
+    name: Python tests (${{ matrix.tz }})
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tz: [UTC, Asia/Kolkata]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: ./scripts/check.sh python
+        env:
+          TZ: ${{ matrix.tz }}
+
+  browser:
+    name: Browser tests
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      - name: Install Python dependencies
-        run: uv sync --locked
-
-      - name: Install frontend dependencies
-        run: pnpm --dir frontend install --frozen-lockfile
+          frontend: "true"
 
       - name: Cache Playwright browsers
         id: playwright-cache
@@ -62,23 +115,18 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: pnpm --dir frontend exec playwright install chromium
 
-      # Lint, tests (TZ=UTC), OpenAPI type drift, frontend typecheck, component tests,
-      # size check, build and browser tests.
-      - name: Run checks
-        run: ./scripts/check.sh
-        env:
-          TZ: UTC
+      - run: ./scripts/check.sh browser
 
   fresh-install:
     name: Fresh clone (${{ matrix.install }})
+    needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         install: [direct, docker]
-    env:
-      UV_LOCKED: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -128,6 +176,17 @@ jobs:
           done
           curl -sf http://localhost:8765/api/health >/dev/null
           python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
+
+          # A lost computer: only the second folder and the passphrase are left.
+          export CHAVANNI_TEST_PASSPHRASE="made-up passphrase for this check"
+          FOLDER="$RUNNER_TEMP/second-folder"
+          mkdir "$FOLDER"
+          python3 scripts/check_encrypted_backup.py http://localhost:8765 "$SESSION" "$FOLDER"
+          uv run chavanni run backup
+          test -z "$(find "$FOLDER" -name '*.db')"
+          export CHAVANNI_DATA_DIR="$RUNNER_TEMP/new-data" CHAVANNI_CONFIG_DIR="$RUNNER_TEMP/new-config"
+          echo "$CHAVANNI_TEST_PASSPHRASE" | uv run chavanni restore "$FOLDER"/daily/*.chavanni-backup
+          uv run chavanni pans | grep "Restored from the folder"
           kill "$WEB_PID"
           wait "$WEB_PID" || true
 
@@ -156,7 +215,16 @@ jobs:
           set -euo pipefail
           export CHAVANNI_UID="$(id -u)"
           export CHAVANNI_GID="$(id -g)"
-          mkdir -p "$CHAVANNI_HOST_DATA_DIR" "$CHAVANNI_HOST_CONFIG_DIR"
+          FOLDER="$RUNNER_TEMP/second-folder"
+          mkdir -p "$CHAVANNI_HOST_DATA_DIR" "$CHAVANNI_HOST_CONFIG_DIR" "$FOLDER"
+          # The same extra volume docs/operations.md tells Compose users to add.
+          cat >docker-compose.override.yml <<EOF
+          services:
+            web:
+              volumes: ["$FOLDER:/second-backup"]
+            scheduler:
+              volumes: ["$FOLDER:/second-backup"]
+          EOF
           cleanup() {
             rc=$?
             if [ "$rc" -ne 0 ]; then
@@ -177,27 +245,36 @@ jobs:
           SESSION="$(docker compose exec -T web chavanni auth create-session | tail -n 1)"
           python3 scripts/check_fresh_install.py http://localhost:8765 "$SESSION"
 
-  # Business dates are IST whatever the server zone; run the tests in IST too.
-  tests-ist:
+          # The scheduler container writes the copy; a new machine has only the folder and passphrase.
+          export CHAVANNI_TEST_PASSPHRASE="made-up passphrase for this check"
+          python3 scripts/check_encrypted_backup.py http://localhost:8765 "$SESSION" /second-backup
+          docker compose run --rm -T scheduler chavanni run backup
+          test -z "$(find "$FOLDER" -name '*.db')"
+          COPY="$(basename "$FOLDER"/daily/*.chavanni-backup)"
+          docker compose down
+          export CHAVANNI_HOST_DATA_DIR="$RUNNER_TEMP/new-data" CHAVANNI_HOST_CONFIG_DIR="$RUNNER_TEMP/new-config"
+          mkdir -p "$CHAVANNI_HOST_DATA_DIR" "$CHAVANNI_HOST_CONFIG_DIR"
+          echo "$CHAVANNI_TEST_PASSPHRASE" |
+            docker compose run --rm -T --no-deps web chavanni restore "/second-backup/daily/$COPY"
+          docker compose run --rm -T --no-deps web chavanni pans | grep "Restored from the folder"
+
+  # The only check `main` requires. It always runs, because GitHub counts a skipped check as passed.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [changes, docs, static, python, browser, fresh-install]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      UV_LOCKED: "1"
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          python-version: "3.12"
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-
-      - name: Install Python dependencies
-        run: uv sync --locked
-
-      - name: Run tests in Asia/Kolkata
-        run: ./scripts/pytest.sh
+      - name: Check that every job that should have run passed
         env:
-          TZ: Asia/Kolkata
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq 'map_values(.result)' <<<"$NEEDS"
+          jq -e '
+            .changes.outputs.full as $full
+            | .changes.result == "success"
+              and ($full == "true" or $full == "false")
+              and ((if $full == "true" then del(.changes, .docs) else {docs} end)
+                   | all(.[]; .result == "success"))
+          ' <<<"$NEEDS" >/dev/null

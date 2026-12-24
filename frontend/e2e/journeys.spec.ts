@@ -14,6 +14,7 @@ import {
   taxGain,
   unitsLabel,
 } from "./testData";
+import { choose, optionNames } from "./uiChecks";
 
 async function disableBackgroundPrefetch(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -26,10 +27,7 @@ async function disableBackgroundPrefetch(page: Page): Promise<void> {
 
 async function selectPan(page: Page, label: string): Promise<void> {
   const select = page.getByLabel("PAN scope");
-  const option = select.locator("option", { hasText: label });
-  const value = await option.getAttribute("value");
-  if (!value) throw new Error(`PAN option ${label} was not found`);
-  await select.selectOption(value);
+  await choose(select, label);
 }
 
 /** The cell of one row under the given column header, so a figure from another column can't pass. */
@@ -162,7 +160,7 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   await expect(holdingRow).toContainText(unitsLabel(newUnits));
 
   await primaryNav(page).getByRole("button", { name: "Inbox" }).click();
-  await page.getByRole("button", { name: /^History \(/ }).click();
+  await page.getByRole("tab", { name: /^History \(/ }).click();
   const importRow = page.getByRole("row", { name: /chavanni-e2e-add\.csv/ });
   await expect(importRow).toContainText("committed");
   await importRow.getByRole("button", { name: "Reverse" }).click();
@@ -172,8 +170,8 @@ test("undo removes the trade from Ledger events and restores Holdings units", as
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   holdingRow = page.getByRole("row", { name: new RegExp(HOLDING.name) });
   await expect(holdingRow).toContainText(unitsLabel(HOLDING.initialUnits));
-  await page.getByRole("button", { name: /Ledger events \(/ }).click();
-  await expect(page.getByRole("button", { name: "Ledger events (1)" })).toBeVisible();
+  await page.getByRole("tab", { name: /Ledger events \(/ }).click();
+  await expect(page.getByRole("tab", { name: "Ledger events (1)" })).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(HOLDING.buyDate) })).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(HOLDING.addDate) })).toHaveCount(0);
 });
@@ -244,13 +242,13 @@ test("reading a file again shows the new units as soon as an answer changes", as
   await page.getByRole("button", { name: /Commit 0 transactions/ }).click();
   await expect(page.getByText(/Committed 1 file: 0 transactions inserted/)).toBeVisible();
 
-  await page.getByRole("button", { name: /^History \(/ }).click();
+  await page.getByRole("tab", { name: /^History \(/ }).click();
   await page
     .getByRole("row", { name: new RegExp(name) })
     .getByRole("button", { name: /Read .*again/ })
     .click();
   await expect(page.getByText("Nothing changes in your holdings.")).toBeVisible();
-  await page.getByLabel(/Conflict resolution for row/).selectOption("keep_both");
+  await choose(page.getByLabel(/Conflict resolution for row/), "Keep both");
   const before = HOLDING.initialUnits;
   const change = page.getByRole("row", { name: new RegExp(`${HOLDING.name}.* ${before} ${2 * before}$`) });
   await expect(change).toBeVisible();
@@ -314,12 +312,12 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await page.keyboard.type("Made Up Broker");
   const kind = page.getByLabel("What kind of holdings are in this file?");
   await kind.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(kind).toHaveValue("shares_etf");
-  const dateOrder = page.getByLabel("Date order");
+  await page.keyboard.type("Shares");
+  await expect(kind).toHaveText("Shares or ETFs");
+  const dateOrder = page.getByLabel("How are dates written in this file?");
   await dateOrder.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(dateOrder).toHaveValue("dmy");
+  await page.keyboard.type("Day");
+  await expect(dateOrder).toHaveText(/^Day/);
 
   await expect(page.getByText("First rows as Chavanni reads them")).toBeVisible();
   await expect(panel).toContainText("5 Jun 2026");
@@ -341,17 +339,20 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   const reopened = page.getByRole("region", { name: "Match the columns yourself" });
   await expect(reopened).toBeVisible();
   await expect(page.getByLabel("Account name")).toHaveValue("Made Up Broker");
-  await expect(page.getByLabel("What kind of holdings are in this file?")).toHaveValue(
-    "shares_etf"
+  await expect(page.getByLabel("What kind of holdings are in this file?")).toHaveText(
+    "Shares or ETFs"
   );
   await reopened.getByRole("button", { name: "Close" }).focus();
   await page.keyboard.press("Enter");
   await expect(reopened).toHaveCount(0);
   // Choose a PAN by keyboard; the mapping is kept when the preview refreshes.
   const panSelect = page.getByLabel(/PAN for Made Up Broker/);
+  await expect(panSelect).toBeEnabled();
+  const firstPanLabel = (await optionNames(panSelect))[1] ?? "";
+  expect(firstPanLabel.length).toBeGreaterThan(0);
   await panSelect.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(panSelect).not.toHaveValue("");
+  await page.keyboard.type(firstPanLabel.slice(0, 6));
+  await expect(panSelect).not.toHaveText("Select PAN…");
   await expect(page.getByText("Before you can commit:")).toHaveCount(0);
 
   const commit = page.getByRole("button", { name: /Commit 2 transactions/ });
@@ -362,14 +363,16 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
 
   await nav.getByRole("button", { name: "Holdings" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /Ledger events \(/ }).focus();
+  await page.getByRole("tab", { name: /Ledger events \(/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("row", { name: /2026-06-07/ })).toBeVisible();
+  await expect(
+    page.getByRole("row", { name: /2026-06-07/ }).filter({ hasText: "Made Up Broker" })
+  ).toBeVisible();
 
   // Undo the mapped import from Import history, by keyboard.
   await nav.getByRole("button", { name: "Inbox" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /^History \(/ }).focus();
+  await page.getByRole("tab", { name: /^History \(/ }).focus();
   await page.keyboard.press("Enter");
   const importRow = page.getByRole("row", { name: new RegExp(name) });
   await expect(importRow).toContainText("committed");
@@ -381,9 +384,11 @@ test("matches the columns of an unknown CSV by keyboard and imports it", async (
   await expect(importRow).toContainText("reversed");
   await nav.getByRole("button", { name: "Holdings" }).focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: /Ledger events \(/ }).focus();
+  await page.getByRole("tab", { name: /Ledger events \(/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("row", { name: /2026-06-07/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("row", { name: /2026-06-07/ }).filter({ hasText: "Made Up Broker" })
+  ).toHaveCount(0);
 });
 
 test("shows the tax worksheet for one PAN and switches to another", async ({
@@ -393,7 +398,7 @@ test("shows the tax worksheet for one PAN and switches to another", async ({
   await signInWithCreateSession(appServer, page.context());
   await page.goto(`${appServer.url}/tax`);
   await expect(page.getByLabel("Financial Year")).toBeVisible();
-  await page.getByLabel("Financial Year").selectOption(TAX_FY);
+  await choose(page.getByLabel("Financial Year"), TAX_FY);
   await expect(page.getByRole("heading", { name: /Select a Family Member/ })).toBeVisible();
 
   const [first, second] = TAX_PEOPLE;
@@ -495,7 +500,7 @@ test("privacy mode hides amounts on Overview, Holdings and the holding panel", a
 test("privacy mode hides amounts on the Tax page", async ({ page, appServer }) => {
   await signInWithCreateSession(appServer, page.context());
   await page.goto(`${appServer.url}/tax`);
-  await page.getByLabel("Financial Year").selectOption(TAX_FY);
+  await choose(page.getByLabel("Financial Year"), TAX_FY);
   const [person] = TAX_PEOPLE;
   await page.getByRole("button", { name: new RegExp(panLabel(person.pan)) }).click();
   const taxCard = page.getByTestId("estimated-tax-card");
@@ -666,7 +671,7 @@ test("shows a reload message when a page chunk cannot be loaded", async ({
 
   await page.unroute("**/assets/*.js");
   await alert.getByRole("button", { name: "Reload page" }).click();
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
 });
 
 test("saves, edits and deletes a share merger from either company's page", async ({
@@ -800,9 +805,9 @@ test("switching asset filter keeps page state and handles a failed load", async 
 
   // Keep the Open lots sub-tab across a failed switch: the error replaces the old figures,
   // and Try again restores the page with the chosen sub-tab still open.
-  const lotsTab = page.getByRole("button", { name: /Open lots/ });
+  const lotsTab = page.getByRole("tab", { name: /Open lots/ });
   await lotsTab.click();
-  await expect(lotsTab).toHaveAttribute("aria-pressed", "true");
+  await expect(lotsTab).toHaveAttribute("aria-selected", "true");
   mode = "fail";
   const mfResponse = page.waitForResponse(
     (response) =>
@@ -820,7 +825,7 @@ test("switching asset filter keeps page state and handles a failed load", async 
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(staleStatus).toHaveCount(0);
   await expect(lotsTab).toBeVisible();
-  await expect(lotsTab).toHaveAttribute("aria-pressed", "true");
+  await expect(lotsTab).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("No open lots yet")).toBeVisible();
 });
 
@@ -831,7 +836,7 @@ test("switching asset filter clears selected ledger events", async ({ page, appS
   await selectPan(page, panLabel(HOLDING.pan));
   await primaryNav(page).getByRole("button", { name: "Holdings" }).click();
   await expectHoldingRow(page, HOLDING.initialUnits);
-  await page.getByRole("button", { name: /Ledger events/ }).click();
+  await page.getByRole("tab", { name: /Ledger events/ }).click();
   const checkbox = page.getByRole("checkbox", { name: /Select transaction/ }).first();
   await expect(checkbox).toBeVisible();
   await checkbox.check();

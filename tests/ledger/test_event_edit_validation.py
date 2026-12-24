@@ -1259,7 +1259,25 @@ def test_switching_unknown_date_acquisition_to_own_date_type_clears_unknown(
 
     _cfg, conn, client = demo
     acc = int(conn.execute("SELECT id FROM accounts LIMIT 1").fetchone()["id"])
-    inst = int(conn.execute("SELECT id FROM instruments LIMIT 1").fetchone()["id"])
+    target_kind = (
+        "sgb" if target == "SGB_ISSUE" else "equity" if target == "RSU_VEST" else "mutual_fund"
+    )
+    inst_row = conn.execute(
+        "SELECT id FROM instruments WHERE kind = ? LIMIT 1", (target_kind,)
+    ).fetchone()
+    if inst_row is not None:
+        inst = int(inst_row["id"])
+    else:
+        with write_tx(conn):
+            inst = int(
+                conn.execute(
+                    """
+                    INSERT INTO instruments (kind, name, currency)
+                    VALUES (?, ?, 'INR')
+                    """,
+                    (target_kind, f"Test {target_kind} {target}"),
+                ).lastrowid
+            )
     detail = {
         "cost_known": True,
         "acquired_known": False,

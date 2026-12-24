@@ -21,6 +21,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --sign-identity)
       SIGN_IDENTITY="$2"
+      ADHOC=0
       shift 2
       ;;
     --adhoc)
@@ -41,7 +42,7 @@ while [[ $# -gt 0 ]]; do
 Usage: build_macos.sh [options]
   --skip-frontend         Skip `pnpm --dir frontend build` (use existing src/chavanni/web/static)
   --sign-identity <id>    Code signing identity (default: auto-detect Developer ID Application)
-  --adhoc                 Sign ad-hoc with "-" (disables timestamp and notarization)
+  --adhoc                 Sign ad-hoc with "-" (disables hardened runtime, timestamp, and notarization)
   --notarize              Notarize and staple the output DMG via xcrun notarytool
   --output-dir <dir>      Output directory (default: dist/macos)
 EOF
@@ -73,6 +74,11 @@ fi
 
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
   ADHOC=1
+else
+  ADHOC=0
+fi
+
+if [[ "$ADHOC" -eq 1 ]]; then
   if [[ "$NOTARIZE" -eq 1 ]]; then
     echo "Error: --notarize requires a Developer ID Application signing identity, not ad-hoc." >&2
     exit 1
@@ -224,13 +230,17 @@ echo "==> Generating macOS app and tray icons..."
 echo "==> Rendering Info.plist (v$VERSION)..."
 sed "s/@VERSION@/$VERSION/g" "$SCRIPT_DIR/Info.plist.template" > "$APP_DIR/Contents/Info.plist"
 
-# 11. Code Signing (inside-out, hardened runtime, ZERO exception entitlements)
-echo "==> Signing Chavanni.app (inside-out, hardened runtime, zero entitlements)..."
+# 11. Code Signing (inside-out; hardened runtime + timestamp only for non-adhoc builds)
+# Hardened runtime enforces Library Validation, which rejects loading ad-hoc signed Python
+# C extensions (.so/.dylib) because ad-hoc signatures have no Team ID.
 xattr -cr "$APP_DIR"
 
-CODESIGN_ARGS=(--force --options runtime --sign "$SIGN_IDENTITY")
+CODESIGN_ARGS=(--force --sign "$SIGN_IDENTITY")
 if [[ "$ADHOC" -eq 0 ]]; then
-  CODESIGN_ARGS+=(--timestamp)
+  echo "==> Signing Chavanni.app (inside-out, hardened runtime, zero entitlements)..."
+  CODESIGN_ARGS+=(--options runtime --timestamp)
+else
+  echo "==> Signing Chavanni.app (inside-out, ad-hoc without hardened runtime)..."
 fi
 
 SIGNED_COUNT=0

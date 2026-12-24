@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import { DatabaseBackupCard } from "./DatabaseBackupCard";
@@ -17,6 +18,7 @@ function makeSummary(overrides: Partial<SettingsSummaryResponse> = {}): Settings
     mcp_http_enabled: false,
     mcp_http_url: "http://localhost:8765/mcp",
     mcp_stdio_command: "uv run chavanni mcp",
+    mcp_stdio_argv: ["uv", "run", "chavanni", "mcp"],
     preferences: {},
     dismissed_notes_count: 0,
     backups: [
@@ -46,6 +48,7 @@ function makeSummary(overrides: Partial<SettingsSummaryResponse> = {}): Settings
     imports_path: "/data/imports",
     raw_statements_count: 0,
     raw_statements_size_bytes: 0,
+    resolved_inbox_files_count: 0,
     second_backup: null,
     ...overrides,
   };
@@ -77,7 +80,7 @@ describe("DatabaseBackupCard", () => {
     expect(screen.getByText(/uv run chavanni restore/i)).toBeTruthy();
   });
 
-  it("disables restore controls in sample mode and requires checkbox confirmation in dialog", () => {
+  it("disables restore controls in sample mode and requires checkbox confirmation in dialog", async () => {
     const { rerender } = render(
       <DatabaseBackupCard
         summary={makeSummary()}
@@ -109,9 +112,9 @@ describe("DatabaseBackupCard", () => {
     fireEvent.click(checkbox);
     expect(confirmBtn.disabled).toBe(false);
 
-    // Pressing Escape closes the dialog via useFocusTrap
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    // Pressing Escape closes the dialog
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("hides CLI wording in KIND_NOTES for pre-migration and pre-restore in start mode", () => {
@@ -164,5 +167,82 @@ describe("DatabaseBackupCard", () => {
 
     expect(screen.getAllByText(/uv run chavanni/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/with the command shown/i).length).toBeGreaterThan(0);
+  });
+
+  it("copies backup path independently from restore command and shows full path on hover", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const dailyPath = `/data/backups/daily/${SAMPLE_DAILY_NAME}`;
+    const bundlePath = "/data/backups/pre-restore/chavanni-pre-restore-bundle";
+    const summaryWithBundle = makeSummary({
+      backups: [
+        {
+          name: SAMPLE_DAILY_NAME,
+          kind: "daily",
+          size_bytes: 24576,
+          modified_at: SAMPLE_TS,
+          path: dailyPath,
+          restore_command: `uv run chavanni restore ${dailyPath}`,
+          verified: true,
+          is_bundle: false,
+        },
+        {
+          name: "chavanni-pre-restore-bundle",
+          kind: "pre-restore",
+          size_bytes: 32768,
+          modified_at: SAMPLE_TS,
+          path: bundlePath,
+          restore_command: `uv run chavanni restore ${bundlePath}`,
+          verified: true,
+          is_bundle: true,
+        },
+      ],
+    });
+
+    render(
+      <DatabaseBackupCard
+        summary={summaryWithBundle}
+        launchMode="web"
+        onRunBackup={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    const copyDailyPathBtn = screen.getByRole("button", {
+      name: `Copy path for ${SAMPLE_DAILY_NAME}`,
+    });
+    const copyBundlePathBtn = screen.getByRole("button", {
+      name: "Copy path for chavanni-pre-restore-bundle",
+    });
+    expect(copyDailyPathBtn.getAttribute("title")).toBe(dailyPath);
+    expect(copyBundlePathBtn.getAttribute("title")).toBe(bundlePath);
+
+    // Clicking "Copy path" copies path and marks only that button as "Copied"
+    fireEvent.click(copyDailyPathBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(dailyPath);
+      expect(copyDailyPathBtn.textContent).toBe("Copied");
+    });
+    expect(copyBundlePathBtn.textContent).toBe("Copy path");
+    expect(screen.getAllByText(/Copy restore command/i).length).toBe(2);
+
+    // Clicking "Copy restore command" switches copied state without clashing with "Copy path"
+    const copyRestoreBtns = screen.getAllByRole("button", { name: /Copy restore command/i });
+    fireEvent.click(copyRestoreBtns[0]);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(`uv run chavanni restore ${dailyPath}`);
+      expect(copyRestoreBtns[0].textContent).toBe("Copied");
+    });
+    expect(copyDailyPathBtn.textContent).toBe("Copy path");
+
+    // Works for pre-restore bundle folder too
+    fireEvent.click(copyBundlePathBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(bundlePath);
+      expect(copyBundlePathBtn.textContent).toBe("Copied");
+    });
   });
 });

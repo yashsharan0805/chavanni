@@ -1,11 +1,16 @@
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "../components/ui/icons";
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import type { components } from "../api/schema";
 import type { Shortfall } from "../lib/api";
 import { eventFormValues, eventEditHint, type EventFormValues } from "../lib/eventEdit";
 import { eventTypePillClass } from "../lib/overview";
-import { eventEditDisabledReason, showsEventAmount, type HoldingsSubTab } from "../lib/holdingsPanel";
+import {
+  eventEditDisabledReason,
+  hidesEventUnitsAndPrice,
+  showsEventAmount,
+  type HoldingsSubTab,
+} from "../lib/holdingsPanel";
 import { QualityBadge } from "../components/common/QualityBadge";
 import { Money } from "../components/money/Money";
 import { accountNameWithOwner } from "../lib/pan";
@@ -134,7 +139,7 @@ export function useHoldingsEvents({
         accessorKey: "trade_date",
         header: "Date",
         cell: ({ row }) => (
-          <span className="font-mono-code text-[12px] whitespace-nowrap">
+          <span className="font-mono-code text-sm whitespace-nowrap">
             {row.original.trade_date}
           </span>
         ),
@@ -150,7 +155,7 @@ export function useHoldingsEvents({
             Number(ev.quantity) === 0;
           if (alreadyCounted) {
             return (
-              <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]">
+              <span className="px-1.5 py-0.5 text-2xs font-semibold rounded-badge border whitespace-nowrap border-rule-strong bg-surface-sunken text-ink-muted">
                 Already counted
               </span>
             );
@@ -158,7 +163,7 @@ export function useHoldingsEvents({
           return (
             <span className="inline-flex flex-wrap items-center gap-1">
               <span
-                className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap ${eventTypePillClass(
+                className={`px-1.5 py-0.5 text-2xs font-semibold rounded-badge border whitespace-nowrap ${eventTypePillClass(
                   ev.event_type
                 )}`}
               >
@@ -167,7 +172,7 @@ export function useHoldingsEvents({
               {ev.nps_scheme_change && (
                 <span
                   title={`Part of NPS scheme change${ev.nps_change_id ? ` ${ev.nps_change_id}` : ""}`}
-                  className="px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
+                  className="px-1.5 py-0.5 text-2xs font-semibold rounded-badge border whitespace-nowrap border-rule-strong bg-surface-sunken text-ink-muted"
                 >
                   NPS scheme change
                 </span>
@@ -192,11 +197,11 @@ export function useHoldingsEvents({
         id: "quantity",
         accessorFn: (r) => Number(r.quantity),
         header: "Units",
-        cell: ({ row }) => ["fixed_deposit", "savings_account"].includes(row.original.instrument_kind ?? "") ? "—" : (
+        cell: ({ row }) => hidesEventUnitsAndPrice(row.original) ? "—" : (
           <span className="inline-flex flex-col items-end">
             <span>{Number(row.original.quantity).toFixed(4)}</span>
             {row.original.statement_note && (
-              <span className="text-[10px] text-[var(--cv-ink-muted)] text-right max-w-[180px] whitespace-normal leading-tight">
+              <span className="text-2xs text-ink-muted text-right max-w-[180px] whitespace-normal leading-tight">
                 {row.original.statement_note}
               </span>
             )}
@@ -207,7 +212,7 @@ export function useHoldingsEvents({
         id: "price",
         accessorFn: (r) => Number(r.price),
         header: "Price",
-        cell: ({ row }) => ["fixed_deposit", "savings_account"].includes(row.original.instrument_kind ?? "") ? "—" : (
+        cell: ({ row }) => hidesEventUnitsAndPrice(row.original) ? "—" : (
           <Money value={row.original.price} privacy={privacy} decimals={2} />
         ),
       },
@@ -227,11 +232,11 @@ export function useHoldingsEvents({
           return (
           <span className="inline-flex flex-col items-end gap-0.5">
             {alreadyCounted ? (
-              <span className="text-[var(--cv-ink-muted)]">—</span>
+              <span className="text-ink-muted">—</span>
             ) : partlyAdded || showsEventAmount(ev) ? (
               <Money value={ev.amount} privacy={privacy} decimals={2} />
             ) : (
-              <span className="text-[var(--cv-ink-muted)]">—</span>
+              <span className="text-ink-muted">—</span>
             )}
             <QualityBadge
               quality={row.original.quality}
@@ -270,7 +275,7 @@ export function useHoldingsEvents({
                   setEditingEv(ev);
                   setEditDraft(eventFormValues(ev));
                 }}
-                className="p-1 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] hover:border-[var(--cv-accent)] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="p-1 rounded-item border border-rule text-ink-muted hover:text-accent hover:border-accent disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Pencil className="w-3 h-3" />
               </button>
@@ -284,7 +289,7 @@ export function useHoldingsEvents({
                   setActionMsg(null);
                   setConfirmDeleteEvId(ev.id);
                 }}
-                className="p-1 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)] hover:border-[var(--cv-loss)]"
+                className="p-1 rounded-item border border-rule text-ink-muted hover:text-loss hover:border-loss"
               >
                 <Trash2 className="w-3 h-3" />
               </button>

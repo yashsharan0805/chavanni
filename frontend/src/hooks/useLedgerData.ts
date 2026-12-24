@@ -309,14 +309,24 @@ export function useLedgerData({
   const [tabErrorState, setTabErrorState] = useState<{ key: string; message: string } | null>(null);
   const [dataEpoch, setDataEpoch] = useState(0);
   const [loadedTabs, setLoadedTabs] = useState<Partial<Record<NavTab, boolean>>>({});
+  const [loadedEpochs, setLoadedEpochs] = useState<Partial<Record<NavTab, number>>>({});
   const [loadedScopes, setLoadedScopes] = useState<Partial<Record<NavTab, string>>>({});
+  const [retainedTab, setRetainedTab] = useState<{
+    tab: NavTab;
+    epoch: number;
+    scope: string;
+  } | null>(null);
 
   const epochRef = useRef(0);
+  const loadedEpochsRef = useRef<Partial<Record<NavTab, number>>>({});
+  const loadedScopesRef = useRef<Partial<Record<NavTab, string>>>({});
+  const retainedTabRef = useRef<{ tab: NavTab; epoch: number; scope: string } | null>(null);
   const metaEpochRef = useRef(-1);
   const metaRef = useRef<MetaResponse | null>(null);
   const dataModeRef = useRef(dataMode);
   dataModeRef.current = dataMode;
   const ledgerVersionRef = useRef<string | null>(null);
+  const pluginsVersionRef = useRef<string | null>(null);
   const cacheRef = useRef<Map<string, CacheEntry>>(new Map());
   const cacheUnitsRef = useRef(0);
   const resetDataRef = useRef<() => void>(() => {});
@@ -342,7 +352,6 @@ export function useLedgerData({
   const answeredRequestRef = useRef<Map<string, number>>(new Map());
   const healthPromiseRef = useRef<Map<string, Promise<DataHealthResponse>>>(new Map());
   const healthAbortRef = useRef<AbortController | null>(null);
-  const liveHealthKeyRef = useRef("");
   const healthLatestRef = useRef<LatestOnly<DataHealthResponse>>(createLatestOnly(() => {}));
   const activeLoadCountRef = useRef(0);
   const activeTabRef = useRef(tab);
@@ -391,7 +400,8 @@ export function useLedgerData({
   }, []);
 
   const applyPayload = useCallback(
-    (targetTab: NavTab, payload: TabPayload, scope: string) => {
+    (targetTab: NavTab, payload: TabPayload, scope: string, epoch: number) => {
+      if (epoch !== epochRef.current) return;
       switch (payload.tab) {
         case "overview":
           setOverview(payload.data);
@@ -434,6 +444,17 @@ export function useLedgerData({
           setRecoveryKeyStatus(payload.recoveryKeyStatus);
           break;
       }
+      loadedEpochsRef.current =
+        loadedEpochsRef.current[targetTab] === epoch
+          ? loadedEpochsRef.current
+          : { ...loadedEpochsRef.current, [targetTab]: epoch };
+      loadedScopesRef.current =
+        loadedScopesRef.current[targetTab] === scope
+          ? loadedScopesRef.current
+          : { ...loadedScopesRef.current, [targetTab]: scope };
+      setLoadedEpochs((prev) =>
+        prev[targetTab] === epoch ? prev : { ...prev, [targetTab]: epoch }
+      );
       setLoadedScopes((prev) => (prev[targetTab] === scope ? prev : { ...prev, [targetTab]: scope }));
       setLoadedTabs((prev) => (prev[targetTab] ? prev : { ...prev, [targetTab]: true }));
     },
@@ -445,9 +466,6 @@ export function useLedgerData({
     [selectedPan, selectedBucket]
   );
 
-  // The scope/epoch this render is showing; a response for any other key is stale even if the
-  // next effect has not started its request yet.
-  liveHealthKeyRef.current = `${dataMode}|${dataEpoch}|${scopeQs()}`;
   const liveScopeRef = useRef(scopeQs());
   liveScopeRef.current = scopeQs();
   const liveContextRef = useRef({
@@ -462,12 +480,17 @@ export function useLedgerData({
   // the page and badge; older in-flight ones are aborted and their late answers are ignored.
   const loadHealth = useCallback(
     async (epoch: number): Promise<DataHealthResponse> => {
+      if (epoch !== epochRef.current || dataMode !== dataModeRef.current) {
+        const err = new Error("Aborted");
+        err.name = "AbortError";
+        throw err;
+      }
       const qs = scopeQs();
       const key = ledgerCacheKey(dataMode, "health", qs, "", "");
       const cached = cacheGet(key);
-      if (cached && cached.payload.tab === "health") {
-        applyPayload("health", cached.payload, qs);
-        if (cached.epoch === epoch) return cached.payload.data;
+      if (cached && cached.payload.tab === "health" && cached.epoch === epoch) {
+        applyPayload("health", cached.payload, qs, epoch);
+        return cached.payload.data;
       }
       const promiseKey = `${key}|${epoch}`;
       let p = healthPromiseRef.current.get(promiseKey);
@@ -483,14 +506,19 @@ export function useLedgerData({
         );
         p = accepted
           .then((data) => {
-            if (data === null || `${dataMode}|${epoch}|${qs}` !== liveHealthKeyRef.current) {
+            if (
+              data === null ||
+              epoch !== epochRef.current ||
+              dataMode !== dataModeRef.current ||
+              qs !== liveScopeRef.current
+            ) {
               const err = new Error("Aborted");
               err.name = "AbortError";
               throw err;
             }
             const payload: TabPayload = { tab: "health", data };
             cacheStore(key, payload, epoch);
-            applyPayload("health", payload, qs);
+            applyPayload("health", payload, qs, epoch);
             return data;
           })
           .finally(() => {
@@ -549,9 +577,9 @@ export function useLedgerData({
 
       const cached = key ? cacheGet(key) : undefined;
       const cachedFresh = Boolean(cached && cached.epoch === epoch);
-      if (cached) {
-        applyPayload(targetTab, cached.payload, scope);
-        if (cachedFresh && metaRef.current && metaEpochRef.current === epoch) {
+      if (cachedFresh && cached) {
+        applyPayload(targetTab, cached.payload, scope, epoch);
+        if (metaRef.current && metaEpochRef.current === epoch) {
           if (targetTab === activeTabRef.current) setTabErrorState(null);
           return;
         }
@@ -628,6 +656,7 @@ export function useLedgerData({
             metaRef.current = m;
             metaEpochRef.current = epoch;
             if (m.ledger_version) ledgerVersionRef.current = m.ledger_version;
+            if (m.plugins_version) pluginsVersionRef.current = m.plugins_version;
             setMeta(m);
           }
 
@@ -641,13 +670,11 @@ export function useLedgerData({
               key = finalKey;
               requestKey = finalKey;
               const cachedTax = cacheGet(finalKey);
-              if (cachedTax) {
-                applyPayload("tax", cachedTax.payload, scope);
-                if (cachedTax.epoch === epoch) {
-                  markAnswered();
-                  if (targetTab === activeTabRef.current) setTabErrorState(null);
-                  return;
-                }
+              if (cachedTax && cachedTax.epoch === epoch) {
+                applyPayload("tax", cachedTax.payload, scope, epoch);
+                markAnswered();
+                if (targetTab === activeTabRef.current) setTabErrorState(null);
+                return;
               }
               const pending = prefetchInflightRef.current.get(finalKey);
               joinedPrefetch =
@@ -660,7 +687,7 @@ export function useLedgerData({
           if (cachedFresh) {
             const fresh = key ? cacheRef.current.get(key) : undefined;
             if (fresh && fresh.epoch === epoch) {
-              applyPayload(targetTab, fresh.payload, scope);
+              applyPayload(targetTab, fresh.payload, scope, epoch);
               markAnswered();
               if (targetTab === activeTabRef.current) setTabErrorState(null);
               return;
@@ -704,7 +731,7 @@ export function useLedgerData({
             if (signal?.aborted || !canApply()) return;
           }
           cacheStore(key, payload, epoch);
-          applyPayload(targetTab, payload, scope);
+          applyPayload(targetTab, payload, scope, epoch);
 
           markAnswered();
           if (targetTab === activeTabRef.current) setTabErrorState(null);
@@ -1037,24 +1064,96 @@ export function useLedgerData({
   }, [cancelPanPrefetch]);
 
   const refreshData = useCallback(async () => {
-    const nextEpoch = epochRef.current + 1;
+    const activeTab = activeTabRef.current;
+    const activeScope = liveScopeRef.current;
+    const activeKey = liveActiveKeyRef.current;
+    const prevEpoch = epochRef.current;
+    const prevEntry = activeKey ? cacheRef.current.get(activeKey) : undefined;
+    const wasRetainedAtPrevEpoch = Boolean(
+      retainedTabRef.current &&
+        retainedTabRef.current.tab === activeTab &&
+        retainedTabRef.current.epoch === prevEpoch &&
+        (activeTab === "inbox" ||
+          activeTab === "settings" ||
+          retainedTabRef.current.scope === activeScope)
+    );
+    // Keep the currently active tab mounted across a refresh/retry when it already loaded at
+    // prevEpoch (even if its last loaded scope differs because a scope switch failed and the user
+    // clicked "Try again" — tabDataStaleForChoice still marks the old scope stale while preserving
+    // local page state like the Open lots sub-tab). Tabs only loaded at an older epoch (< prevEpoch)
+    // are never retained.
+    const hadActiveData =
+      loadedEpochsRef.current[activeTab] === prevEpoch ||
+      Boolean(prevEntry && prevEntry.epoch === prevEpoch) ||
+      wasRetainedAtPrevEpoch;
+    // Only retain the tab that is both currently active and being refreshed from valid prevEpoch
+    // data. If the user navigated away before an async write finished (or the tab had not finished
+    // loading prevEpoch yet), do not retain stale data from an older epoch.
+    const shouldRetain = activeTab === tab && hadActiveData;
+    if (
+      shouldRetain &&
+      prevEntry &&
+      prevEntry.epoch === prevEpoch &&
+      loadedEpochsRef.current[activeTab] !== prevEpoch
+    ) {
+      applyPayload(activeTab, prevEntry.payload, tabScope(activeTab, activeScope), prevEpoch);
+    }
+
+    const nextEpoch = prevEpoch + 1;
     epochRef.current = nextEpoch;
+    // Invalidate all cached payloads and pending health/prefetch requests from older epochs so
+    // navigating to another tab never flashes stale data while the new epoch loads.
+    cacheRef.current.clear();
+    cacheUnitsRef.current = 0;
+    prefetchAbortRef.current?.abort();
+    prefetchAbortRef.current = null;
+    idlePrefetchKeyRef.current = null;
+    hoverPrefetchRef.current.forEach((controller) => {
+      controller.abort();
+      activeControllersRef.current.delete(controller);
+    });
+    hoverPrefetchRef.current.clear();
+    if (panPrefetchRef.current) {
+      panPrefetchRef.current.controller.abort();
+      activeControllersRef.current.delete(panPrefetchRef.current.controller);
+      panPrefetchRef.current = null;
+    }
+    prefetchInflightRef.current.forEach((entry) => {
+      entry.controller.abort();
+      activeControllersRef.current.delete(entry.controller);
+    });
+    prefetchInflightRef.current.clear();
+    healthLatestRef.current.cancel();
+    healthAbortRef.current?.abort();
+    healthAbortRef.current = null;
+    healthPromiseRef.current.clear();
+
+    const nextRetained = shouldRetain
+      ? { tab: activeTab, epoch: nextEpoch, scope: activeScope }
+      : null;
+    retainedTabRef.current = nextRetained;
+    setRetainedTab(nextRetained);
     setDataEpoch(nextEpoch);
-    await fetchForTab(tab, nextEpoch);
+    if (activeTab === tab) {
+      await fetchForTab(tab, nextEpoch);
+    }
     // A local write changed the server ledger too; remember its new token so the next poll does
     // not trigger a duplicate revalidation of the page we just refreshed.
-    void apiJson<{ data_mode: string; ledger_version?: string }>("/api/data-mode")
+    void apiJson<{ data_mode: string; ledger_version?: string; plugins_version?: string }>("/api/data-mode")
       .then((res) => {
         if (res.ledger_version) ledgerVersionRef.current = res.ledger_version;
+        if (res.plugins_version) pluginsVersionRef.current = res.plugins_version;
       })
       .catch(() => {
         // The next poll will catch up; a failed version refresh must not affect the page.
       });
-  }, [fetchForTab, tab]);
+  }, [fetchForTab, tab, applyPayload]);
 
   const refreshAfterWrite = useCallback(async () => {
     await refreshData();
-    void fetchForTab("overview", epochRef.current);
+    if (activeTabRef.current !== "overview") {
+      void fetchForTab("overview", epochRef.current);
+    }
   }, [refreshData, fetchForTab]);
 
   const noteLedgerVersion = useCallback(
@@ -1068,6 +1167,21 @@ export function useLedgerData({
       ledgerVersionRef.current = version;
       // Another tab, MCP or a scheduled job changed the ledger: mark every cached scope stale
       // and revalidate the open page (and the overview badge data).
+      void refreshAfterWrite();
+    },
+    [refreshAfterWrite]
+  );
+
+  const notePluginsVersion = useCallback(
+    (version: string | null | undefined) => {
+      if (!version) return;
+      if (pluginsVersionRef.current === null) {
+        pluginsVersionRef.current = version;
+        return;
+      }
+      if (pluginsVersionRef.current === version) return;
+      pluginsVersionRef.current = version;
+      // Scheduled or background plugin runs updated state/cards: revalidate open Overview & Data Health.
       void refreshAfterWrite();
     },
     [refreshAfterWrite]
@@ -1115,6 +1229,7 @@ export function useLedgerData({
     metaEpochRef.current = -1;
     metaRef.current = null;
     ledgerVersionRef.current = null;
+    pluginsVersionRef.current = null;
     cacheRef.current.clear();
     cacheUnitsRef.current = 0;
     prefetchAbortRef.current = null;
@@ -1130,6 +1245,11 @@ export function useLedgerData({
     healthAbortRef.current = null;
     healthPromiseRef.current.clear();
     setDataEpoch(nextEpoch);
+    loadedEpochsRef.current = {};
+    loadedScopesRef.current = {};
+    retainedTabRef.current = null;
+    setLoadedEpochs({});
+    setRetainedTab(null);
     setLoadedTabs({});
     setLoadedScopes({});
     setTabLoading(false);
@@ -1165,26 +1285,83 @@ export function useLedgerData({
   const effectiveFy = selectedFy || meta?.current_fy || currentFyIst();
   const modeChanged = stateDataMode !== dataMode;
   const currentKey = ledgerCacheKey(dataMode, tab, currentQscope, selectedPeriod, effectiveFy);
-  const activeEntry = modeChanged ? undefined : cacheRef.current.get(currentKey);
+  const rawActiveEntry = modeChanged ? undefined : cacheRef.current.get(currentKey);
+  const activeEntry =
+    rawActiveEntry && rawActiveEntry.epoch === dataEpoch ? rawActiveEntry : undefined;
   const activePayload = activeEntry?.payload;
+  const healthKey = ledgerCacheKey(dataMode, "health", currentQscope, "", "");
+  const rawHealthEntry = modeChanged ? undefined : cacheRef.current.get(healthKey);
+  const healthEntry =
+    rawHealthEntry && rawHealthEntry.epoch === dataEpoch ? rawHealthEntry : undefined;
+  const isTabRetained = (t: NavTab) =>
+    !modeChanged &&
+    retainedTab !== null &&
+    retainedTab.tab === t &&
+    retainedTab.epoch === dataEpoch &&
+    (t === "inbox" || t === "settings" || retainedTab.scope === currentQscope);
+  const isTabFreshForEpoch = (t: NavTab) => {
+    if (modeChanged) return false;
+    if (t === tab && activeEntry !== undefined) return true;
+    if (t === "health" && healthEntry !== undefined) return true;
+    return loadedEpochs[t] === dataEpoch;
+  };
+  const isTabVisibleForEpoch = (t: NavTab) =>
+    isTabFreshForEpoch(t) || isTabRetained(t);
+
+  useEffect(() => {
+    if (!retainedTab) return;
+    const tabMatches = retainedTab.tab === tab;
+    const scopeMatches =
+      tab === "inbox" || tab === "settings" || retainedTab.scope === currentQscope;
+    const epochMatches = retainedTab.epoch === dataEpoch;
+    const alreadyFresh = loadedEpochs[tab] === dataEpoch;
+    if (!tabMatches || !scopeMatches || !epochMatches || alreadyFresh) {
+      retainedTabRef.current = null;
+      setRetainedTab(null);
+    }
+  }, [retainedTab, tab, currentQscope, dataEpoch, loadedEpochs]);
+
   const loadedScope = modeChanged
     ? null
     : activePayload
     ? tab === "inbox" || tab === "settings"
       ? ""
       : currentQscope
-    : loadedScopes[tab] !== undefined
+    : isTabVisibleForEpoch(tab) && loadedScopes[tab] !== undefined
     ? loadedScopes[tab]!
     : null;
   // When the person or scope changed, old figures must never stand under the new scope.
   // Period/FY changes keep the page (marked as earlier choice if that load fails) so controls
   // such as the Tax year and person pickers stay usable while the new answer loads.
   const scopedTab = tab !== "inbox" && tab !== "settings";
-  const effectiveLoadedTabs = modeChanged
+  const effectiveLoadedTabs: Partial<Record<NavTab, boolean>> = modeChanged
     ? {}
-    : activePayload && !loadedTabs[tab]
-    ? { ...loadedTabs, [tab]: true }
-    : loadedTabs;
+    : {
+        overview:
+          (Boolean(loadedTabs.overview) || (tab === "overview" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("overview"),
+        holdings:
+          (Boolean(loadedTabs.holdings) || (tab === "holdings" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("holdings"),
+        health:
+          (Boolean(loadedTabs.health) || Boolean(healthEntry)) &&
+          isTabVisibleForEpoch("health"),
+        tax:
+          (Boolean(loadedTabs.tax) || (tab === "tax" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("tax"),
+        reconcile:
+          (Boolean(loadedTabs.reconcile) || (tab === "reconcile" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("reconcile"),
+        overlap:
+          (Boolean(loadedTabs.overlap) || (tab === "overlap" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("overlap"),
+        inbox:
+          (Boolean(loadedTabs.inbox) || (tab === "inbox" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("inbox"),
+        settings:
+          (Boolean(loadedTabs.settings) || (tab === "settings" && Boolean(activePayload))) &&
+          isTabVisibleForEpoch("settings"),
+      };
   const tabDataStaleForChoice =
     scopedTab &&
     effectiveLoadedTabs[tab] === true &&
@@ -1380,36 +1557,41 @@ export function useLedgerData({
     backgroundPrefetchAllowed,
   ]);
 
-  const healthKey = ledgerCacheKey(dataMode, "health", currentQscope, "", "");
-  const healthEntry = cacheRef.current.get(healthKey);
   const shownHealth = modeChanged
     ? null
     : healthEntry?.payload.tab === "health"
     ? healthEntry.payload.data
-    : tab === "health" || loadedScopes.health === currentQscope
+    : isTabVisibleForEpoch("health") && (tab === "health" || loadedScopes.health === currentQscope)
     ? dataHealth
     : null;
-  let shownOverview = overview;
-  let shownHoldings = holdings;
-  let shownLots = lots;
-  let shownEvents = events;
-  let shownUnmatchedSales = unmatchedSales;
-  let shownHoldingsSummary = holdingsSummary;
-  let shownGains = gains;
-  let shownHarvest = harvest;
-  let shownIncome = income;
-  let shownTaxLabels = taxLabels;
-  let shownReconcileRows = reconcileRows;
-  let shownDoubleCounts = doubleCounts;
-  let shownLookThrough = lookThrough;
-  let shownImports = imports;
-  let shownJobs = jobs;
-  let shownSettingsSummary = settingsSummary;
-  let shownMcpTokens = mcpTokens;
-  let shownPasskeys = passkeys;
-  let shownSessions = sessions;
-  let shownRecoveryKeyStatus = recoveryKeyStatus;
-  let shownSecretNames = secretNames;
+  const overviewVisible = isTabVisibleForEpoch("overview");
+  const holdingsVisible = isTabVisibleForEpoch("holdings");
+  const taxVisible = isTabVisibleForEpoch("tax");
+  const reconcileVisible = isTabVisibleForEpoch("reconcile");
+  const overlapVisible = isTabVisibleForEpoch("overlap");
+  const inboxVisible = isTabVisibleForEpoch("inbox");
+  const settingsVisible = isTabVisibleForEpoch("settings");
+  let shownOverview = overviewVisible ? overview : null;
+  let shownHoldings = holdingsVisible ? holdings : [];
+  let shownLots = holdingsVisible ? lots : [];
+  let shownEvents = holdingsVisible ? events : [];
+  let shownUnmatchedSales = holdingsVisible ? unmatchedSales : [];
+  let shownHoldingsSummary = holdingsVisible ? holdingsSummary : null;
+  let shownGains = taxVisible ? gains : null;
+  let shownHarvest = taxVisible ? harvest : null;
+  let shownIncome = taxVisible ? income : null;
+  let shownTaxLabels = taxVisible ? taxLabels : null;
+  let shownReconcileRows = reconcileVisible ? reconcileRows : [];
+  let shownDoubleCounts = reconcileVisible ? doubleCounts : [];
+  let shownLookThrough = overlapVisible ? lookThrough : null;
+  let shownImports = inboxVisible ? imports : [];
+  let shownJobs = inboxVisible || settingsVisible ? jobs : [];
+  let shownSettingsSummary = inboxVisible || settingsVisible ? settingsSummary : null;
+  let shownMcpTokens = settingsVisible ? mcpTokens : [];
+  let shownPasskeys = settingsVisible ? passkeys : [];
+  let shownSessions = settingsVisible ? sessions : [];
+  let shownRecoveryKeyStatus = settingsVisible ? recoveryKeyStatus : null;
+  let shownSecretNames = settingsVisible ? secretNames : [];
   if (activePayload) {
     switch (activePayload.tab) {
       case "overview":
@@ -1512,6 +1694,7 @@ export function useLedgerData({
     refreshData,
     refreshAfterWrite,
     noteLedgerVersion,
+    notePluginsVersion,
     fetchTab: fetchForTab,
     prefetchBucket,
     cancelBucketPrefetch,

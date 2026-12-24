@@ -31,7 +31,7 @@ describe("OverviewOnboarding", () => {
       screen.getByRole("heading", { name: "Protect your data with a second backup folder" })
     ).toBeTruthy();
     expect(screen.getByText(/iCloud Drive, Dropbox, or an external drive/i)).toBeTruthy();
-    expect(screen.getByText(/encrypted full backup/i)).toBeTruthy();
+    expect(screen.getByText(/Set a passphrase for that folder/i)).toBeTruthy();
 
     const btn = screen.getByRole("button", { name: /Set up backup folder/i });
     fireEvent.click(btn);

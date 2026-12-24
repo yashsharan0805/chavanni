@@ -1144,6 +1144,7 @@ describe("a batch that meets an outdated preview", () => {
     has_broker_trades: true,
     question_prompt:
       "Answer: choose Add or Skip for the unmatched depository rows of HDFC Bank Ltd (******234F): this file adds 3 units.",
+    add_keeps_cost: false,
     suggested_answer: null,
   };
 
@@ -1451,5 +1452,439 @@ describe("a file already imported in another tab", () => {
     expect(hook.result.current.commitResult).toBe(
       "This file was already imported; nothing was added."
     );
+  });
+});
+
+describe("refresh scheduling stays atomic and preserves choices", () => {
+  function panPreview(detected: string | null = null): ImportPreviewResponse {
+    const p = previewOf(detected);
+    Object.assign(p.unconfirmed_accounts[0], {
+      pan_required: true,
+      pan_required_message: "Choose a PAN for Manual · ACC-1.",
+    });
+    return p;
+  }
+
+  it("drops a queued PAN refresh after a newer edit instead of stamping it with the new version", async () => {
+    const pending: Array<{ pan: string; resolve: (res: ImportPreviewResponse) => void }> = [];
+    const onPreview = vi.fn((form: FormData) => {
+      const confs = JSON.parse(String(form.get("pan_confirmations") ?? "{}"));
+      return new Promise<ImportPreviewResponse>((resolve) => {
+        pending.push({ pan: confs[KEY] ?? "", resolve });
+      });
+    });
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "made-up.csv")]));
+    const opening = hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent);
+    expect(pending.length).toBe(1);
+    pending[0].resolve(panPreview());
+    await act(async () => { await opening; });
+    expect(hook.result.current.previewReady).toBe(true);
+
+    let first: Promise<void>;
+    let second: Promise<void>;
+    act(() => {
+      const a = hook.result.current.choosePan(KEY, ASHA);
+      first = hook.result.current.repreviewWithPanMap(a);
+    });
+    expect(pending.length).toBe(2);
+    expect(pending[1].pan).toBe(ASHA);
+    act(() => {
+      const b = hook.result.current.choosePan(KEY, RAVI);
+      second = hook.result.current.repreviewWithPanMap(b);
+    });
+    // Type a newer value without scheduling it (as while a custom PAN is incomplete).
+    act(() => { hook.result.current.choosePan(KEY, "ABCDE"); });
+    pending[1].resolve(panPreview());
+    await act(async () => {
+      await first;
+      await second;
+    });
+    // B (RAVI) must never run or acquire the newer version's number.
+    expect(pending.length).toBe(2);
+    expect(hook.result.current.batchItems[0].previewVersion).toBe(2);
+    expect(hook.result.current.previewReady).toBe(false);
+    expect(hook.result.current.previewing).toBe(false);
+  });
+
+  it("refreshes when a custom PAN becomes valid and dedupes the following blur", async () => {
+    const onPreview = vi.fn(async (_form: FormData) => panPreview());
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "made-up.csv")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    expect(onPreview).toHaveBeenCalledTimes(1);
+
+    act(() => { hook.result.current.handleCustomPanChange(KEY, "ABCDE"); });
+    expect(onPreview).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.missingPoints[0]).toContain("valid PAN");
+
+    act(() => { hook.result.current.handleCustomPanChange(KEY, ASHA); });
+    await vi.waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(hook.result.current.previewReady).toBe(true));
+    const form = onPreview.mock.calls[1][0];
+    expect(JSON.parse(String(form.get("pan_confirmations")))).toEqual({ [KEY]: ASHA });
+
+    await act(async () => { await hook.result.current.refreshPanInput(KEY); });
+    expect(onPreview).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.previewReady).toBe(true);
+  });
+
+  it("preserves entered PANs and links when the top Preview button refreshes an existing batch", async () => {
+    const onPreview = vi.fn(async (_form: FormData) => panPreview());
+    const onCommit = vi.fn(async () => ({
+      inserted_events: 1,
+      skipped_duplicates: 0,
+      inserted_snapshots: 0,
+    }));
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit,
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "made-up.csv")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    act(() => {
+      hook.result.current.handleCustomPanChange(KEY, ASHA);
+    });
+    await vi.waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(hook.result.current.previewReady).toBe(true));
+
+    await act(async () => {
+      await hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent);
+    });
+    expect(onPreview).toHaveBeenCalledTimes(3);
+    const form = onPreview.mock.calls[2][0];
+    expect(JSON.parse(String(form.get("pan_confirmations")))).toEqual({ [KEY]: ASHA });
+    expect(hook.result.current.panMap[KEY]).toBe(ASHA);
+    expect(hook.result.current.previewReady).toBe(true);
+  });
+
+  it("uses a changed format override for a fresh parser instead of reusing a manual mapping", async () => {
+    const onPreview = vi.fn(async (form: FormData) => {
+      const kind = String(form.get("source_kind") ?? "");
+      const mapping = form.get("mapping");
+      if (mapping) {
+        return {
+          ...panPreview(),
+          source_kind: "column_mapping",
+          column_mapping: JSON.parse(String(mapping)),
+        } as ImportPreviewResponse;
+      }
+      return { ...panPreview(), source_kind: kind || "chavanni_csv" } as ImportPreviewResponse;
+    });
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "made-up.csv")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    const id = hook.result.current.batchItems[0].id;
+    await act(async () => {
+      await hook.result.current.previewWithMapping(id, { kind: "shares_etf", account_name: "Manual" });
+    });
+    expect(hook.result.current.batchItems[0].mapping).toBeTruthy();
+    onPreview.mockClear();
+    act(() => { hook.result.current.setSourceKind("chavanni_csv"); });
+    await act(async () => { await hook.result.current.refreshPreview(); });
+    const form = onPreview.mock.calls[0][0];
+    expect(form.get("source_kind")).toBe("chavanni_csv");
+    expect(form.get("mapping")).toBeNull();
+    expect(hook.result.current.batchItems[0].mappingSource).toBeNull();
+    expect(hook.result.current.previewReady).toBe(true);
+  });
+
+  it("retries an initially unreadable file with the corrected password, recipe provenance, and discovered PAN", async () => {
+    let attempts = 0;
+    const recipePreview = () => {
+      const p = panPreview();
+      p.unconfirmed_accounts = [
+        {
+          ...p.unconfirmed_accounts[0],
+          existing_pan: ASHA,
+        },
+      ] as ImportPreviewResponse["unconfirmed_accounts"];
+      return {
+        ...p,
+        source_kind: "column_mapping",
+        column_mapping: { kind: "shares_etf", account_name: "Manual" },
+        recipe: {
+          id: "r1",
+          name: "Recipe One",
+          broker: "Broker",
+          report_name: "Report",
+          status: "confirmed",
+          source: "bundled",
+        },
+      } as unknown as ImportPreviewResponse;
+    };
+    const onPreview = vi.fn(async (form: FormData) => {
+      attempts += 1;
+      if (attempts === 1) throw new ApiError(400, "Incorrect password", "Incorrect password", {});
+      expect(form.get("password")).toBe("secret");
+      if (attempts === 2) {
+        expect(form.get("recipe_id")).toBeNull();
+        expect(form.get("mapping")).toBeNull();
+        expect(form.get("pan_confirmations")).toBeNull();
+      } else if (attempts === 3) {
+        // The discovered PAN is sent in the same refresh with the discovered recipe, not mapping.
+        expect(form.get("recipe_id")).toBe("r1");
+        expect(form.get("mapping")).toBeNull();
+        expect(JSON.parse(String(form.get("pan_confirmations")))).toEqual({ [KEY]: ASHA });
+      } else {
+        expect(form.get("recipe_id")).toBe("r1");
+        expect(form.get("mapping")).toBeNull();
+        expect(JSON.parse(String(form.get("pan_confirmations")))).toEqual({ [KEY]: RAVI });
+      }
+      return recipePreview();
+    });
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "locked.pdf")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    expect(hook.result.current.failedPreviewCount).toBe(1);
+    expect(hook.result.current.expandedIds[hook.result.current.batchItems[0].id]).toBe(true);
+    act(() => { hook.result.current.setPassword("secret"); });
+    await act(async () => { await hook.result.current.refreshPreview(); });
+    expect(attempts).toBe(3);
+    expect(hook.result.current.failedPreviewCount).toBe(0);
+    expect(hook.result.current.batchItems[0].preview).not.toBeNull();
+    expect(hook.result.current.batchItems[0].mappingSource).toBe("recipe");
+    expect(hook.result.current.batchItems[0].recipeId).toBe("r1");
+    expect(hook.result.current.batchItems[0].mapping).toBeNull();
+    expect(hook.result.current.panMap[KEY]).toBe(ASHA);
+    expect(hook.result.current.missingPoints).toEqual([]);
+
+    // A following PAN refresh keeps recipe_id rather than sending the old column mapping.
+    act(() => { hook.result.current.handleCustomPanChange(KEY, RAVI); });
+    await vi.waitFor(() => expect(onPreview).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(hook.result.current.previewing).toBe(false));
+    const panForm = onPreview.mock.calls[3][0];
+    expect(String(panForm.get("recipe_id"))).toBe("r1");
+    expect(panForm.get("mapping")).toBeNull();
+    expect(hook.result.current.previewReady).toBe(true);
+    expect(hook.result.current.batchItems[0].error).toBeNull();
+  });
+
+  it("re-previews when a format change removes a linked account from the response", async () => {
+    const KEY2 = "demat:Manual:ACC-2";
+    function twoAccounts() {
+      const p = previewOf(null);
+      p.unconfirmed_accounts = [
+        ...p.unconfirmed_accounts,
+        {
+          account_key: KEY2,
+          institution: "Manual",
+          external_id: "ACC-2",
+          detected_pan: null,
+        },
+      ] as ImportPreviewResponse["unconfirmed_accounts"];
+      return p;
+    }
+    const onPreview = vi.fn(async (form: FormData) => {
+      if (String(form.get("source_kind") ?? "") === "chavanni_csv") {
+        const p = previewOf(null);
+        p.unconfirmed_accounts = [
+          { ...p.unconfirmed_accounts[0], account_key: KEY2, external_id: "ACC-2" },
+        ] as ImportPreviewResponse["unconfirmed_accounts"];
+        return p;
+      }
+      return twoAccounts();
+    });
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "two.csv")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    await act(async () => hook.result.current.linkAccount(KEY, { id: 7, owner_pan: ASHA }));
+    await act(async () => hook.result.current.linkAccount(KEY2, { id: 8, owner_pan: ASHA }));
+    expect(hook.result.current.accountOverrides).toEqual({ [KEY]: 7, [KEY2]: 8 });
+    onPreview.mockClear();
+
+    act(() => { hook.result.current.setSourceKind("chavanni_csv"); });
+    await act(async () => { await hook.result.current.refreshPreview(); });
+    expect(onPreview).toHaveBeenCalledTimes(2);
+    const firstLinks = JSON.parse(
+      String(onPreview.mock.calls[0][0].get("account_overrides") ?? "{}")
+    );
+    const secondLinks = JSON.parse(
+      String(onPreview.mock.calls[1][0].get("account_overrides") ?? "{}")
+    );
+    expect(firstLinks).toEqual({ [KEY]: 7, [KEY2]: 8 });
+    // After the format change drops ACC-2, the preview is refreshed with exactly the one link.
+    expect(secondLinks).toEqual({ [KEY2]: 8 });
+    expect(hook.result.current.previewReady).toBe(true);
+    expect(hook.result.current.batchItems[0].error).toBeNull();
+  });
+
+  it("uses a recipe discovered on retry after switching from a forced format to Auto-detect", async () => {
+    const discovered = () => {
+      const p = panPreview();
+      p.unconfirmed_accounts = [
+        {
+          ...p.unconfirmed_accounts[0],
+          detected_pan: ASHA,
+          existing_pan: ASHA,
+        },
+      ] as ImportPreviewResponse["unconfirmed_accounts"];
+      return {
+        ...p,
+        source_kind: "column_mapping",
+        column_mapping: { kind: "shares_etf", account_name: "Manual" },
+        recipe: {
+          id: "r1",
+          name: "Recipe One",
+          broker: "Broker",
+          report_name: "Report",
+          status: "confirmed",
+          source: "bundled",
+        },
+      } as unknown as ImportPreviewResponse;
+    };
+    let calls = 0;
+    const onPreview = vi.fn(async (form: FormData) => {
+      calls += 1;
+      if (calls === 1) return panPreview();
+      if (calls === 2) {
+        expect(form.get("source_kind")).toBeNull();
+        expect(form.get("recipe_id")).toBeNull();
+        expect(form.get("mapping")).toBeNull();
+        return discovered();
+      }
+      expect(form.get("recipe_id")).toBe("r1");
+      expect(form.get("mapping")).toBeNull();
+      expect(JSON.parse(String(form.get("pan_confirmations")))).toEqual({ [KEY]: ASHA });
+      return discovered();
+    });
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "forced.csv")]));
+    act(() => { hook.result.current.setSourceKind("chavanni_csv"); });
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    expect(hook.result.current.batchItems[0].lastSourceKind).toBe("chavanni_csv");
+    act(() => { hook.result.current.setSourceKind(""); });
+    await act(async () => { await hook.result.current.refreshPreview(); });
+    expect(calls).toBe(3);
+    expect(hook.result.current.previewReady).toBe(true);
+    expect(hook.result.current.batchItems[0].error).toBeNull();
+    expect(hook.result.current.batchItems[0].mappingSource).toBe("recipe");
+    expect(hook.result.current.batchItems[0].recipeId).toBe("r1");
+    expect(hook.result.current.batchItems[0].mapping).toBeNull();
+  });
+
+  it("blocks Commit when a same-version forced retry fails", async () => {
+    let calls = 0;
+    const onPreview = vi.fn(async (_form: FormData) => {
+      calls += 1;
+      if (calls === 3) throw new ApiError(502, "Retry failed", "Retry failed", {});
+      return panPreview();
+    });
+    const onCommit = vi.fn(async () => ({
+      inserted_events: 1,
+      skipped_duplicates: 0,
+      inserted_snapshots: 0,
+    }));
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit,
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "made-up.csv")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    act(() => { hook.result.current.handleCustomPanChange(KEY, ASHA); });
+    await vi.waitFor(() => expect(calls).toBe(2));
+    await vi.waitFor(() => expect(hook.result.current.previewReady).toBe(true));
+    expect(hook.result.current.batchItems[0].previewVersion).toBeGreaterThan(0);
+
+    await act(async () => { await hook.result.current.refreshPanInput(KEY, true); });
+    expect(calls).toBe(3);
+    expect(hook.result.current.batchItems[0].error).toBe("Retry failed");
+    expect(hook.result.current.hasOutdatedPreview).toBe(true);
+    expect(hook.result.current.previewReady).toBe(false);
+    await act(async () => hook.result.current.handleCommit());
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old preview stale on a failed refresh, expands the error, and recovers on Preview again", async () => {
+    let calls = 0;
+    const onPreview = vi.fn(async (_form: FormData) => {
+      calls += 1;
+      if (calls === 2) throw new ApiError(502, "Preview refresh failed", "Preview refresh failed", {});
+      return panPreview();
+    });
+    const hook = renderHook(() =>
+      useInboxImport({
+        onPreview,
+        onCommit: vi.fn(),
+        onBatchComplete: vi.fn(),
+        onRereadImport: vi.fn(),
+        pans,
+      } as unknown as Parameters<typeof useInboxImport>[0])
+    );
+    act(() => hook.result.current.addFiles([new File(["x"], "made-up.csv")]));
+    await act(async () => hook.result.current.handlePreview({ preventDefault: () => {} } as React.FormEvent));
+    const id = hook.result.current.batchItems[0].id;
+    act(() => { hook.result.current.handleCustomPanChange(KEY, ASHA); });
+    await vi.waitFor(() => expect(calls).toBe(2));
+    await vi.waitFor(() => expect(hook.result.current.previewing).toBe(false));
+    expect(hook.result.current.hasOutdatedPreview).toBe(true);
+    expect(hook.result.current.previewReady).toBe(false);
+    expect(hook.result.current.batchItems[0].preview).not.toBeNull();
+    expect(hook.result.current.batchItems[0].error).toBe("Preview refresh failed");
+    expect(hook.result.current.expandedIds[id]).toBe(true);
+
+    await act(async () => { await hook.result.current.refreshPreview(); });
+    expect(calls).toBe(3);
+    expect(hook.result.current.hasOutdatedPreview).toBe(false);
+    expect(hook.result.current.previewReady).toBe(true);
+    expect(hook.result.current.batchItems[0].error).toBeNull();
   });
 });

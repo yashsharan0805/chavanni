@@ -4,7 +4,7 @@ Chavanni is an end-of-day portfolio tracker and tax worksheet. It keeps an appen
 
 ## Navigation, scope and privacy
 
-- **Left rail:** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Imports, Reconcile; **Tax & System** — Tax, Settings. Counts and warning badges show items needing attention.
+- **Left rail:** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile; **Tax & System** — Tax, Settings. Counts and warning badges show items needing attention.
 - **Scope bar:** choose **Family** or one PAN, and a bucket (`All`, `MFs`, `Stocks`, `ETFs`, `NPS`, `Fixed/Gold`). The selection stays visible across pages.
 - **Privacy:** press `P` or use the privacy button to mask every rupee amount with fixed-width `₹ •••••` placeholders. PANs are always masked to `••••••XXXX`; an eye button reveals one PAN, while privacy mode hides all of them. NPS PRANs are masked the same way. Pickers show only labels and masked PANs.
 - **Keyboard:** `Ctrl/Cmd+K` opens the command palette, `/` filters the active table, `?` shows shortcuts, `Esc` closes panels and dialogs, and `g` + `o/h/d/t/i/r/l/s` jumps to a screen.
@@ -20,7 +20,7 @@ Supported files:
 - **CDSL Easi DPC9 and UDiFF CSV**
 - Universal **Chavanni CSV** and column-mapped CSV/Excel files
 
-In **Imports → Import statement**, preview files before anything is written. The preview groups rows as `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict`, and shows the account/PAN routing. Commit stays disabled until required answers are chosen.
+In **Inbox → Import**, preview files before anything is written. The preview groups rows as `+ New`, `= Duplicate`, `Already counted`, `≈ Settles existing broker trades`, `? Needs answer`, and `! Conflict`, and shows the account/PAN routing. Commit stays disabled until required answers are chosen.
 
 - **Passwords:** saved CAS passwords are encrypted locally and can unlock later files. PDFs and workbooks are parsed in a bounded child process, so a bad or oversized file returns a plain error without taking the server down.
 - **Duplicates and conflicts:** matching rows are detected across statements and files. Conflicts show old and new values; skipped conflict choices are remembered as "skipped before" on later imports.
@@ -28,7 +28,7 @@ In **Imports → Import statement**, preview files before anything is written. T
 - **Depository statements and broker trades:** CDSL/NSDL rows are matched to broker trades for the same PAN and instrument within five calendar days. Statement balances add only units not already explained; a balance adding zero units is not a purchase. A sale with no earlier purchase is not treated as a zero-cost gain — it is listed as needing a cost, date, price, or earlier purchase.
 - **Column matching:** map unknown CSV/Excel columns yourself. Saved mappings are reused when columns match.
 
-**Import history** lists committed imports and lets you review, reverse (undo) an import, and re-read a saved file after a parser fix. Undo replays the remaining imports and preserves edits, deletions, and manual entries; new unmatched disposal units need confirmation. Imports from older versions or sharing an instrument with another import may not be undoable.
+**Inbox → History** lists committed imports and lets you review, reverse (undo) an import, and re-read a saved file after a parser fix. Undo replays the remaining imports and preserves edits, deletions, and manual entries; new unmatched disposal units need confirmation. Imports from older versions or sharing an instrument with another import may not be undoable.
 
 Removing a holding from Holdings does not make a later file re-add it. Tick **Ignore in future CAS / broker imports** to keep skipping it; restore ignored instruments under **Settings → Sync & Backups → Ignored Instruments**. Undo every import holding those rows (or enter the transaction by hand) to bring a removed holding back.
 
@@ -69,7 +69,7 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 - **Quality** collects everything that makes a figure estimated, unknown, or incomplete: missing or stale prices, unknown cost or purchase date, statement mismatches, unverified demat/folio links, damaged or stale statements, feed problems, and backup issues. Each item states how many items and how much value are affected and links to the fix.
 - Figures share four quality states: `exact`, `estimated`, `unknown`, and `incomplete`. Unavailable values show `—`, never `₹0`. A statement value or date is never presented as a known cost or purchase date.
-- **Reconcile** compares statement balances with the replayed ledger at the statement date. Rows show `match`, `mismatch`, or `can't compare` (for example two demats with different dates or missing purchases). Before any statements exist it shows a neutral "Nothing checked yet".
+- **Reconcile** compares statement balances with the replayed ledger at the statement date. Rows show `match`, `mismatch`, or `can't compare` (for example two demats with different dates or missing purchases). Before any statements exist it shows a neutral "Nothing checked yet". A note appears when a broker marked as settling in a demat that isn't in Chavanni holds units that your only demat's statement may already include.
 
 ## Summary and look-through
 
@@ -81,7 +81,7 @@ If an entry, edit, or delete would leave a sale larger than the recorded holding
 
 The **Tax** screen is per person and financial year, with three tabs:
 
-- **Tax & Schedule 112A:** FIFO gains by section and rate (equity LTCG/STCG, specified funds, other assets) with grandfathering at 31 Jan 2018 and the 23 July 2024 rate split. Incomplete sales are listed separately with what is missing. The Schedule 112A CSV is downloadable from this tab.
+- **Realized gains:** FIFO gains by section and rate (equity LTCG/STCG, specified funds, other assets) with grandfathering at 31 Jan 2018 and the 23 July 2024 rate split. Incomplete sales are listed separately with what is missing. The Schedule 112A CSV is downloadable from this tab.
 - **Tax harvesting:** gain and loss options to discuss, with offsetting and exemption headroom. Restricted or unverified items say why. Nothing is written to the ledger until you record a sale.
 - **Dividends & Interest:** dividend and interest income by the five Form ITR-2 periods, including EPF/PPF interest rules and years not yet covered by a checked form.
 
@@ -94,8 +94,9 @@ See [Tax rules](tax-rules.md) and [Tax examples](tax-examples.md).
 ## Settings
 
 - **Family & PANs:** add or rename PANs, choose the primary PAN, manage account ownership, and link broker accounts to a demat or (per fund) to a folio, or mark them separate.
-- **Sync & Backups:** per-feed schedules and enable/disable controls, staleness thresholds (see [Configuration](operations.md#configuration-configtoml) for `config.toml` precedence), per-holding price lookups, backup and restore, second backup folder, encrypted full backup download, raw statement storage info, and ignored instruments.
-- **Security & Secrets:** passkeys, recovery key regeneration, active sessions, encrypted secrets (saved CAS passwords), and MCP tokens with expiry and optional PAN limits.
-- **MCP & AI Agents:** create and revoke MCP tokens and copy local stdio client configuration.
+- **Sync & Backups:** per-feed schedules and enable/disable controls, staleness thresholds (see [Configuration](operations.md#configuration-configtoml) for `config.toml` precedence), per-holding price lookups, backup and restore, second backup folder (with optional encryption), encrypted full backup download, whether to keep original statements, and ignored instruments.
+- **Security & Secrets:** passkeys, recovery key regeneration, active sessions, and encrypted secrets (saved CAS passwords).
+- **Connected apps & AI:** create, pause, and revoke scoped Bearer tokens (default 365-day expiry, optional PAN limits) for REST and MCP clients, configure opt-in CAS auto-apply, and copy local stdio client configuration.
+- **Extensions:** manage the built-in corporate-action proposer, bundled and custom broker recipes, and sandboxed WASM plugins.
 
-Appearance (light, dark, system) lives in the shell controls; see [Design language](design-language.md).
+**Appearance:** the Theme button in the top bar picks one of seven themes (Passbook, Graphite, Quartz, Glaze, Lime, Sodium, High contrast), and light, dark or system. The command palette has the same choices. The choice is kept in this browser; see [Design system](design-system.md#themes).

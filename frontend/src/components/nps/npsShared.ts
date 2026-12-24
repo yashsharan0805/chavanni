@@ -7,10 +7,6 @@ export type NpsHolding = NpsSummaryResponse["holdings"][number];
 export type NpsEvent = NpsSummaryResponse["events"][number];
 export type NpsPan = MetaResponse["pans"][number];
 
-export const field =
-  "mt-1 w-full px-2.5 py-1.5 rounded-[6px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12.5px]";
-export const labelCls = "text-[11.5px] font-semibold text-[var(--cv-ink-muted)]";
-
 export const todayIstDate = () => {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",

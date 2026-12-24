@@ -35,6 +35,7 @@ from chavanni.core.settings import create_mcp_token
 from chavanni.mcp.server import create_mcp_server
 from chavanni.web.app import create_app
 from chavanni.web.auth import create_session, session_cookie_name
+from chavanni.web.request_limits import request_limit
 
 ORIGIN = {"Origin": "https://localhost"}
 ACCEPT = {"Accept": "application/json, text/event-stream"}
@@ -635,10 +636,13 @@ def test_request_limits_refuse_before_body_and_count_streamed_bytes(tmp_path: Pa
     asyncio.run(run())
 
 
-def test_caddyfile_has_matching_body_limit_and_read_timeout() -> None:
-    text = Path("deploy/Caddyfile").read_text()
-    assert "request_body" in text and "max_size 54MB" in text
-    assert "read_body" in text
+def test_caddyfile_has_matching_body_limits_and_read_timeout() -> None:
+    text = " ".join(Path("deploy/Caddyfile").read_text().split())
+    restore = "/api/backup/restore/upload"
+    assert f"@restore path {restore} request_body @restore {{ max_size 513MiB }}" in text
+    assert f"@other not path {restore} request_body @other {{ max_size 54MB }}" in text
+    assert request_limit("POST", restore) == 513 * 1024 * 1024
+    assert "read_body 30m" in text
 
 
 # --------------------------------------------------------------------------------------

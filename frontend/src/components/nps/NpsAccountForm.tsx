@@ -1,8 +1,9 @@
-import { Plus } from "lucide-react";
+import { Plus } from "../ui/icons";
 import React, { useState } from "react";
 import { apiJson } from "../../lib/api";
 import { panOptionLabel } from "../../lib/pan";
-import { field, labelCls, type NpsPan } from "./npsShared";
+import { Button, Field, Input, Select, NativeSelect } from "../ui";
+import { type NpsPan } from "./npsShared";
 
 export interface NpsAccountFormProps {
   pans: NpsPan[];
@@ -42,42 +43,40 @@ export const NpsAccountForm: React.FC<NpsAccountFormProps> = ({
       }}
       className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end"
     >
-      <label className="block">
-        <span className={labelCls}>Owner PAN</span>
-        <select required value={pan} onChange={(e) => setPan(e.target.value)} className={field}>
+      <Field label="Owner PAN">
+        <NativeSelect required value={pan} onChange={(e) => setPan(e.target.value)}>
           <option value="">Select PAN…</option>
           {pans.map((p) => (
             <option key={p.pan_id} value={p.pan}>
               {panOptionLabel(p)}
             </option>
           ))}
-        </select>
-      </label>
-      <label className="block">
-        <span className={labelCls}>PRAN (12 characters)</span>
-        <input
+        </NativeSelect>
+      </Field>
+      <Field label="PRAN (12 characters)">
+        <Input
           required
+          mono
           value={pran}
           onChange={(e) => setPran(e.target.value.toUpperCase())}
           placeholder="12-digit PRAN"
           autoComplete="off"
-          className={`${field} font-mono-code`}
         />
-      </label>
-      <label className="block">
-        <span className={labelCls}>Tier</span>
-        <select value={tier} onChange={(e) => setTier(e.target.value)} className={field}>
-          <option value="I">Tier I (locked)</option>
-          <option value="II">Tier II</option>
-        </select>
-      </label>
-      <button
-        type="submit"
-        disabled={busy}
-        className="px-3 py-2 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
-      >
-        <Plus className="w-3.5 h-3.5" /> Save NPS account
-      </button>
+      </Field>
+      <Field label="Tier">
+        <Select
+          label="Tier"
+          value={tier}
+          onValueChange={setTier}
+          options={[
+            { value: "I", label: "Tier I (locked)" },
+            { value: "II", label: "Tier II" },
+          ]}
+        />
+      </Field>
+      <Button type="submit" variant="secondary" icon={<Plus />} disabled={busy}>
+        Save NPS account
+      </Button>
     </form>
   );
 };

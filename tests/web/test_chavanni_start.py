@@ -285,10 +285,7 @@ def test_start_signin_form_handoff_redeems_once_and_unlinks_handoff_file(tmp_pat
     instance_id = "form-instance"
     code = _issue_code(cfg, instance_id, handoff_file="signin-form.html")
     handoff = start_cli.write_signin_handoff_file(
-        cfg.locks_dir,
-        f"http://{LOCAL_START_HOST}:{port}",
-        code,
-        filename="signin-form.html",
+        cfg.locks_dir / "signin-form.html", f"http://{LOCAL_START_HOST}:{port}", code
     )
     assert _mode(handoff) == 0o600
     assert code.startswith("chvs_") and len(code) > 40
@@ -1766,6 +1763,92 @@ def test_browser_launch_failure_prints_stderr_recovery_guidance(
     assert "Warning: could not open your browser automatically." in err
     assert url in err
     assert "chavanni start" in err
+
+
+def test_sign_in_file_is_outside_hidden_folders_when_snap_browsers_may_open_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A snap browser can't read ~/.local, so the file goes to the home folder and is cleaned up."""
+    home = tmp_path / "home"
+    snaps = tmp_path / "snap-apps"
+    home.mkdir()
+    snaps.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(web_auth, "SNAP_APPS_DIR", snaps)
+    cfg = _cfg(tmp_path)
+    opened: list[Path] = []
+    monkeypatch.setattr(start_cli, "open_in_browser", lambda path: opened.append(path) or True)
+    for _ in range(2):
+        start_cli._mint_and_open_browser(
+            cfg, instance_id="snap-instance", url=f"http://{LOCAL_START_HOST}:9124"
+        )
+    used, unused = opened
+    assert used.parent == unused.parent == home
+    assert not used.name.startswith(".")
+    assert _mode(used) == 0o600
+
+    code = re.search(r'name="code" value="([^"]+)"', used.read_text(encoding="utf-8"))
+    assert code is not None
+    app, _ = _start_app(cfg, port=9124, instance_id="snap-instance")
+    status, _headers, payload = _asgi_call(
+        app,
+        "POST",
+        "/api/auth/start-signin",
+        headers=[
+            ("host", f"{LOCAL_START_HOST}:9124"),
+            ("origin", "null"),
+            ("content-type", "application/x-www-form-urlencoded"),
+        ],
+        body=urllib.parse.urlencode({"code": code.group(1)}).encode(),
+        host_port=9124,
+    )
+    assert status == 200, payload
+    assert not used.exists()
+    web_auth.sweep_handoff_files(cfg.locks_dir, remove_all=True)  # Another Chavanni shuts down.
+    assert unused.exists()
+
+    own_file = home / "Chavanni-sign-in-notes.html"
+    own_file.write_text("mine", encoding="utf-8")
+    old_ts = time.time() - 120.0
+    for path in (unused, own_file):
+        os.utime(path, (old_ts, old_ts))
+    web_auth.sweep_handoff_files(cfg.locks_dir)
+    assert list(home.iterdir()) == [own_file]
+
+
+def test_opening_a_new_version_while_the_old_one_runs_says_to_quit_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _cfg(tmp_path)
+    conn = sqlite3.connect(str(cfg.db_path))
+    conn.execute("PRAGMA user_version = 2")
+    conn.close()
+    now = datetime.now(UTC).isoformat()
+    write_runtime_record(
+        cfg,
+        RuntimeRecord(
+            mode="start",
+            status="ready",
+            pid=os.getpid(),
+            host=LOCAL_START_HOST,
+            port=9242,
+            hostname=socket.gethostname(),
+            started_at=now,
+            updated_at=now,
+            instance_id="old-version",
+        ),
+    )
+    lock = WebProcessLock.acquire(cfg)
+    assert lock is not None
+    monkeypatch.setattr(start_cli, "verify_running_start_instance", lambda *_a, **_k: True)
+    monkeypatch.setattr(start_cli, "has_gui_session", lambda: True)
+    monkeypatch.setattr(start_cli, "open_in_browser", lambda _path: True)
+    try:
+        for reopen_only in (True, False):
+            with pytest.raises(start_cli.StartError, match="older version .* still running.*Quit"):
+                start_cli.run_start_command(cfg, reopen_only=reopen_only)
+    finally:
+        lock.release()
 
 
 def test_start_reopen_waits_briefly_for_runtime_record_after_lock_acquired(

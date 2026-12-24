@@ -95,6 +95,7 @@ def get_reconcile(
             note=r.note,
             transcribed_by_agent=r.transcribed_by_agent,
             corporate_action_hint=r.corporate_action_hint,
+            outside_broker_hint=r.outside_broker_hint,
         )
         for r in rows
     ]

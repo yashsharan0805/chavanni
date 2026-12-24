@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Trash2 } from "../ui/icons";
 import { apiJson } from "../../lib/api";
 import type { SavedColumnMapping } from "../../lib/inbox";
 import { formatIstDate } from "../../lib/istDate";
+import { Button, Callout, Card } from "../ui";
 
 /** Saved column mappings (issue #40): the next file with those columns uses them. */
 export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) => void }> = ({
@@ -44,21 +45,17 @@ export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) =
   };
 
   return (
-    <div className="cv-card p-5 space-y-3">
+    <Card className="p-5 space-y-3">
       <div>
-        <h2 className="text-[15px] font-semibold">Saved Column Mappings</h2>
-        <p className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5">
+        <h2 className="text-lg font-semibold">Saved Column Mappings</h2>
+        <p className="text-sm text-ink-muted mt-0.5">
           Mappings saved when a CSV or Excel file is imported with “Match the columns yourself”.
           A later file with the same columns in the same order offers the saved mapping. Delete one
           to ask for its columns and answers again.
         </p>
       </div>
-      {error && (
-        <div role="alert" className="text-[12px] text-[var(--cv-error)]">
-          {error}
-        </div>
-      )}
-      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto">
+      {error && <Callout tone="error">{error}</Callout>}
+      <div className="border border-rule rounded-box overflow-x-auto">
         <table className="cv-ledger-table">
           <thead>
             <tr>
@@ -72,20 +69,20 @@ export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) =
           <tbody>
             {!loaded ? (
               <tr>
-                <td colSpan={5} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                <td colSpan={5} className="text-center py-4 text-ink-muted">
                   Loading saved mappings…
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={5} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                <td colSpan={5} className="text-center py-4 text-ink-muted">
                   No saved column mappings yet.
                 </td>
               </tr>
             ) : (
               items.map((item) => (
                 <tr key={item.id}>
-                  <td className="whitespace-normal text-[12px]">{item.columns.join(", ")}</td>
+                  <td className="whitespace-normal text-sm">{item.columns.join(", ")}</td>
                   <td>{item.file_kind === "excel" ? "Excel" : "CSV"}</td>
                   <td>
                     {item.kind === "mutual_fund"
@@ -94,20 +91,20 @@ export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) =
                       ? "Shares or ETFs"
                       : "—"}
                   </td>
-                  <td className="font-mono-code text-[12px]">
+                  <td className="font-mono-figure text-sm">
                     {formatIstDate(item.created_at)}
                   </td>
                   <td>
-                    <button
-                      type="button"
+                    <Button
+                      variant="danger-quiet"
+                      size="sm"
+                      icon={<Trash2 />}
                       disabled={busyId === item.id}
                       onClick={() => void remove(item.id)}
                       aria-label={`Delete saved mapping for ${item.columns.join(", ")}`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-error)] disabled:opacity-50"
                     >
-                      <Trash2 className="w-3 h-3" />
-                      <span>{busyId === item.id ? "Deleting…" : "Delete"}</span>
-                    </button>
+                      {busyId === item.id ? "Deleting…" : "Delete"}
+                    </Button>
                   </td>
                 </tr>
               ))
@@ -115,6 +112,6 @@ export const SavedColumnMappingsCard: React.FC<{ onMessage?: (message: string) =
           </tbody>
         </table>
       </div>
-    </div>
+    </Card>
   );
 };

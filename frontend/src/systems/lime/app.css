@@ -1,0 +1,127 @@
+/*
+ * Lime on the parts of the app that aren't components: our colour roles, page titles, the ledger
+ * tables, the navigation. Every value is one of Lime's own tokens or recipes.
+ */
+:is(html, div).lime[data-look] {
+  --cv-surface: var(--page);
+  --cv-rail: var(--page);
+  --cv-surface-raised: var(--surface);
+  --cv-surface-sunken: var(--surface-2);
+  --cv-surface-hover: var(--surface-2);
+  --cv-surface-track: var(--surface-2);
+  --cv-ink: var(--fg);
+  --cv-ink-muted: var(--fg-3);
+  --cv-rule: var(--line);
+  --cv-rule-strong: var(--line-strong);
+  --cv-rule-control: var(--control);
+  --cv-rule-button: var(--line-strong);
+  --cv-accent: var(--fg);
+  --cv-accent-hover: var(--fg);
+  --cv-accent-ink: var(--fg-inverse);
+  --z-dialog: 50;
+  --z-popover: 60;
+  --z-toast: 70;
+  --cv-accent-soft: var(--accent-wash);
+  --cv-indicator: var(--ink);
+  --cv-focus: var(--ring);
+  --cv-highlight: var(--warn-text);
+  --cv-highlight-soft: var(--warn-tint);
+  --cv-gain: var(--success-text);
+  --cv-gain-soft: var(--success-tint);
+  --cv-loss: var(--danger-text);
+  --cv-loss-soft: var(--danger-tint);
+  --cv-warning: var(--warn-text);
+  --cv-warning-soft: var(--warn-tint);
+  --cv-error: var(--danger-text);
+  --cv-error-soft: var(--danger-tint);
+  --cv-scrim: var(--scrim);
+  --cv-font-text: var(--font-sans);
+  --cv-font-display: var(--font-sans);
+  --cv-font-label: var(--font-sans);
+  --cv-font-control: var(--font-sans);
+  --cv-font-code: var(--font-mono);
+  --cv-weight-strong: 600;
+  --cv-weight-display: 600;
+  --cv-tracking-display: var(--tracking-tight);
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-text-2xs: 12px;
+  --cv-text-xs: 12px;
+  --cv-text-sm: 14px;
+  --cv-text-base: 14px;
+  --cv-radius-card: var(--radius-panel);
+  --cv-radius-box: var(--radius-field);
+  --cv-radius-popup: var(--radius-panel);
+  --cv-radius-item: var(--radius-md);
+  --cv-radius-badge: var(--radius-control);
+  --cv-radius-control: var(--radius-control);
+  --cv-radius-field: var(--radius-field);
+  --cv-radius-track: var(--radius-control);
+  --cv-shadow-card: none;
+  --cv-shadow-raised: none;
+}
+
+.lime {
+  /* Mono is for what a person copies; figures are the text face with even-width digits. */
+  .font-mono-figure { font-family: inherit; }
+
+  main h1 { font-size: var(--text-2xl); line-height: var(--leading-tight); font-weight: 600; letter-spacing: var(--tracking-tight); }
+  main h2 { font-size: var(--text-lg); line-height: var(--leading-tight); font-weight: 600; letter-spacing: var(--tracking-tight); }
+  main :is(h3, [data-card] h2) { font-size: var(--text-base); line-height: var(--leading-tight); font-weight: 600; letter-spacing: 0; }
+  .cv-eyebrow, .font-label { font-size: var(--text-xs); font-weight: 500; letter-spacing: 0; text-transform: none; }
+
+  .cv-kbd {
+    @apply inline-flex min-h-5 min-w-5 w-fit items-center justify-center rounded-sm bg-surface-2 px-1.5 text-1xs font-medium text-fg-2 border-0;
+    height: auto;
+  }
+
+  .cv-ledger-table { @apply w-full border-separate border-spacing-0 text-start text-1sm text-fg; }
+  .cv-ledger-table :is(th, td) { border-width: 0; }
+  .cv-ledger-table thead th { @apply h-10 border-b border-line bg-transparent px-3 py-0 text-start align-middle text-1xs font-medium whitespace-nowrap text-fg-3; text-transform: none; }
+  .cv-ledger-table td { @apply h-12 px-3 py-1 align-middle text-fg; }
+  .cv-ledger-table td.text-ink-muted { color: var(--cv-ink-muted); }
+  .cv-ledger-table td.text-gain { color: var(--cv-gain); }
+  .cv-ledger-table td.text-loss { color: var(--cv-loss); }
+  .cv-ledger-table tbody tr:not(:last-child) > td { @apply border-b border-line; }
+  .cv-ledger-table tfoot td { @apply border-t border-line bg-transparent font-medium; }
+  .cv-ledger-table :is(th, td).num { text-align: end; }
+  /* A phone has room for three columns only when their gutters are small. */
+  @media (max-width: 639px) {
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td) { padding-inline: 4px; }
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td):first-child { padding-inline-start: 8px; }
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td):last-child { padding-inline-end: 8px; }
+    .cv-ledger-table.cv-ledger-table-compact td.num { font-size: 12px; }
+  }
+  .cv-ledger-table tbody tr:hover, .cv-ledger-table tbody tr:hover .cv-sticky-col { @apply bg-surface-2; }
+  .cv-ledger-table tbody tr[data-selected="true"], .cv-ledger-table tbody tr[data-selected="true"] .cv-sticky-col { @apply bg-accent-wash; }
+  .cv-ledger-table tbody tr[data-selected="true"] td:first-child, .cv-sticky-col { box-shadow: none; }
+
+  /* Several figures: one box with ruled cells, never a row of equal cards. */
+  .cv-stats { @apply gap-px rounded-panel border-0 bg-line; overflow: clip; border: 0; }
+  .cv-stats > * { @apply rounded-none border-0 bg-x-surface p-5; display: block; }
+  .cv-stats > [data-card] > div { @apply rounded-none border-0 p-0; }
+  .cv-stats > [data-card]::before { content: none; }
+
+  .cv-hero { border: 0; padding-block: 0; }
+  main .cv-hero h1 { font-size: var(--text-3xl); }
+
+  .cv-topbar { @apply border-b border-line bg-page; }
+  .cv-rail { @apply border-e border-line; }
+  .cv-rail > div:first-child { border: 0; }
+  .cv-wordmark { font-size: var(--text-xl); font-weight: 600; letter-spacing: var(--tracking-tight); }
+  .cv-tagline, .cv-nav-index { display: none; }
+  .cv-nav-item { @apply h-(--control-md) rounded-control px-4 py-0 text-1sm font-medium text-fg-2 hover:bg-surface-2 hover:text-fg; }
+  .cv-nav-item[aria-current] { @apply bg-surface-2 text-fg; }
+  .cv-nav-item .cv-nav-label { font: inherit; }
+  .cv-nav-item .cv-nav-icon { display: block; }
+  .cv-nav-mark { display: none; }
+
+  /* The passbook's double rules and heavy lines belong to the passbook. */
+  main .border-ink { border-color: var(--line); }
+  .cv-topbar :is(.border-highlight, [class*="border-highlight"]) { border-width: 0; }
+
+  /* Room for the system's larger controls in the sidebar's foot. */
+  @media (min-width: 1280px) {
+    .cv-rail { width: 232px; }
+  }
+}

@@ -236,9 +236,12 @@ def _find_existing_instrument(
         if row:
             return row
     if inst.ticker:
+        # A ticker stays when a split or merger changes the ISIN, so a share stored with another
+        # ISIN isn't the file's: its units would be read as units of after the split.
         row = conn.execute(
-            "SELECT * FROM instruments WHERE ticker = ? AND kind = ? ORDER BY id LIMIT 1",
-            (inst.ticker, inst.kind),
+            "SELECT * FROM instruments WHERE ticker = ? AND kind = ? "
+            "AND (? = 0 OR coalesce(trim(isin), '') = '') ORDER BY id LIMIT 1",
+            (inst.ticker, inst.kind, 1 if inst.isin else 0),
         ).fetchone()
         if row:
             return row
@@ -277,6 +280,20 @@ def _has_active_history(
         (account_id, instrument_id, exclude_openings_of, exclude_openings_of),
     ).fetchone()
     return row is not None
+
+
+def _stored_dedup_keys(conn: sqlite3.Connection, account_id: int) -> set[str]:
+    """Every dedup key the account has a row for, active or not, read in one query.
+
+    A key that is not here has no held, suppressed or conflicting row, so a large file does not
+    need a query for each of its new rows.
+    """
+    return {
+        str(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT dedup_key FROM ledger_events WHERE account_id = ?", (account_id,)
+        )
+    }
 
 
 def _active_events_for_dedup(

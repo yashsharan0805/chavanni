@@ -52,7 +52,7 @@ export const HoldingDetailPriceChart: React.FC<{
             name: "Price / NAV",
             type: "line" as const,
             showSymbol: false,
-            lineStyle: { color: tokens.accent, width: 2 },
+            lineStyle: { color: tokens.main, width: 2 },
             areaStyle: { color: areaGrad },
             data: hist.map((p) => Number(p.price)),
           },

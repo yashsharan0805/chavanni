@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { apiJson } from "../../lib/api";
-import { field, labelCls, todayIstDate, type NpsHolding } from "./npsShared";
+import { Button, Field, Input, NativeSelect } from "../ui";
+import { todayIstDate, type NpsHolding } from "./npsShared";
 
 export interface NpsNavFormProps {
   holdings: NpsHolding[];
@@ -42,13 +43,11 @@ export const NpsNavForm: React.FC<NpsNavFormProps> = ({ holdings, onSaved, onErr
       }}
       className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end"
     >
-      <label className="block sm:col-span-2">
-        <span className={labelCls}>Scheme</span>
-        <select
+      <Field label="Scheme" className="sm:col-span-2">
+        <NativeSelect
           required
           value={form.instrument_id}
           onChange={(e) => setForm({ ...form, instrument_id: e.target.value })}
-          className={field}
         >
           <option value="">Select scheme…</option>
           {holdings.map((h) => (
@@ -56,38 +55,30 @@ export const NpsNavForm: React.FC<NpsNavFormProps> = ({ holdings, onSaved, onErr
               {h.name} ({h.nps_details?.scheme_code})
             </option>
           ))}
-        </select>
-      </label>
-      <label className="block">
-        <span className={labelCls}>NAV date</span>
-        <input
+        </NativeSelect>
+      </Field>
+      <Field label="NAV date">
+        <Input
           required
           type="date"
           value={form.as_of}
           onChange={(e) => setForm({ ...form, as_of: e.target.value })}
-          className={field}
         />
-      </label>
+      </Field>
       <div className="flex min-w-0 gap-2 items-end">
-        <label className="block flex-1 min-w-0">
-          <span className={labelCls}>NAV (₹)</span>
-          <input
+        <Field label="NAV (₹)" className="flex-1 min-w-0">
+          <Input
             required
             inputMode="decimal"
             value={form.price}
             onChange={(e) => setForm({ ...form, price: e.target.value })}
-            className={field}
           />
-        </label>
-        <button
-          type="submit"
-          disabled={busy || holdings.length === 0}
-          className="px-3 py-2 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50"
-        >
+        </Field>
+        <Button type="submit" variant="secondary" disabled={busy || holdings.length === 0}>
           Save
-        </button>
+        </Button>
       </div>
-      <p className="text-[11px] text-[var(--cv-ink-muted)] sm:col-span-4">
+      <p className="text-xs text-ink-muted sm:col-span-4">
         Use this form for a NAV you have typed in by hand. The automatic Protean CRA download is off
         until you switch it on above.
       </p>

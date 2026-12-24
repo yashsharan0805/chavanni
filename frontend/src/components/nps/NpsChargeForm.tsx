@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { apiJson, ApiError, type Shortfall } from "../../lib/api";
 import { ShortfallNotice } from "../common/ShortfallNotice";
-import { accountsForHolding, field, labelCls, todayIstDate, type NpsAccount, type NpsHolding } from "./npsShared";
+import { Button, Field, Input, NativeSelect } from "../ui";
+import {
+  accountsForHolding,
+  todayIstDate,
+  type NpsAccount,
+  type NpsHolding,
+} from "./npsShared";
 import { accountNameWithOwner } from "../../lib/pan";
 import { makeSaveKey } from "../../lib/saveKey";
 
@@ -18,11 +24,15 @@ export const NpsChargeForm: React.FC<NpsChargeFormProps> = ({
   onSaved,
   onError,
 }) => {
-  const [form, setForm] = useState({
-    account_id: "",
-    instrument_id: "",
-    trade_date: todayIstDate(),
-    quantity: "",
+  const [form, setForm] = useState(() => {
+    const first = holdings[0];
+    const matching = first ? accountsForHolding(accounts, first) : [];
+    return {
+      account_id: matching.length === 1 ? String(matching[0].id) : "",
+      instrument_id: first ? String(first.instrument_id) : "",
+      trade_date: todayIstDate(),
+      quantity: "",
+    };
   });
   const [busy, setBusy] = useState(false);
   const [saveKey, setSaveKey] = useState(() => makeSaveKey());
@@ -99,7 +109,7 @@ export const NpsChargeForm: React.FC<NpsChargeFormProps> = ({
       className="space-y-2"
     >
       {holdings.length === 0 && (
-        <p className="text-[12px] text-[var(--cv-warning)]">
+        <p className="text-sm text-warning">
           Record a contribution first; a charge cancels existing units.
         </p>
       )}
@@ -116,9 +126,8 @@ export const NpsChargeForm: React.FC<NpsChargeFormProps> = ({
         />
       )}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
-        <label className="block sm:col-span-2">
-          <span className={labelCls}>Scheme</span>
-          <select
+        <Field label="Scheme" className="sm:col-span-2">
+          <NativeSelect
             required
             value={form.instrument_id}
             onChange={(e) => {
@@ -136,7 +145,6 @@ export const NpsChargeForm: React.FC<NpsChargeFormProps> = ({
                     : "",
               });
             }}
-            className={field}
           >
             <option value="">Select scheme…</option>
             {holdings.map((h) => (
@@ -144,36 +152,30 @@ export const NpsChargeForm: React.FC<NpsChargeFormProps> = ({
                 {h.name} ({h.nps_details?.scheme_code})
               </option>
             ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className={labelCls}>Units cancelled</span>
-          <input
+          </NativeSelect>
+        </Field>
+        <Field label="Units cancelled">
+          <Input
             required
             inputMode="decimal"
             value={form.quantity}
             onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-            className={field}
           />
-        </label>
-        <label className="block">
-          <span className={labelCls}>Date</span>
-          <input
+        </Field>
+        <Field label="Date">
+          <Input
             required
             type="date"
             value={form.trade_date}
             onChange={(e) => setForm({ ...form, trade_date: e.target.value })}
-            className={field}
           />
-        </label>
+        </Field>
         {matchingAccounts.length > 1 ? (
-          <label className="block sm:col-span-3">
-            <span className={labelCls}>Account</span>
-            <select
+          <Field label="Account" className="sm:col-span-3">
+            <NativeSelect
               required
               value={form.account_id}
               onChange={(e) => setForm({ ...form, account_id: e.target.value })}
-              className={field}
             >
               <option value="">Select account…</option>
               {matchingAccounts.map((a) => (
@@ -181,29 +183,29 @@ export const NpsChargeForm: React.FC<NpsChargeFormProps> = ({
                   {accountNameWithOwner(a.label, a.owner_pan)}
                 </option>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Field>
         ) : (
-          <div className="sm:col-span-3 self-center text-[11px] text-[var(--cv-ink-muted)]">
+          <div className="sm:col-span-3 self-center text-xs text-ink-muted">
             {selectedAccount && (
               <>
                 Account:{" "}
-                <span className="font-semibold text-[var(--cv-ink)]">
+                <span className="font-semibold text-ink">
                   {accountNameWithOwner(selectedAccount.label, selectedAccount.owner_pan)}
                 </span>
               </>
             )}
           </div>
         )}
-        <button
+        <Button
           type="submit"
+          variant="secondary"
           disabled={busy || holdings.length === 0 || !selectedAccount}
-          className="px-3 py-2 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12.5px] font-semibold disabled:opacity-50"
         >
           Save
-        </button>
+        </Button>
       </div>
-      <p className="text-[11px] text-[var(--cv-ink-muted)]">
+      <p className="text-xs text-ink-muted">
         A charge (for example, a scheme charge taken by cancelling units) removes units without
         recording a sale or a taxable gain, and keeps their cost on the remaining units.
       </p>

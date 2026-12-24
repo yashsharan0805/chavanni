@@ -570,6 +570,8 @@ STATE_SEVERITY = {
 #   - `fmv_2018_missing`: a pre-1-Feb-2018 lot has no 31-Jan-2018 value (issue #24).
 #   - `units_mismatch`: a statement balance differs from the ledger (issue #14/#15).
 PRICE_STALE = "price_stale"
+# TWR only: no price near the start or a cash-flow date of the period, so an older one was used.
+PRICE_HISTORY_MISSING = "price_history_missing"
 CLASSIFICATION_GUESSED = "classification_guessed"
 FMV_2018_MISSING = "fmv_2018_missing"
 UNITS_MISMATCH = "units_mismatch"
@@ -747,6 +749,15 @@ _REASON_SPECS: dict[str, ReasonSpec] = {
         "/inbox?tab=jobs",
         "Open Auto-sync & backups",
     ),
+    PRICE_HISTORY_MISSING: ReasonSpec(
+        PRICE_HISTORY_MISSING,
+        "Older prices missing",
+        "There is no price near some dates in this period, so an older one was used. Gains from "
+        "before the period can count in it. Run the price sync.",
+        ESTIMATED,
+        "/inbox?tab=jobs",
+        "Open Auto-sync & backups",
+    ),
     CLASSIFICATION_GUESSED: ReasonSpec(
         CLASSIFICATION_GUESSED,
         "Tax class guessed",
@@ -919,6 +930,7 @@ REASON_ORDER: tuple[str, ...] = (
     POSSIBLE_DOUBLE_COUNT,
     UNITS_MISMATCH,
     PRICE_STALE,
+    PRICE_HISTORY_MISSING,
     CUSTOM_PRICE_OLD,
     FD_BALANCE_ESTIMATED,
     CLASSIFICATION_GUESSED,
@@ -1016,7 +1028,15 @@ _XIRR_CODES = (frozenset(RETURN_LEFT_OUT_LABELS) - {FD_SNAPSHOT_ONLY}) | frozens
     {PRICE_STALE, CUSTOM_PRICE_OLD, FD_BALANCE_ESTIMATED, UNITS_MISMATCH, SGB_PRICE_ESTIMATED}
 )
 _TWR_CODES = (TWR_LEFT_OUT_REASONS - {FD_SNAPSHOT_ONLY}) | frozenset(
-    {COST_UNKNOWN, PRICE_STALE, CUSTOM_PRICE_OLD, FD_BALANCE_ESTIMATED, UNITS_MISMATCH, SGB_PRICE_ESTIMATED}
+    {
+        COST_UNKNOWN,
+        PRICE_STALE,
+        PRICE_HISTORY_MISSING,
+        CUSTOM_PRICE_OLD,
+        FD_BALANCE_ESTIMATED,
+        UNITS_MISMATCH,
+        SGB_PRICE_ESTIMATED,
+    }
 )
 FIGURE_REASON_CODES: dict[str, frozenset[str]] = {
     "net_worth": _NET_VALUE_CODES,
@@ -3118,11 +3138,13 @@ def returns_quality(
     empty: bool = False,
     pan_id: str | None = None,
     has_events: bool = True,
+    old_price_ids: Collection[int] = (),
 ) -> Quality:
     """Quality of XIRR or TWR from the one `returns_left_out` rule (#17 decision 2).
 
     XIRR/TWR carry what `returns_left_out` gives for that figure, plus price_stale and
     units_mismatch for what is counted, sold-out holdings included. Nothing tax-only or cost-only spreads here.
+    `old_price_ids` are the instruments `TwrSeries` valued with a much older price.
     """
     if empty:
         return empty_quality("No holdings yet — there is nothing to judge.")
@@ -3149,6 +3171,11 @@ def returns_quality(
         for r in q.reasons:
             if r.code == PRICE_STALE:
                 raw.append(r)
+    for inst_id in sorted(set(old_price_ids) - excluded_ids):
+        held = holdings_by_id.get(inst_id)
+        raw.append(
+            make_reason(PRICE_HISTORY_MISSING, value=held.market_value if held is not None else None)
+        )
     counted = {ev.instrument_id for ev in ledger.events} - excluded_ids
     raw.extend(mismatch_reasons(ledger, reconcile_rows, pan=pan, only=counted))
     filtered = merge_reasons(reasons_for_figure(figure, raw))
@@ -3168,7 +3195,9 @@ def returns_quality(
         empty_note=None,
         figure_known=figure_known,
     )
-    if figure_known and filtered and all(r.code in (PRICE_STALE, UNITS_MISMATCH) for r in filtered):
+    if figure_known and filtered and all(
+        r.code in (PRICE_STALE, PRICE_HISTORY_MISSING, UNITS_MISMATCH) for r in filtered
+    ):
         # Nothing is left out: these instruments count with the units and price the app has.
         note = " ".join(
             [f"{figure.upper()} counts every instrument, but not every input is certain."]

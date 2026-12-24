@@ -47,6 +47,20 @@ describe("FullBackupCard", () => {
     expect(confirmBtn.disabled).toBe(false);
   });
 
+  it("explains a file that the web server in front refused, and names the scheduler to stop", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("", { status: 413 }));
+    render(<FullBackupCard summary={null} launchMode="web" />);
+    const file = new File(["dummy"], "backup.chavanni-backup");
+    fireEvent.change(screen.getByLabelText(/Encrypted backup file/i), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/Backup passphrase/i), { target: { value: "a passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: /Restore from encrypted backup/i }));
+    expect(screen.getByText("docker compose stop scheduler")).toBeTruthy();
+    expect(screen.getByText("systemctl --user stop chavanni-scheduler")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Restore backup/i }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/web server .* because of its size/);
+  });
+
   it("keeps passphrase on 409 error so retrying inside the open dialog succeeds", async () => {
     const sentPassphrases: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {

@@ -55,7 +55,7 @@ describe("SettingsPasskeysCard", () => {
       />
     );
 
-    expect(screen.getByText(/Passkeys are optional in local mode/i)).toBeTruthy();
+    expect(screen.getByText(/Passkeys are optional here/i)).toBeTruthy();
     expect(screen.getByText("MacBook Touch ID")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Passkeys for other addresses" })).toBeTruthy();
     expect(screen.getByText("Home Server Key")).toBeTruthy();
@@ -97,7 +97,7 @@ describe("SettingsPasskeysCard", () => {
   it("keeps standard web-mode copy without local-mode note", () => {
     render(<SettingsPasskeysCard {...baseProps} launchMode="web" passkeys={[]} />);
 
-    expect(screen.queryByText(/Passkeys are optional in local mode/i)).toBeNull();
+    expect(screen.queryByText(/Passkeys are optional here/i)).toBeNull();
     expect(
       screen.getByText("No passkeys registered yet. Register one above to sign in on this device.")
     ).toBeTruthy();

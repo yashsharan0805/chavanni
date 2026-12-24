@@ -12,6 +12,7 @@ import {
   showsInstrumentIdentifiers,
 } from "../../lib/manualEntry";
 import { panOptionLabel } from "../../lib/pan";
+import { Button, Field, Input, NativeSelect } from "../ui";
 
 type PanDto = components["schemas"]["PanDto"];
 type AccountDto = components["schemas"]["AccountDto"];
@@ -39,10 +40,7 @@ export interface ManualFormState {
 }
 
 const sectionLegend =
-  "text-[11px] font-semibold uppercase tracking-wide text-[var(--cv-ink-muted)] mb-1";
-const fieldLabel = "text-[12px] font-semibold text-[var(--cv-ink-muted)]";
-const fieldInput =
-  "mt-1 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]";
+  "text-xs font-semibold uppercase tracking-wide text-ink-muted mb-1";
 
 export const ManualEventFields: React.FC<{
   pans: PanDto[];
@@ -90,17 +88,15 @@ export const ManualEventFields: React.FC<{
 
   return (
     <>
-      <fieldset className="min-w-0 space-y-2 border-0 p-0 m-0">
+      <fieldset className="min-w-0 space-y-2 border-0 p-0">
         <legend className={sectionLegend}>What are you adding?</legend>
         <div className="grid grid-cols-2 gap-2">
-          <label className="block">
-            <span className={fieldLabel}>Asset kind</span>
-            <select
+          <Field label="Asset kind">
+            <NativeSelect
               disabled={lockedDeposit}
               ref={kindInputRef}
               value={mForm.kind}
               onChange={(e) => onKindChange(e.target.value)}
-              className={fieldInput}
             >
               <option value="equity">Indian Stock</option>
               <option value="etf">ETF</option>
@@ -111,83 +107,72 @@ export const ManualEventFields: React.FC<{
               <option value="fixed_deposit">Fixed Deposit</option>
               <option value="savings_account">Savings Account</option>
               <option value="custom">Custom Asset</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>Event type</span>
-            <select
+            </NativeSelect>
+          </Field>
+          <Field label="Event type">
+            <NativeSelect
               value={mForm.event_type}
               onChange={(e) => handleEventTypeChange(e.target.value)}
-              className={fieldInput}
             >
               {eventTypesForKind(mForm.kind).map((t) => (
                 <option key={t} value={t}>
                   {t}
                 </option>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Field>
         </div>
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-2 border-0 p-0 m-0">
+      <fieldset className="min-w-0 space-y-2 border-0 p-0">
         <legend className={sectionLegend}>Instrument</legend>
         {searchSlot}
-        <label className="block">
-          <span className={fieldLabel}>Instrument name</span>
-          <input
+        <Field label="Instrument name">
+          <Input
             required
             readOnly={lockedDeposit}
             value={mForm.name}
             onChange={(e) => setMForm({ ...mForm, name: e.target.value })}
             placeholder={instrumentNamePlaceholder(mForm.kind)}
-            className={fieldInput}
           />
-        </label>
+        </Field>
 
         {mForm.kind === "fixed_deposit" && !lockedDeposit && (
           <>
-            <label className="block">
-              <span className={fieldLabel}>FD account or receipt reference (optional)</span>
-              <input
+            <Field label="FD account or receipt reference (optional)">
+              <Input
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={128}
                 value={mForm.fd_reference}
                 onChange={(e) => setMForm({ ...mForm, fd_reference: e.target.value })}
-                className={fieldInput}
               />
-            </label>
+            </Field>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className={fieldLabel}>Annual rate % (optional)</span>
-                <input
+              <Field label="Annual rate % (optional)">
+                <Input
                   inputMode="decimal"
                   maxLength={16}
                   placeholder="7.25"
                   value={mForm.fd_rate_pct}
                   onChange={(e) => setMForm({ ...mForm, fd_rate_pct: e.target.value })}
-                  className={fieldInput}
                 />
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>Maturity (optional)</span>
-                <input
+              </Field>
+              <Field label="Maturity (optional)">
+                <Input
                   type="date"
                   value={mForm.fd_maturity_date}
                   onChange={(e) => setMForm({ ...mForm, fd_maturity_date: e.target.value })}
-                  className={fieldInput}
                 />
-              </label>
+              </Field>
             </div>
           </>
         )}
 
         {showsInstrumentIdentifiers(mForm.kind) && (
           <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className={fieldLabel}>ISIN (optional)</span>
-              <input
+            <Field label="ISIN (optional)">
+              <Input
                 value={mForm.isin}
                 onChange={(e) => {
                   const isin = e.target.value.toUpperCase();
@@ -198,30 +183,28 @@ export const ManualEventFields: React.FC<{
                   });
                 }}
                 placeholder="INE040A01034"
-                className={`${fieldInput} font-mono-code`}
+                mono
               />
-            </label>
-            <label className="block">
-              <span className={fieldLabel}>Ticker (optional)</span>
-              <input
+            </Field>
+            <Field label="Ticker (optional)">
+              <Input
                 value={mForm.ticker}
                 onChange={(e) =>
                   setMForm({ ...mForm, ticker: e.target.value.toUpperCase() })
                 }
                 placeholder="HDFCBANK"
-                className={`${fieldInput} font-mono-code`}
+                mono
               />
-            </label>
+            </Field>
           </div>
         )}
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-2 border-0 p-0 m-0">
+      <fieldset className="min-w-0 space-y-2 border-0 p-0">
         <legend className={sectionLegend}>Owner &amp; account</legend>
-        <label className="block">
-          <span className={fieldLabel}>Owner PAN</span>
+        <Field label="Owner PAN">
           {pans.length > 0 && !customPanMode ? (
-            <select
+            <NativeSelect
               disabled={lockedDeposit}
               value={mForm.pan}
               onChange={(e) => {
@@ -232,7 +215,6 @@ export const ManualEventFields: React.FC<{
                   setMForm({ ...mForm, pan: e.target.value });
                 }
               }}
-              className={`${fieldInput} text-[13px]`}
             >
               {pans.map((p) => (
                 <option key={p.pan} value={p.pan}>
@@ -240,41 +222,40 @@ export const ManualEventFields: React.FC<{
                 </option>
               ))}
               <option value="__custom__">Enter another PAN…</option>
-            </select>
+            </NativeSelect>
           ) : (
-            <div className="mt-1 flex items-center gap-2">
-              <input
+            <div className="flex items-center gap-2">
+              <Input
                 required
                 maxLength={10}
                 value={mForm.pan}
                 onChange={(e) => setMForm({ ...mForm, pan: e.target.value.toUpperCase() })}
                 placeholder="ABCDE1234F"
-                className="flex-1 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code"
+                mono
+                className="flex-1"
               />
               {pans.length > 0 && (
-                <button
-                  type="button"
+                <Button
+                  variant="link"
+                  size="sm"
                   onClick={() => {
                     setCustomPanMode(false);
                     setMForm({ ...mForm, pan: pans[0].pan });
                   }}
-                  className="text-[11px] text-[var(--cv-accent)] hover:underline shrink-0"
                 >
                   Use saved
-                </button>
+                </Button>
               )}
             </div>
           )}
-        </label>
+        </Field>
 
         {choices.length > 0 && (
-          <label className="block">
-            <span className={fieldLabel}>Account</span>
-            <select
+          <Field label="Account">
+            <NativeSelect
               disabled={lockedDeposit}
               value={chosenAccountId(accounts, mForm)}
               onChange={(e) => setMForm({ ...mForm, account_id: e.target.value })}
-              className={`${fieldInput} text-[13px]`}
             >
               <option value="">Account by name, or a new one</option>
               {choices.map((a) => (
@@ -282,71 +263,61 @@ export const ManualEventFields: React.FC<{
                   {a.institution} · {a.external_id}
                 </option>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Field>
         )}
 
         {mForm.kind !== "nps" && !chosenAccountId(accounts, mForm) && (
-          <label className="block">
-            <span className={fieldLabel}>Account name (optional)</span>
-            <input
+          <Field label="Account name (optional)">
+            <Input
               value={mForm.account_external_id}
               onChange={(e) => setMForm({ ...mForm, account_external_id: e.target.value })}
               placeholder="e.g. HOME-1; blank uses MANUAL-<last 4 of PAN>"
-              className={fieldInput}
             />
-          </label>
+          </Field>
         )}
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-2 border-0 p-0 m-0">
+      <fieldset className="min-w-0 space-y-2 border-0 p-0">
         <legend className={sectionLegend}>Transaction details</legend>
 
         {plan.mode === "units" && (
           <>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className={fieldLabel}>Trade date</span>
-                <input
+              <Field label="Trade date">
+                <Input
                   required
                   type="date"
                   value={mForm.trade_date}
                   onChange={(e) => setMForm({ ...mForm, trade_date: e.target.value })}
-                  className={fieldInput}
                 />
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>{plan.quantityLabel}</span>
-                <input
+              </Field>
+              <Field label={plan.quantityLabel}>
+                <Input
                   required
                   value={mForm.quantity}
                   onChange={(e) => setMForm({ ...mForm, quantity: e.target.value })}
-                  className={fieldInput}
                 />
-              </label>
+              </Field>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className={fieldLabel}>Price / NAV</span>
-                <input
+              <Field label="Price / NAV">
+                <Input
                   required
                   value={mForm.price}
                   onChange={(e) => setMForm({ ...mForm, price: e.target.value })}
                   placeholder="1750.00"
-                  className={fieldInput}
                 />
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>{plan.amountLabel}</span>
-                <input
+              </Field>
+              <Field label={plan.amountLabel}>
+                <Input
                   required={plan.amountRequired}
                   value={mForm.amount}
                   onChange={(e) => setMForm({ ...mForm, amount: e.target.value })}
                   placeholder={plan.amountPlaceholder}
-                  className={fieldInput}
                 />
-              </label>
+              </Field>
             </div>
           </>
         )}
@@ -354,68 +325,58 @@ export const ManualEventFields: React.FC<{
         {plan.mode === "custom_valuation" && (
           <>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className={fieldLabel}>Trade date</span>
-                <input
+              <Field label="Trade date">
+                <Input
                   required
                   type="date"
                   value={mForm.trade_date}
                   onChange={(e) => setMForm({ ...mForm, trade_date: e.target.value })}
-                  className={fieldInput}
                 />
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>{plan.quantityLabel}</span>
-                <input
+              </Field>
+              <Field label={plan.quantityLabel}>
+                <Input
                   required
                   value={mForm.quantity}
                   onChange={(e) => setMForm({ ...mForm, quantity: e.target.value })}
-                  className={fieldInput}
                 />
-              </label>
+              </Field>
             </div>
-            <label className="block">
-              <span className={fieldLabel}>{plan.amountLabel}</span>
-              <input
+            <Field label={plan.amountLabel}>
+              <Input
                 required={plan.amountRequired}
                 value={mForm.amount}
                 onChange={(e) => setMForm({ ...mForm, amount: e.target.value })}
                 placeholder={plan.amountPlaceholder}
-                className={fieldInput}
               />
-            </label>
+            </Field>
           </>
         )}
 
         {plan.mode === "amount" && (
           <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className={fieldLabel}>Trade date</span>
-              <input
+            <Field label="Trade date">
+              <Input
                 required
                 type="date"
                 value={mForm.trade_date}
                 onChange={(e) => setMForm({ ...mForm, trade_date: e.target.value })}
-                className={fieldInput}
               />
-            </label>
-            <label className="block">
-              <span className={fieldLabel}>{plan.amountLabel}</span>
-              <input
+            </Field>
+            <Field label={plan.amountLabel}>
+              <Input
                 required={plan.amountRequired}
                 value={mForm.amount}
                 onChange={(e) => setMForm({ ...mForm, amount: e.target.value })}
                 placeholder={plan.amountPlaceholder}
-                className={fieldInput}
               />
-            </label>
+            </Field>
           </div>
         )}
 
         {plan.showComputedTotal && !mForm.amount && computedAmount !== null && (
-          <div className="text-[11px] text-[var(--cv-ink-muted)]">
+          <div className="text-xs text-ink-muted">
             Computed total:{" "}
-            <span className="font-semibold font-mono-code text-[var(--cv-ink)]">
+            <span className="font-semibold font-mono-figure text-ink">
               {privacy
                 ? "₹ •••••"
                 : `₹${computedAmount.toLocaleString("en-IN", {
@@ -429,30 +390,26 @@ export const ManualEventFields: React.FC<{
         {mForm.kind === "epf" && mForm.event_type === "CONTRIBUTION" && (
           <div className="space-y-1.5">
             <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className={fieldLabel}>Employee amount (₹)</span>
-                <input
+              <Field label="Employee amount (₹)">
+                <Input
                   value={mForm.employee_amount}
                   onChange={(e) =>
                     setMForm({ ...mForm, employee_amount: e.target.value })
                   }
                   placeholder="Optional"
-                  className={fieldInput}
                 />
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>Employer amount (₹)</span>
-                <input
+              </Field>
+              <Field label="Employer amount (₹)">
+                <Input
                   value={mForm.employer_amount}
                   onChange={(e) =>
                     setMForm({ ...mForm, employer_amount: e.target.value })
                   }
                   placeholder="Optional"
-                  className={fieldInput}
                 />
-              </label>
+              </Field>
             </div>
-            <p className="text-[11px] text-[var(--cv-ink-muted)] leading-snug">
+            <p className="text-xs text-ink-muted leading-snug">
               Employee + employer must add up to the total amount. If missing, the whole
               contribution counts as the employee&apos;s and the interest split is estimated.
             </p>
@@ -461,20 +418,16 @@ export const ManualEventFields: React.FC<{
 
         {mForm.kind === "epf" && mForm.event_type === "OPENING_LOT" && (
           <div className="space-y-1.5">
-            <label className="block">
-              <span className={fieldLabel}>
-                Part of this balance in the taxable account (₹)
-              </span>
-              <input
+            <Field label="Part of this balance in the taxable account (₹)">
+              <Input
                 value={mForm.taxable_corpus}
                 onChange={(e) =>
                   setMForm({ ...mForm, taxable_corpus: e.target.value })
                 }
                 placeholder="Optional; leave blank if unknown"
-                className={fieldInput}
               />
-            </label>
-            <p className="text-[11px] text-[var(--cv-ink-muted)] leading-snug">
+            </Field>
+            <p className="text-xs text-ink-muted leading-snug">
               {beforeEpfTaxableStart(mForm.trade_date)
                 ? "An opening balance before 1 April 2021 is all non-taxable."
                 : "Optional. The part of this opening balance already in the taxable account; leave blank if you don't know, and interest on it will be shown as unknown."}

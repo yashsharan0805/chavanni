@@ -1,6 +1,40 @@
 # Development & verification
 
-Run the full check suite — ruff lint, privacy scan of tracked files, pytest suite, OpenAPI TypeScript schema drift check, TypeScript typecheck, Vitest component tests, Vite production build, first-page JavaScript size check, and Playwright browser tests:
+What to propose, and what a PR needs, is in [Contributing](../CONTRIBUTING.md).
+
+## Set up
+
+Install the [direct-install requirements](getting-started.md#requirements-source--docker-installs), then:
+
+```bash
+uv sync --locked
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend test:e2e:install
+pnpm --dir frontend build
+```
+
+## Run it on throwaway data
+
+`chavanni` uses your real ledger by default, and `chavanni start` upgrades it to the branch's database version. Set both folders first, and reuse the same two in any other terminal:
+
+```bash
+export CHAVANNI_DATA_DIR="$(mktemp -d)" CHAVANNI_CONFIG_DIR="$(mktemp -d)"
+uv run chavanni start
+```
+
+Choose **Explore with sample data** for screenshots.
+
+## Run the checks
+
+While working, run only the tests near your change:
+
+```bash
+uv run pytest tests/tax
+pnpm --dir frontend exec vitest run src/lib
+pnpm --dir frontend build && pnpm --dir frontend exec playwright test e2e/review-queue.spec.ts
+```
+
+Before opening a PR, run the full check suite — ruff lint, privacy scan of tracked files, pytest suite, OpenAPI TypeScript schema drift check, TypeScript typecheck, Vitest component tests, Vite production build, first-page JavaScript size check, and Playwright browser tests:
 
 ```bash
 ./scripts/check.sh
@@ -9,11 +43,14 @@ Run the full check suite — ruff lint, privacy scan of tracked files, pytest su
 ## Frontend commands
 
 ```bash
+pnpm --dir frontend dev                # Vite dev server (proxies /api to http://127.0.0.1:8765)
 pnpm --dir frontend test               # Vitest component and helper tests
 pnpm --dir frontend test:e2e           # build, then Playwright browser tests
 pnpm --dir frontend test:e2e:install   # install Chromium into the Playwright cache if missing
 pnpm --dir frontend build && node scripts/check_frontend_size.mjs  # first-page size check (limit 250 KB)
 ```
+
+When running the Vite dev server alongside a backend on a non-default port or host, override the `/api` proxy target with `CHAVANNI_API_URL` (for example `CHAVANNI_API_URL=http://127.0.0.1:9000 pnpm --dir frontend dev`) or `CHAVANNI_API_PORT` (for example `CHAVANNI_API_PORT=9000 pnpm --dir frontend dev`). If `/api` requests return HTTP `501` (Not Implemented), another local server (such as `python3 -m http.server`) is likely listening on port `8765` instead of Chavanni; stop that process or point the proxy at Chavanni using one of those variables.
 
 Browser tests start their own servers on free ports and use temporary databases under temporary `CHAVANNI_DATA_DIR`, `CHAVANNI_CONFIG_DIR`, `HOME`, and XDG folders. Coverage includes:
 
@@ -42,15 +79,19 @@ Findings are printed masked. Sample PANs, public hosts, and skipped files go in 
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every pull request and push to `main`, installing Python 3.12 with `uv sync --locked` and frontend dependencies with `pnpm install --frozen-lockfile`, caching Playwright, and running pytest separately with `TZ=Asia/Kolkata` (the main run uses `TZ=UTC`). `scripts/pytest.sh` runs the suite in parallel and then tests marked `speed` alone, because alongside other tests they measure machine load rather than the code.
+GitHub Actions (`.github/workflows/ci.yml`) runs the parts of `scripts/check.sh` side by side, plus a fresh install, on every pull request and push to `main`. Python tests run in both `TZ=UTC` and `TZ=Asia/Kolkata`. You can run one part locally with `./scripts/check.sh static`, `python`, `browser` or `docs`.
+
+A pull request that changes only `docs/`, top-level `.md` files or the issue and PR templates runs just the `docs` part. `main` requires a single check, **CI passed**, which fails unless every job that should have run passed.
+
+`scripts/pytest.sh` runs the suite in parallel and then tests marked `speed` alone, because alongside other tests they measure machine load rather than the code.
 
 ## Releases
 
 Releases are created by pushing a version tag; nothing is published from a branch. Update `CHANGELOG.md` with a concise release section for the version (crediting external PR contributors by name/handle on the changes they contributed, since that section is used as the GitHub Release notes), keep the version in sync in `pyproject.toml`, `uv.lock`, `src/chavanni/__init__.py`, and `frontend/package.json`, commit to `main` after CI passes, then push the tag:
 
 ```bash
-git tag -a v0.4.0 -m "Chavanni 0.4.0"
-git push origin v0.4.0
+git tag -a v0.5.0 -m "Chavanni 0.5.0"
+git push origin v0.5.0
 ```
 
 Pushing a `vMAJOR.MINOR.PATCH` tag runs `.github/workflows/release.yml`, which:

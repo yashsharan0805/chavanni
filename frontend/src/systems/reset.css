@@ -1,0 +1,4 @@
+/* Tailwind's own scales off, before a system's names go on. */
+@theme {
+  --*: initial;
+}

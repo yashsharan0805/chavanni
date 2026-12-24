@@ -190,7 +190,7 @@ async function openSecuritySettings(page: Page): Promise<void> {
     .getByRole("navigation", { name: "Primary" })
     .getByRole("button", { name: "Settings" })
     .click();
-  await page.getByRole("button", { name: "Security & Secrets" }).click();
+  await page.getByRole("tab", { name: "Security & Secrets" }).click();
 }
 
 test("chavanni start signs in automatically, persists on reload, and keeps its cookie off other hosts", async ({
@@ -268,7 +268,7 @@ test("optional passkey on chavanni.localhost, recovery key, start-mode sign-out,
     await expect.poll(() => fs.existsSync(firstHandoffPath), { timeout: 5_000 }).toBe(false);
 
     await openSecuritySettings(page);
-    await expect(page.getByText(/Passkeys are optional in local mode/i)).toBeVisible();
+    await expect(page.getByText(/Passkeys are optional here/i)).toBeVisible();
     await expect(
       page.getByText(/A recovery key is created automatically if you add a passkey/i)
     ).toBeVisible();

@@ -1370,3 +1370,48 @@ def test_dividend_description_trailing_number_and_tds_on_idcw_payout() -> None:
     assert txns[2]["description"] == "Dividend Payout FY 2024"
     assert txns[2]["amount"] == "200.00"
     assert txns[2]["units"] is None
+
+
+def test_ones_on_a_line_of_low_characters_are_not_split() -> None:
+    """ "11-Jan" and "1.40" stay whole beside asterisks and small letters, and the row stays in
+    the fund (the empty space beside a "1" was read as a gap between words)."""
+    rows = [
+        ("10-Jan-2024", "Purchase", "20,000.00", "400.000", "50.0000", "400.000"),
+        ("10-Jan-2024", "*** TDS on Above ***", "1.40", None, None, None),
+        ("11-Jan-2024", "*** TDS on Above ***", "11.10", None, None, None),
+        ("11-Jan-2024", "*** SIP Rejected - Insufficient Balance ***", None, None, None, None),
+        ("12-Feb-2024", "Purchase", "20,000.00", "400.000", "50.0000", "800.000"),
+    ]
+    pdf_bytes = build_mfcentral_detailed_pdf(
+        [
+            SyntheticScheme(
+                "PPFAS Mutual Fund",
+                "10293847/01",
+                ["Parag Parikh Flexi Cap Fund - Direct Plan - Growth ISIN: INF879O01027"],
+                opening="0.000",
+                txns=[SyntheticTxn(*row) for row in rows],
+                closing="800.000",
+                nav_date="31-Dec-2024",
+                nav_value="60.0000",
+                val_date="31-Dec-2024",
+                val_value="48,000.00",
+            )
+        ]
+    )
+    doc = pdfium.PdfDocument(io.BytesIO(pdf_bytes), password="")
+    try:
+        cas_data = parse_mfcentral_detailed_cas(doc)
+    finally:
+        doc.close()
+
+    (folio,) = cas_data["folios"]
+    (scheme,) = folio["schemes"]
+    assert [
+        (str(t["date"]), t["description"], t["amount"], t["units"]) for t in scheme["transactions"]
+    ] == [
+        ("2024-01-10", "Purchase", "20000.00", "400.000"),
+        ("2024-01-10", "*** TDS on Above ***", "1.40", None),
+        ("2024-01-11", "*** TDS on Above ***", "11.10", None),
+        ("2024-01-11", "*** SIP Rejected - Insufficient Balance ***", None, None),
+        ("2024-02-12", "Purchase", "20000.00", "400.000"),
+    ]

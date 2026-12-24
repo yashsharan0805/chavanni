@@ -1206,6 +1206,7 @@ def test_patch_changing_event_type_to_priced_non_buy_sell_runs_2pct_check(env) -
         ).fetchone()["account_id"]
     )
     with write_tx(conn):
+        conn.execute("UPDATE instruments SET kind = 'mutual_fund' WHERE id = ?", (inst_id,))
         ev_id = int(
             conn.execute(
                 """

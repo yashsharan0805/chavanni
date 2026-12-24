@@ -74,6 +74,14 @@ def _no_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_sign_in_file_in_the_real_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """On a computer with snaps, `chavanni start` writes its sign-in file to the home folder."""
+    from chavanni.web import auth
+
+    monkeypatch.setattr(auth, "SNAP_APPS_DIR", tmp_path / "no-snaps")
+
+
+@pytest.fixture(autouse=True)
 def _normal_umask() -> Iterator[None]:
     """Run every test under the usual umask (022) and undo any umask a test or the CLI sets.
 

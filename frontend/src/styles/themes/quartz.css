@@ -1,0 +1,194 @@
+/*
+ * Quartz: cold, calm greys with a pressed-key primary button and a blue for links and lines.
+ *
+ * Ported from Quartz by Arlan Marat, https://design.how/systems/quartz (MIT, THIRD_PARTY_NOTICES.md).
+ * These are its own token values, written as hex so a preview can be drawn before the system loads;
+ * once it has, src/systems/quartz/app.css points the same roles at the live tokens. Mona Sans, a
+ * little widened, stands in for the paid font it names first. passbook.css explains the roles.
+ */
+[data-look="quartz"] {
+  --cv-font-text: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --cv-font-display: var(--cv-font-text);
+  --cv-font-code: "Paper Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --cv-font-label: var(--cv-font-text);
+  --cv-font-control: var(--cv-font-text);
+  --cv-weight-strong: 500;
+  --cv-weight-display: 500;
+  --cv-tracking-display: -0.02em;
+
+  --cv-text-2xs: 11px;
+  --cv-text-xs: 12px;
+
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-control-case: none;
+  --cv-control-tracking: 0em;
+
+  --cv-radius-control: 6px;
+  --cv-radius-field: 6px;
+  --cv-radius-card: 10px;
+  --cv-radius-box: 6px;
+  --cv-radius-popup: 10px;
+  --cv-radius-item: 4px;
+  --cv-radius-track: 6px;
+  --cv-radius-badge: 4px;
+
+  --cv-focus-width: 2px;
+  --cv-total-rule: 1px solid;
+}
+
+[data-look="quartz"] {
+  color-scheme: light;
+
+  --cv-surface: #fdfeff;
+  --cv-rail: #fdfeff;
+  --cv-surface-raised: #fdfeff;
+  --cv-surface-sunken: #f5f7f8;
+  --cv-surface-hover: rgba(20, 20, 39, 0.05);
+  --cv-surface-track: #eff1f3;
+  --cv-scrim: rgba(17, 21, 33, 0.24);
+
+  --cv-ink: #101621;
+  --cv-ink-muted: rgba(17, 21, 33, 0.66);
+
+  --cv-rule: rgba(13, 26, 38, 0.08);
+  --cv-rule-strong: rgba(14, 21, 35, 0.14);
+  --cv-rule-control: rgba(16, 22, 34, 0.5);
+  --cv-rule-button: rgba(19, 25, 31, 0.16);
+
+  --cv-primary: #101621;
+  --cv-primary-hover: #313740;
+  --cv-primary-edge: #101621;
+  --cv-primary-ink: #fefeff;
+  --cv-primary-finish: linear-gradient(#363b45, #0f151f);
+  --cv-primary-finish-hover: linear-gradient(#494e56, #282d37);
+  --cv-button: #fefeff;
+  --cv-button-hover: #f7f7f8;
+
+  --cv-accent: #101621;
+  --cv-accent-hover: #101621;
+  --cv-accent-ink: #fdfeff;
+  --cv-accent-soft: rgba(11, 22, 33, 0.09);
+  --cv-indicator: #006bbb;
+  --cv-focus: #101621;
+  --cv-check: #101621;
+  --cv-check-edge: #101621;
+  --cv-check-ink: #fefeff;
+
+  --cv-highlight: #855412;
+  --cv-highlight-soft: #ffefde;
+  --cv-gain: #327957;
+  --cv-gain-soft: #dffaea;
+  --cv-loss: #b72728;
+  --cv-loss-soft: #ffe6e3;
+  --cv-loss-ink: #fefeff;
+  --cv-warning: #855412;
+  --cv-warning-ink: #fefeff;
+  --cv-warning-soft: #ffefde;
+  --cv-error: #b72728;
+  --cv-error-soft: #ffe6e3;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 1px rgba(16, 22, 33, 0.22), 0 2px 5px -2px rgba(16, 22, 33, 0.3);
+  --cv-shadow-raised: 0 12px 24px -12px rgba(16, 22, 33, 0.2);
+  --cv-shadow-overlay: 0 12px 24px -12px rgba(16, 22, 33, 0.2), 0 1px 2px rgba(16, 22, 33, 0.06);
+
+  --cv-chart-main: #006bbb;
+  --cv-chart-compare: #7b7e85;
+  --cv-chart-1: #006bbb;
+  --cv-chart-2: #0f9293;
+  --cv-chart-3: #705bbe;
+  --cv-chart-4: #327957;
+  --cv-chart-5: #b97410;
+  --cv-chart-6: #8e6c96;
+  --cv-chart-area-from: rgba(0, 106, 187, 0.16);
+  --cv-chart-area-to: rgba(0, 0, 0, 0);
+
+  --cv-brand: #101621;
+  --cv-brand-ink: #f0f4f7;
+  --cv-brand-ink-muted: #b1b6bb;
+  --cv-brand-ink-subtle: #969ba1;
+  --cv-brand-line: #0f9293;
+  --cv-brand-icon: #5de9e9;
+  --cv-seal: #101621;
+  --cv-seal-ring: #5de9e9;
+  --cv-seal-ink: #fefeff;
+}
+
+[data-look="quartz"][data-theme="dark"] {
+  color-scheme: dark;
+
+  --cv-surface: #0f131a;
+  --cv-rail: #0f131a;
+  --cv-surface-raised: #0f131a;
+  --cv-surface-sunken: #151921;
+  --cv-surface-hover: rgba(235, 235, 255, 0.05);
+  --cv-surface-track: #191e27;
+  --cv-scrim: rgba(238, 242, 247, 0.24);
+
+  --cv-ink: #f0f4f7;
+  --cv-ink-muted: rgba(240, 244, 247, 0.66);
+
+  --cv-rule: rgba(242, 242, 242, 0.08);
+  --cv-rule-strong: rgba(240, 245, 245, 0.2);
+  --cv-rule-control: rgba(239, 243, 247, 0.5);
+  --cv-rule-button: rgba(243, 243, 249, 0.16);
+
+  --cv-primary: #f0f4f7;
+  --cv-primary-hover: #ffffff;
+  --cv-primary-edge: #f0f4f7;
+  --cv-primary-ink: #0f131a;
+  --cv-primary-finish: linear-gradient(#ffffff, #dde0e3);
+  --cv-primary-finish-hover: linear-gradient(#ffffff, #ffffff);
+  --cv-button: #0f131a;
+  --cv-button-hover: #191e27;
+
+  --cv-accent: #f0f4f7;
+  --cv-accent-hover: #f0f4f7;
+  --cv-accent-ink: #0f131a;
+  --cv-accent-soft: rgba(244, 244, 244, 0.09);
+  --cv-indicator: #73a9e1;
+  --cv-focus: #f0f4f7;
+  --cv-check: #f0f4f7;
+  --cv-check-edge: #f0f4f7;
+  --cv-check-ink: #0f131a;
+
+  --cv-highlight: #f5ad5a;
+  --cv-highlight-soft: #422a0e;
+  --cv-gain: #72c298;
+  --cv-gain-soft: #123927;
+  --cv-loss: #fe8b82;
+  --cv-loss-soft: #451e1b;
+  --cv-loss-ink: #080b11;
+  --cv-warning: #f5ad5a;
+  --cv-warning-ink: #080b11;
+  --cv-warning-soft: #422a0e;
+  --cv-error: #fe8b82;
+  --cv-error-soft: #451e1b;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --cv-shadow-raised: 0 12px 24px -12px rgba(0, 0, 0, 0.6);
+  --cv-shadow-overlay: 0 12px 24px -12px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.4);
+
+  --cv-chart-main: #73a9e1;
+  --cv-chart-compare: #969a9f;
+  --cv-chart-1: #73a9e1;
+  --cv-chart-2: #5de9e9;
+  --cv-chart-3: #a498e5;
+  --cv-chart-4: #72c298;
+  --cv-chart-5: #fda93f;
+  --cv-chart-6: #dcb4e5;
+  --cv-chart-area-from: rgba(115, 170, 225, 0.2);
+  --cv-chart-area-to: rgba(0, 0, 0, 0);
+
+  --cv-brand: #0f131a;
+  --cv-brand-ink: #f0f4f7;
+  --cv-brand-ink-muted: #b1b6bb;
+  --cv-brand-ink-subtle: #969ba1;
+  --cv-brand-line: #0f9293;
+  --cv-brand-icon: #5de9e9;
+  --cv-seal: #101621;
+  --cv-seal-ring: #5de9e9;
+  --cv-seal-ink: #fefeff;
+}

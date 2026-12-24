@@ -30,7 +30,7 @@ Open **Chavanni** from your applications menu. It opens your browser already sig
 
 - **Background jobs need the app running:** price updates, alerts, and email imports only run while your computer is on and Chavanni is open; missed jobs catch up once on the next start.
 - **Single-computer access:** accessing Chavanni from a phone or another computer requires a server setup (`chavanni web`, Docker Compose, or systemd below).
-- **Back up off the machine:** a lost or broken computer means lost data — configure a second backup folder (such as an external drive or synced folder) in **Settings → Sync & Backups**, and periodically save an encrypted full backup so your master key, `config.toml`, and raw statements are preserved too.
+- **Back up off the machine:** a lost or broken computer means lost data — configure a second backup folder (such as an external drive or synced folder) in **Settings → Sync & Backups** and set a passphrase for it. Copies are then encrypted and include your master key, `config.toml`, and saved statements.
 
 ### Upgrading the desktop app
 
@@ -97,8 +97,8 @@ Open your configured domain and paste the token. The `web` and `scheduler` servi
 Releases publish multi-arch images (`linux/amd64`, `linux/arm64`) at `ghcr.io/shantanugoel/chavanni`, tagged with version, major/minor, and `latest`:
 
 ```bash
-docker pull ghcr.io/shantanugoel/chavanni:0.4.0
-# Set CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.4.0 in .env
+docker pull ghcr.io/shantanugoel/chavanni:0.5.0
+# Set CHAVANNI_IMAGE=ghcr.io/shantanugoel/chavanni:0.5.0 in .env
 docker compose up -d --no-build
 docker compose exec web chavanni auth bootstrap
 ```

@@ -14,7 +14,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from chavanni.core.config import Config
 from chavanni.core.db.connect import write_tx
 
-RESERVED_SECRET_PREFIXES: tuple[str, ...] = ("alert_webhook.", "webhook_")
+RESERVED_SECRET_PREFIXES: tuple[str, ...] = ("alert_webhook.", "webhook_", "backup_encryption.")
+RESERVED_SECRET_MESSAGE = (
+    "This secret name is reserved. Change alert webhooks and the backup passphrase in their own "
+    "Settings sections."
+)
 
 
 def is_reserved_secret_name(name: str) -> bool:

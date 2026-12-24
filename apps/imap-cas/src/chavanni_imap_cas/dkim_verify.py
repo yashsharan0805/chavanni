@@ -18,6 +18,12 @@ DnsLookupFn = Callable[..., bytes | None]
 
 _MAILBOX_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 
+_HEADER_END_RE = re.compile(rb"\r?\n\r?\n")
+_BARE_CR_RE = re.compile(rb"\r(?!\n)")
+
+# Structurally ambiguous messages are never submitted, even with `submit_on_dkim_failure`.
+AMBIGUOUS_MESSAGE_REASONS = frozenset({"ambiguous_header_line_endings", "ambiguous_mime_headers"})
+
 
 class DkimDnsLookupError(RuntimeError):
     """Raised on transient DNS resolution failures during DKIM lookup."""
@@ -30,6 +36,18 @@ class DkimVerificationResult:
     from_domain: str | None
     signing_domain: str | None
     reason: str
+    signature_failures: tuple[str, ...] = ()
+    review_only: bool = False
+
+
+def _has_bare_cr_in_headers(raw_bytes: bytes) -> bool:
+    """True if the header block has a CR that is not part of CRLF.
+
+    Python's `email` parser ends a line at a bare CR but dkimpy does not, so an unsigned header
+    could otherwise smuggle in MIME parts that the verified signature never covered.
+    """
+    header_block = _HEADER_END_RE.split(raw_bytes, maxsplit=1)[0]
+    return _BARE_CR_RE.search(header_block) is not None
 
 
 def extract_single_from_mailbox(raw_bytes: bytes) -> tuple[str | None, str | None, str | None]:
@@ -172,7 +190,16 @@ def verify_message_dkim(
     allowed_senders: Sequence[str],
     dnsfunc: DnsLookupFn | None = None,
 ) -> DkimVerificationResult:
-    """Cryptographically verify raw RFC 5322 bytes against DKIM + strict From/MIME/allowlist rules."""
+    """Verify DKIM and decide if the signed message is eligible for manual review only."""
+    if _has_bare_cr_in_headers(raw_bytes):
+        return DkimVerificationResult(
+            passed=False,
+            from_address=None,
+            from_domain=None,
+            signing_domain=None,
+            reason="ambiguous_header_line_endings",
+        )
+
     from_addr, from_domain, err = extract_single_from_mailbox(raw_bytes)
     if err or not from_addr or not from_domain:
         return DkimVerificationResult(
@@ -194,8 +221,16 @@ def verify_message_dkim(
         )
 
     msg = email.message_from_bytes(raw_bytes, policy=email.policy.compat32)
-    has_content_type = bool(msg.get_all("Content-Type"))
-    has_mime_version = bool(msg.get_all("MIME-Version"))
+    content_types = msg.get_all("Content-Type") or []
+    mime_versions = msg.get_all("MIME-Version") or []
+    if len(content_types) > 1 or len(mime_versions) > 1:
+        return DkimVerificationResult(
+            passed=False,
+            from_address=from_addr,
+            from_domain=from_domain,
+            signing_domain=None,
+            reason="ambiguous_mime_headers",
+        )
 
     try:
         verifier = dkim.DKIM(raw_bytes)
@@ -221,34 +256,36 @@ def verify_message_dkim(
         )
 
     lookup = dnsfunc or _default_dns_lookup
-    last_reason = "dkim_verify_failed"
+    failures: list[str] = []
+    review_signing_domain: str | None = None
+    full_signature_dns_error = False
 
     for idx, raw_sig in enumerate(sig_headers):
         tags = _parse_dkim_signature_tags(raw_sig)
         if not tags:
-            last_reason = "malformed_dkim_signature"
+            failures.append("malformed_dkim_signature")
             continue
 
         # Reject partial-body `l=` signatures (RFC 6376 section 8.2).
         if b"l" in tags:
-            last_reason = "partial_body_signature_rejected"
+            failures.append("partial_body_signature_rejected")
             continue
 
         raw_d = tags.get(b"d", b"").strip().lower().rstrip(b".")
         try:
             signing_domain = raw_d.decode("ascii")
         except UnicodeDecodeError:
-            last_reason = "malformed_dkim_domain"
+            failures.append("malformed_dkim_domain")
             continue
         if not signing_domain:
-            last_reason = "missing_dkim_domain"
+            failures.append("missing_dkim_domain")
             continue
 
         # Bind `d=` alignment and allow-list scope directly to THIS signature.
         if not _allowlist_authorizes_signing_domain(
             from_addr, from_domain, signing_domain, allowed_senders
         ):
-            last_reason = "dkim_domain_unaligned"
+            failures.append("dkim_domain_unaligned")
             continue
 
         # Check `h=` signed header list on THIS signature.
@@ -258,37 +295,55 @@ def verify_message_dkim(
             if h.strip()
         }
         if b"from" not in signed_headers:
-            last_reason = "from_header_not_signed"
+            failures.append("from_header_not_signed")
             continue
-        if has_content_type and b"content-type" not in signed_headers:
-            last_reason = "content_type_not_signed"
-            continue
-        if has_mime_version and b"mime-version" not in signed_headers:
-            last_reason = "mime_version_not_signed"
-            continue
+        unsigned_content_type = bool(content_types) and b"content-type" not in signed_headers
+        unsigned_mime_version = bool(mime_versions) and b"mime-version" not in signed_headers
+        incomplete_mime_signature = unsigned_content_type or unsigned_mime_version
 
         # Cryptographically verify THIS exact signature index.
         try:
             ok = bool(verifier.verify(idx=idx, dnsfunc=lookup))
         except DkimDnsLookupError:
-            last_reason = "dkim_dns_error"
+            failures.append("dkim_dns_error")
+            full_signature_dns_error |= not incomplete_mime_signature
             continue
         except Exception:  # noqa: BLE001
             ok = False
-        if ok:
-            return DkimVerificationResult(
-                passed=True,
-                from_address=from_addr,
-                from_domain=from_domain,
-                signing_domain=signing_domain,
-                reason="ok",
-            )
-        last_reason = "dkim_signature_invalid"
+        if not ok:
+            failures.append("dkim_signature_invalid")
+            continue
+        if incomplete_mime_signature:
+            # Prefer a signature that also authenticates the MIME headers.
+            review_signing_domain = signing_domain
+            continue
+        return DkimVerificationResult(
+            passed=True,
+            from_address=from_addr,
+            from_domain=from_domain,
+            signing_domain=signing_domain,
+            reason="ok",
+        )
+
+    signature_failures = tuple(dict.fromkeys(failures))
+    # A signature that covers the MIME headers may still verify on the next scan. Queuing for review
+    # now would use up the attachment's retry key and rule out auto-apply for good.
+    if review_signing_domain is not None and not full_signature_dns_error:
+        return DkimVerificationResult(
+            passed=False,
+            from_address=from_addr,
+            from_domain=from_domain,
+            signing_domain=review_signing_domain,
+            reason="mime_headers_not_signed",
+            signature_failures=signature_failures,
+            review_only=True,
+        )
 
     return DkimVerificationResult(
         passed=False,
         from_address=from_addr,
         from_domain=from_domain,
         signing_domain=None,
-        reason=last_reason,
+        reason="dkim_dns_error" if full_signature_dns_error else failures[-1],
+        signature_failures=signature_failures,
     )

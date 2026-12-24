@@ -18,7 +18,7 @@ from tests.support.mfcentral_pdf_builder import (
 from chavanni.core.config import Config
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.migrate import migrate
-from chavanni.core.db.restore import _pause_write_mcp_tokens
+from chavanni.core.db.restore import _pause_mcp_tokens
 from chavanni.core.ingest.pipeline import commit_import, preview_import_with_auto_unlock
 from chavanni.core.ingest.pipeline.reread import commit_reread_import, reread_import_preview
 from chavanni.core.review_queue import approve_review_item, list_review_items, preview_review_item
@@ -440,7 +440,7 @@ def test_auto_apply_invariant_fallbacks_zero_oracle_and_inbox_password_unlock(
         assert list_review_items(conn, state="pending")["pending_count"] == 3
 
         # Restore safety pauses active auto_apply_cas tokens!
-        _pause_write_mcp_tokens(conn, "2026-01-01T00:00:00+00:00")
+        _pause_mcp_tokens(conn, "2026-01-01T00:00:00+00:00")
         paused_row = conn.execute(
             "SELECT paused_at FROM mcp_tokens WHERE id = ?", (env["tid_auto"],)
         ).fetchone()

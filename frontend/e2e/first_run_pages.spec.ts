@@ -10,6 +10,7 @@ import {
   type AppServer,
 } from "./fixtures";
 import { ONE_PAN } from "./testData";
+import { choose, optionNames } from "./uiChecks";
 
 const FORBIDDEN_TERMS = [
   "sqlite wal",
@@ -82,9 +83,9 @@ test("empty database: every page renders a neutral empty state", async ({ page }
 
   await goTab(page, "Holdings");
   await expectMainReady(page);
-  await page.getByRole("button", { name: /Open lots \(0\)/ }).click();
+  await page.getByRole("tab", { name: /Open lots \(0\)/ }).click();
   await expectMainReady(page);
-  await page.getByRole("button", { name: /Ledger events \(0\)/ }).click();
+  await page.getByRole("tab", { name: /Ledger events \(0\)/ }).click();
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 
@@ -99,9 +100,9 @@ test("empty database: every page renders a neutral empty state", async ({ page }
 
   await goTab(page, "Inbox");
   await expectMainReady(page);
-  await page.getByRole("button", { name: /^To review/ }).click();
+  await page.getByRole("tab", { name: /^To review/ }).click();
   await expectMainReady(page);
-  await page.getByRole("button", { name: /^History \(0\)/ }).click();
+  await page.getByRole("tab", { name: /^History \(0\)/ }).click();
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 
@@ -111,18 +112,18 @@ test("empty database: every page renders a neutral empty state", async ({ page }
 
   await goTab(page, "Tax");
   await expectMainReady(page);
-  await page.getByRole("button", { name: "Tax harvesting" }).click();
+  await page.getByRole("tab", { name: "Tax harvesting" }).click();
   await expectMainReady(page);
-  await page.getByRole("button", { name: /Dividends & Interest/ }).click();
+  await page.getByRole("tab", { name: /Dividends & Interest/ }).click();
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 
   await goTab(page, "Settings");
-  await expect(page.getByRole("button", { name: "Family & PANs" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Family & PANs" })).toBeVisible();
   await expectMainReady(page);
-  await page.getByRole("button", { name: "Security & Secrets" }).click();
+  await page.getByRole("tab", { name: "Security & Secrets" }).click();
   await expectMainReady(page);
-  await page.getByRole("button", { name: "Connected apps & AI" }).click();
+  await page.getByRole("tab", { name: "Connected apps & AI" }).click();
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 });
@@ -133,9 +134,10 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   // The family view stays available where it exists.
   const scope = page.getByLabel("PAN scope");
-  await expect(scope).toHaveValue("");
-  await expect(scope.locator("option", { hasText: "Family (All PANs)" })).toHaveCount(1);
-  await expect(scope.locator("option", { hasText: ONE_PAN.pan.slice(-4) })).toHaveCount(1);
+  await expect(scope).toHaveText("Family (All PANs)");
+  const scopes = await optionNames(scope);
+  expect(scopes).toContain("Family (All PANs)");
+  expect(scopes.filter((name) => name.includes(ONE_PAN.pan.slice(-4)))).toHaveLength(1);
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 
@@ -143,9 +145,9 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
   const row = page.getByRole("row", { name: new RegExp(ONE_PAN.name) });
   await expect(row).toBeVisible();
   await expect(row).toContainText("5.00");
-  await page.getByRole("button", { name: /Open lots \(/ }).click();
+  await page.getByRole("tab", { name: /Open lots \(/ }).click();
   await expect(page.getByText(ONE_PAN.name).first()).toBeVisible();
-  await page.getByRole("button", { name: /Ledger events \(/ }).click();
+  await page.getByRole("tab", { name: /Ledger events \(/ }).click();
   await expect(page.getByRole("row", { name: new RegExp(ONE_PAN.buyDate) })).toBeVisible();
   await expectNoTechnicalTerms(page);
 
@@ -159,7 +161,7 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
 
   await goTab(page, "Inbox");
   await expectMainReady(page);
-  await page.getByRole("button", { name: /^History \(1\)/ }).click();
+  await page.getByRole("tab", { name: /^History \(1\)/ }).click();
   await expect(page.getByRole("row", { name: /one-pan\.csv/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
 
@@ -169,10 +171,10 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
 
   await goTab(page, "Tax");
   await expectMainReady(page);
-  await page.getByLabel("Financial Year").selectOption("2025-26");
+  await choose(page.getByLabel("Financial Year"), "2025-26");
   const saleRow = page.getByRole("row", { name: new RegExp(ONE_PAN.name) });
   await expect(saleRow).toBeVisible();
-  await expect(page.getByLabel("PAN scope")).not.toHaveValue("");
+  await expect(page.getByLabel("PAN scope")).not.toHaveText("Family (All PANs)");
   await expectNoTechnicalTerms(page);
   // The asset-type filter narrows the rows for the whole PAN.
   await page.getByRole("button", { name: "Fixed/Gold", exact: true }).first().click();
@@ -181,7 +183,7 @@ test("one PAN: every page loads and Tax selects the only person automatically", 
   await expect(saleRow).toBeVisible();
 
   await goTab(page, "Settings");
-  await expect(page.getByRole("button", { name: "Family & PANs" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Family & PANs" })).toBeVisible();
   await expect(page.getByRole("cell", { name: new RegExp(ONE_PAN.account) })).toBeVisible();
 });
 
@@ -189,8 +191,9 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
   await signInWithCreateSession(twoPanServer, page.context());
   await page.goto(twoPanServer.url);
   const scope = page.getByLabel("PAN scope");
-  await expect(scope).toHaveValue("");
-  await expect(scope.locator("option")).toHaveCount(3);
+  await expect(scope).toHaveText("Family (All PANs)");
+  // The people arrive a moment after the page.
+  await expect.poll(async () => (await optionNames(scope)).length).toBe(3);
   await expectMainReady(page);
   await expectNoTechnicalTerms(page);
 
@@ -208,7 +211,7 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
 
   await goTab(page, "Inbox");
   await expectMainReady(page);
-  await page.getByRole("button", { name: /^History \(/ }).click();
+  await page.getByRole("tab", { name: /^History \(/ }).click();
   await expect(page.getByRole("row", { name: /cams_kfintech_family_cas\.pdf/ })).toBeVisible();
   await expectNoTechnicalTerms(page);
 
@@ -222,12 +225,12 @@ test("two PANs: every page loads and Tax keeps the family picker", async ({ page
   await expect(pickerButtons).toHaveCount(2);
   await pickerButtons.first().click();
   await expectMainReady(page);
-  await page.getByLabel("Financial Year").selectOption("2025-26");
+  await choose(page.getByLabel("Financial Year"), "2025-26");
   await expect(page.locator("main").getByText(/\d/).first()).toBeVisible();
   await expectNoTechnicalTerms(page);
 
   await goTab(page, "Settings");
-  await expect(page.getByRole("button", { name: "Family & PANs" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Family & PANs" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Aarav (Primary)", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "Meera (Spouse)", exact: true })).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import type { BatchItem } from "../../lib/inbox";
@@ -161,6 +162,7 @@ describe("InboxPreview commit guidance", () => {
           question_kind: "credit",
           needs_answer: true,
           reason: "This file adds 5 units of Reliance Industries that no broker trade explains: add them (cost unknown) or skip them.",
+          add_keeps_cost: false,
           has_broker_trades: true,
           question_prompt:
             "Choose Add or Skip for the unmatched depository rows of Reliance Industries (******234F): This file adds 5 units of Reliance Industries that no broker trade explains: add them (cost unknown) or skip them.",
@@ -591,7 +593,7 @@ describe("InboxPreview while a preview is running", () => {
       (screen.getByLabelText("Link to existing account") as HTMLSelectElement).disabled
     ).toBe(true);
     expect(
-      (screen.getByRole("button", { name: /Commit 1 transaction/ }) as HTMLButtonElement).disabled
+      (screen.getByRole("button", { name: "Waiting for preview…" }) as HTMLButtonElement).disabled
     ).toBe(true);
   });
 });
@@ -603,13 +605,14 @@ describe("InboxPreview visible reasons and reset answers", () => {
     const batch = item(prev);
     const s = state([batch]);
     s.previewReady = false;
+    s.hasOutdatedPreview = true;
     s.commitBlockedReason = "The preview is out of date with your choices. Preview again.";
     render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
     expect(screen.getByRole("status").textContent).toContain(
       "The preview is out of date with your choices. Preview again."
     );
     expect(
-      (screen.getByRole("button", { name: "Nothing to commit yet" }) as HTMLButtonElement).disabled
+      (screen.getByRole("button", { name: "Preview again to commit" }) as HTMLButtonElement).disabled
     ).toBe(true);
   });
 
@@ -622,5 +625,111 @@ describe("InboxPreview visible reasons and reset answers", () => {
     s.expandedIds = { [batch.id]: true };
     render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
     expect(screen.getByText(/no longer fits because the row changed/)).toBeTruthy();
+  });
+});
+
+describe("InboxPreview actionable preview states", () => {
+  it("keeps missing points above a stale preview in the button label", () => {
+    const prev = preview();
+    const batch = item(prev);
+    const s = state([batch]);
+    s.previewReady = false;
+    s.hasOutdatedPreview = true;
+    s.commitBlockedReason = "The preview is out of date with your choices. Preview again.";
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    expect(screen.getByText("Before you can commit:")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: /Fix 1 missing point first/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(screen.queryByRole("button", { name: "Preview again to commit" })).toBeNull();
+  });
+
+  it("shows Waiting for preview while a preview is running even if answers are missing", () => {
+    const prev = preview();
+    const batch = item(prev);
+    const s = state([batch]);
+    s.previewing = true;
+    s.previewReady = false;
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    expect(screen.getByText("Before you can commit:")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Waiting for preview…" }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
+  it("shows Already imported instead of Nothing to commit yet for an already imported file", () => {
+    const prev = preview({ already_imported: true, unconfirmed_accounts: [] });
+    const batch = item(prev);
+    const s = state([batch]);
+    s.previewReady = false;
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    expect(
+      (screen.getByRole("button", { name: "Already imported" }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+
+  it("offers an in-card Preview again button when stale and calls refreshPreview", () => {
+    const prev = preview({ unconfirmed_accounts: [] });
+    const batch = item(prev);
+    const s = state([batch]);
+    s.previewReady = false;
+    s.hasOutdatedPreview = true;
+    s.commitBlockedReason = "The preview is out of date with your choices. Preview again.";
+    const refreshPreview = vi.fn(() => Promise.resolve());
+    s.refreshPreview = refreshPreview;
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview again" }));
+    expect(refreshPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it("choosing Other PAN on an empty account does not bump or re-preview until a PAN is typed", async () => {
+    const prev = preview();
+    const batch = item(prev);
+    const s = state([batch]);
+    const choosePan = vi.fn();
+    const repreviewWithPanMap = vi.fn(() => Promise.resolve());
+    const setCustomPanAccounts = vi.fn();
+    s.choosePan = choosePan;
+    s.repreviewWithPanMap = repreviewWithPanMap;
+    s.setCustomPanAccounts = setCustomPanAccounts;
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    await userEvent.click(screen.getByLabelText("PAN for Manual MANUAL"));
+    await userEvent.click(await screen.findByRole("option", { name: /Other PAN/ }));
+    expect(setCustomPanAccounts).toHaveBeenCalled();
+    expect(choosePan).not.toHaveBeenCalled();
+    expect(repreviewWithPanMap).not.toHaveBeenCalled();
+  });
+
+  it("disables custom PAN entry while a commit is running", () => {
+    const prev = preview();
+    const batch = item(prev);
+    const s = state([batch]);
+    s.committing = true;
+    s.customPanAccounts = { "demat:Manual:MANUAL": true };
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    expect(
+      (screen.getByLabelText("PAN for Manual MANUAL") as HTMLInputElement).disabled
+    ).toBe(true);
+  });
+
+  it("Enter in a custom PAN field refreshes and never commits", () => {
+    const prev = preview();
+    const batch = item(prev);
+    const s = state([batch]);
+    const key = "demat:Manual:MANUAL";
+    s.customPanAccounts = { [key]: true };
+    const refreshPanInput = vi.fn(() => Promise.resolve());
+    const handleCustomPanChange = vi.fn();
+    const handleCommit = vi.fn();
+    s.refreshPanInput = refreshPanInput;
+    s.handleCustomPanChange = handleCustomPanChange;
+    s.handleCommit = handleCommit;
+    render(<InboxPreview s={s} pans={pans} accounts={[]} privacy={false} />);
+    const input = screen.getByLabelText("PAN for Manual MANUAL") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "ABCDE1234F" } });
+    expect(handleCustomPanChange).toHaveBeenCalledWith(key, "ABCDE1234F");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(refreshPanInput).toHaveBeenCalledWith(key, true);
+    expect(handleCommit).not.toHaveBeenCalled();
   });
 });

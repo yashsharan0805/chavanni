@@ -477,6 +477,7 @@ def test_net_worth_figure_mapping_does_not_take_tax_or_cost_only_reasons(tmp_pat
     # Pre-2018 lot without FMV: only tax carries fmv_2018_missing.
     old = _inst(conn, isin="INE000A01002", ticker="OLD", name="Old Share")
     _event(conn, acc, old, "BUY", "2016-01-10", "10", "50", "500.00")
+    _price(conn, old, "2020-01-10", "60")
     _price(conn, old, "2026-12-17", "70")
     with _client(cfg, conn) as client:
         ov = client.get(f"/api/overview?pan_id={_pid(conn)}&period=ALL").json()
@@ -1139,6 +1140,10 @@ def test_complete_data_has_no_reason_and_fixing_every_cause_gives_exact(tmp_path
         # Add prices that were missing / refresh old ones.
         _price(conn, missing_price, "2026-12-17", "110", prev_close="108")
         _price(conn, stale_price, "2026-12-17", "120")
+        # Prices on the days of the other shares' trades, as the price history gives.
+        for held in (missing_price, stale_price, unknown_cost, mismatch, unmatched, fmv, guessed):
+            for day in ("2023-06-01", "2024-06-01", "2025-01-10", "2026-08-01", "2026-09-01", "2026-10-01"):
+                _price(conn, held, day, "110")
         # Fix unknown cost and purchase date through the app's PATCH.
         r = client.patch(
             f"/api/events/{unk_ev}",
@@ -1287,12 +1292,36 @@ def test_invested_says_that_it_leaves_out_a_holding_with_no_price(tmp_path: Path
     conn.close()
 
 
+def test_twr_is_an_estimate_when_the_period_starts_without_a_price(tmp_path: Path) -> None:
+    """The price doubled in 3 years. How much of that was in the last year isn't known."""
+    cfg, conn = _setup(tmp_path)
+    _pan(conn, PAN_A, primary=True)
+    acc = _account(conn, PAN_A)
+    inst = _inst(conn)
+    _event(conn, acc, inst, "BUY", "2023-12-18", "100", "100", "10000")
+    _price(conn, inst, "2026-12-17", "200")
+
+    def twr(period: str) -> tuple[str, str, list[str]]:
+        with _client(cfg, conn) as client:
+            got = client.get(f"/api/overview?period={period}").json()
+        assert got["xirr_quality"]["state"] == "exact"
+        return got["twr_pct"], got["twr_quality"]["state"], sorted(_reason_codes(got["twr_quality"]))
+
+    assert twr("1Y") == ("100.0", "estimated", ["price_history_missing"])
+    # From the purchase on, both ends are known.
+    assert twr("ALL")[1:] == ("exact", [])
+    _price(conn, inst, "2025-12-17", "160")
+    assert twr("1Y") == ("25.0", "exact", [])
+    conn.close()
+
+
 def test_returns_carry_the_mismatch_of_a_sold_out_holding(tmp_path: Path) -> None:
     cfg, conn = _setup(tmp_path)
     _pan(conn, PAN_A, primary=True)
     acc = _account(conn, PAN_A)
     kept = _inst(conn)
     _event(conn, acc, kept, "BUY", "2026-01-05", "100", "100", "10000")
+    _price(conn, kept, "2026-06-05", "105")
     _price(conn, kept, "2026-12-17", "110")
     sold = _inst(conn, isin="INE000A01002", name="Sold Out", ticker="SOLD")
     _event(conn, acc, sold, "BUY", "2026-01-05", "50", "100", "5000")

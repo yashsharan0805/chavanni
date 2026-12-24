@@ -2,6 +2,9 @@ import React, { useCallback, useContext, useEffect, useState } from "react";
 import { apiJson } from "../../lib/api";
 import type { components } from "../../api/schema";
 import { QualityUiContext } from "../common/QualityBadge";
+import { ResultMessage } from "../common/ResultMessage";
+import { Badge, Button, Callout, Card, Checkbox, Input, NativeSelect, SegmentedControl, Textarea } from "../ui";
+import type { Tone } from "../ui";
 
 type AlertDto = components["schemas"]["AlertDto"];
 type AlertsListResponse = components["schemas"]["AlertsListResponse"];
@@ -38,14 +41,10 @@ function linkLabelFor(link: string): string {
   return "Open";
 }
 
-function severityPillClass(severity: Severity): string {
-  if (severity === "action") {
-    return "border-[var(--cv-danger)] text-[var(--cv-danger)] bg-[var(--cv-surface-raised)]";
-  }
-  if (severity === "warning") {
-    return "border-[var(--cv-warning)] text-[var(--cv-ink)] bg-[var(--cv-surface-raised)]";
-  }
-  return "border-[var(--cv-accent)] text-[var(--cv-ink)] bg-[var(--cv-surface-raised)]";
+function severityTone(severity: Severity): Tone {
+  if (severity === "action") return "error";
+  if (severity === "warning") return "warning";
+  return "accent";
 }
 
 function presetLabel(preset: string): string {
@@ -244,6 +243,7 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
   ) => {
     setBusyAlertId(alertId);
     setError(null);
+    setStatusMessage(null);
     try {
       await apiJson<AlertDto>(`/api/alerts/${alertId}/${path}`, {
         method: "POST",
@@ -338,6 +338,7 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
   const handleTestWebhook = async () => {
     setWebhookTesting(true);
     setError(null);
+    setStatusMessage(null);
     setTestResult(null);
     try {
       const res = await apiJson<WebhookTestResponse>("/api/alerts/webhook/test", {
@@ -382,167 +383,137 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Action Bar */}
-      <div className="cv-card p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1">
-          {(
-            [
-              ["active", `Active (${counts.active ?? 0})`],
-              ["snoozed", `Snoozed (${counts.snoozed ?? 0})`],
-              ["dismissed", `Dismissed (${counts.dismissed ?? 0})`],
-              ["resolved", `Resolved (${counts.resolved ?? 0})`],
-              ["all", "All"],
-            ] as const
-          ).map(([id, lbl]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setStateFilter(id)}
-              className={`px-2.5 py-1 rounded-[2px] text-[12px] transition-colors ${
-                stateFilter === id
-                  ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                  : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
+      <Card className="p-3 flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          label="Show alerts"
+          size="sm"
+          value={stateFilter}
+          onValueChange={setStateFilter}
+          items={[
+            { value: "active", label: `Active (${counts.active ?? 0})` },
+            { value: "snoozed", label: `Snoozed (${counts.snoozed ?? 0})` },
+            { value: "dismissed", label: `Dismissed (${counts.dismissed ?? 0})` },
+            { value: "resolved", label: `Resolved (${counts.resolved ?? 0})` },
+            { value: "all", label: "All" },
+          ]}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <Button
             disabled={running}
             onClick={() => void handleRunNow()}
-            className="px-3 py-1.5 rounded-[2px] text-[12px] font-medium border border-[var(--cv-rule)] bg-[var(--cv-surface)] hover:bg-[var(--cv-surface-raised)] disabled:opacity-50"
           >
             {running ? "Checking…" : "Run now"}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            aria-pressed={showRules}
             onClick={() => {
               setShowRules((v) => !v);
               setShowWebhook(false);
             }}
-            className={`px-3 py-1.5 rounded-[2px] text-[12px] font-medium border transition-colors ${
-              showRules
-                ? "border-[var(--cv-accent)] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)]"
-                : "border-[var(--cv-rule)] bg-[var(--cv-surface)] hover:bg-[var(--cv-surface-raised)]"
-            }`}
           >
             Rules
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            aria-pressed={showWebhook}
             onClick={() => {
               setShowWebhook((v) => !v);
               setShowRules(false);
             }}
-            className={`px-3 py-1.5 rounded-[2px] text-[12px] font-medium border transition-colors ${
-              showWebhook
-                ? "border-[var(--cv-accent)] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)]"
-                : "border-[var(--cv-rule)] bg-[var(--cv-surface)] hover:bg-[var(--cv-surface-raised)]"
-            }`}
           >
             Phone webhook · {webhookPill}
-          </button>
+          </Button>
         </div>
-      </div>
+      </Card>
 
       {/* Post-restore Paused Banner */}
       {data?.webhook_paused && !sampleMode && (
-        <div
+        <Callout
+          tone="warning"
           role="alert"
-          className="cv-card p-3 border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-3 text-[13px]"
-        >
-          <div>
-            <span className="font-semibold">Phone webhook paused after restore.</span>{" "}
-            <span className="text-[var(--cv-ink-muted)]">
-              Review your webhook destination before resuming so old or unintended messages are not
-              sent.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
+          title="Phone webhook paused after restore."
+          action={
+            <div className="flex items-center gap-2">
+            <Button
+              size="sm"
               onClick={() => {
                 setShowWebhook(true);
                 setShowRules(false);
               }}
-              className="px-2.5 py-1 rounded-[2px] text-[12px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
             >
               Review webhook
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               disabled={webhookResuming}
               onClick={() => void handleResumeWebhook()}
-              className="px-2.5 py-1 rounded-[2px] text-[12px] font-semibold bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] disabled:opacity-50"
             >
               {webhookResuming ? "Resuming…" : "Resume"}
-            </button>
+            </Button>
           </div>
-        </div>
+          }
+        >
+          Review your webhook destination before resuming so old or unintended messages are not sent.
+        </Callout>
       )}
 
       {error && (
-        <div
-          role="alert"
-          className="cv-card p-3 border-[var(--cv-danger)] bg-[var(--cv-surface-raised)] text-[13px] text-[var(--cv-danger)]"
-        >
+        <ResultMessage tone="error" onDismiss={() => setError(null)}>
           {error}
-        </div>
+        </ResultMessage>
       )}
 
       {statusMessage && (
-        <div className="cv-card p-3 border-[var(--cv-accent)] bg-[var(--cv-surface-raised)] text-[13px] text-[var(--cv-ink)]">
+        <ResultMessage tone="success" onDismiss={() => setStatusMessage(null)}>
           {statusMessage}
-        </div>
+        </ResultMessage>
       )}
 
       {/* Rules Panel */}
       {showRules && (
-        <div className="cv-card p-4 space-y-3">
+        <Card className="p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-[15px] font-semibold">Alert rules</h2>
-              <p className="text-[12px] text-[var(--cv-ink-muted)]">
+              <h2 className="text-md font-semibold">Alert rules</h2>
+              <p className="text-sm text-ink-muted">
                 Fixed built-in rules checked daily and whenever you click Run now.
               </p>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setShowRules(false)}
-              className="text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               Close
-            </button>
+            </Button>
           </div>
 
           {rulesLoading ? (
-            <div className="text-[13px] text-[var(--cv-ink-muted)]">Loading rules…</div>
+            <div className="text-base text-ink-muted">Loading rules…</div>
           ) : (
             <div className="space-y-3">
               {rules.map((rule) => (
                 <div
                   key={rule.rule_id}
-                  className="border border-[var(--cv-rule)] rounded-[2px] p-3 space-y-2.5 bg-[var(--cv-surface)]"
+                  className="border border-rule rounded-box p-3 space-y-2.5 bg-surface"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-[13px] font-semibold cursor-pointer">
-                      <input
-                        type="checkbox"
+                    <label className="flex items-center gap-2 text-base font-semibold cursor-pointer">
+                      <Checkbox
                         checked={rule.enabled}
-                        onChange={(e) =>
+                        onCheckedChange={(checked) =>
                           updateRuleDraft(rule.rule_id, (r) => ({
                             ...r,
-                            enabled: e.target.checked,
-                          }))
-                        }
+                            enabled: checked,
+                          }))}
                       />
                       <span>{rule.name}</span>
                     </label>
                     <div className="flex items-center gap-2">
-                      <select
+                      <NativeSelect
+                        size="sm"
+                        fullWidth={false}
                         aria-label={`${rule.name} severity`}
                         value={rule.severity}
                         onChange={(e) =>
@@ -551,29 +522,28 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                             severity: e.target.value as Severity,
                           }))
                         }
-                        className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 text-[12px] bg-[var(--cv-surface-raised)]"
                       >
                         <option value="info">Info</option>
                         <option value="warning">Warning</option>
                         <option value="action">Action</option>
-                      </select>
-                      <button
-                        type="button"
+                      </NativeSelect>
+                      <Button
+                        size="sm"
                         disabled={savingRuleId === rule.rule_id}
                         onClick={() => void handleSaveRule(rule)}
-                        className="px-2.5 py-1 rounded-[2px] text-[12px] font-medium bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] disabled:opacity-50"
                       >
                         {savingRuleId === rule.rule_id ? "Saving…" : "Save"}
-                      </button>
+                      </Button>
                     </div>
                   </div>
-                  <p className="text-[12px] text-[var(--cv-ink-muted)]">{rule.description}</p>
+                  <p className="text-sm text-ink-muted">{rule.description}</p>
 
                   {rule.rule_id === "ltcg_112a_headroom" && (
-                    <div className="flex flex-wrap items-end gap-3 pt-1 text-[12px]">
+                    <div className="flex flex-wrap items-end gap-3 pt-1 text-sm">
                       <label className="flex flex-col gap-1">
                         <span>Min headroom (₹)</span>
-                        <input
+                        <Input
+                          size="sm"
                           type="number"
                           min={1}
                           max={10000000}
@@ -584,12 +554,13 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               config: { ...r.config, min_headroom_inr: e.target.value },
                             }))
                           }
-                          className="w-32 border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
+                          className="!w-32"
                         />
                       </label>
                       <label className="flex flex-col gap-1">
                         <span>Window start (MM-DD)</span>
-                        <input
+                        <Input
+                          size="sm"
                           type="text"
                           placeholder="03-01"
                           value={String(rule.config.window_start_mmdd ?? "")}
@@ -602,12 +573,13 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               },
                             }))
                           }
-                          className="w-24 border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
+                          className="!w-24"
                         />
                       </label>
                       <label className="flex flex-col gap-1">
                         <span>Window end (MM-DD)</span>
-                        <input
+                        <Input
+                          size="sm"
                           type="text"
                           placeholder="03-31"
                           value={String(rule.config.window_end_mmdd ?? "")}
@@ -620,11 +592,11 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               },
                             }))
                           }
-                          className="w-24 border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
+                          className="!w-24"
                         />
                       </label>
-                      <button
-                        type="button"
+                      <Button
+                        size="sm"
                         onClick={() =>
                           updateRuleDraft(rule.rule_id, (r) => ({
                             ...r,
@@ -635,12 +607,11 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                             },
                           }))
                         }
-                        className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                       >
                         From 1 March
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="sm"
                         onClick={() =>
                           updateRuleDraft(rule.rule_id, (r) => ({
                             ...r,
@@ -651,18 +622,18 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                             },
                           }))
                         }
-                        className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                       >
                         Year-round
-                      </button>
+                      </Button>
                     </div>
                   )}
 
                   {rule.rule_id === "statement_stale" && (
-                    <div className="flex flex-wrap items-center gap-3 pt-1 text-[12px]">
+                    <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
                       <label className="flex items-center gap-2">
                         <span>Max import age (days, blank = Settings limits):</span>
-                        <input
+                        <Input
+                          size="sm"
                           type="number"
                           min={1}
                           max={3650}
@@ -677,17 +648,18 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               },
                             }))
                           }
-                          className="w-24 border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
+                          className="!w-24"
                         />
                       </label>
                     </div>
                   )}
 
                   {rule.rule_id === "price_feed_stale" && (
-                    <div className="flex flex-wrap items-center gap-3 pt-1 text-[12px]">
+                    <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
                       <label className="flex items-center gap-2">
                         <span>Max data age (days, blank = Settings limits):</span>
-                        <input
+                        <Input
+                          size="sm"
                           type="number"
                           min={1}
                           max={365}
@@ -702,17 +674,18 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               },
                             }))
                           }
-                          className="w-24 border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
+                          className="!w-24"
                         />
                       </label>
                     </div>
                   )}
 
                   {rule.rule_id === "holding_concentration" && (
-                    <div className="flex flex-wrap items-center gap-3 pt-1 text-[12px]">
+                    <div className="flex flex-wrap items-center gap-3 pt-1 text-sm">
                       <label className="flex items-center gap-2">
                         <span>Max weight (%):</span>
-                        <input
+                        <Input
+                          size="sm"
                           type="number"
                           min={1}
                           max={99.9}
@@ -724,12 +697,14 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               config: { ...r.config, max_pct: e.target.value },
                             }))
                           }
-                          className="w-24 border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
+                          className="!w-24"
                         />
                       </label>
                       <label className="flex items-center gap-2">
                         <span>Scope:</span>
-                        <select
+                        <NativeSelect
+                          size="sm"
+                          fullWidth={false}
                           value={String(rule.config.scope ?? "family")}
                           onChange={(e) =>
                             updateRuleDraft(rule.rule_id, (r) => ({
@@ -737,11 +712,10 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                               config: { ...r.config, scope: e.target.value },
                             }))
                           }
-                          className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
                         >
                           <option value="family">Whole family</option>
                           <option value="per_pan">Per person</option>
-                        </select>
+                        </NativeSelect>
                       </label>
                     </div>
                   )}
@@ -749,119 +723,118 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
               ))}
             </div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Phone Webhook Panel */}
       {showWebhook && (
-        <div className="cv-card p-4 space-y-3">
+        <Card className="p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-[15px] font-semibold">Phone webhook</h2>
-              <p className="text-[12px] text-[var(--cv-ink-muted)]">
-                Optional HTTPS webhook for sending Inbox alerts to your phone. PANs and 12-digit
-                PRANs are automatically blocked before any request leaves Chavanni.
+              <h2 className="text-lg font-semibold">Phone webhook</h2>
+              <p className="text-sm text-ink-muted">
+                Optional HTTPS webhook for sending Inbox alerts to your phone. Alerts can contain
+                names, holdings and rupee amounts, and the service you choose can read them.
+                Messages with a PAN or a 12-digit PRAN are never sent.
               </p>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setShowWebhook(false)}
-              className="text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
             >
               Close
-            </button>
+            </Button>
           </div>
 
           {sampleMode ? (
-            <div className="text-[13px] text-[var(--cv-ink-muted)] p-3 border border-[var(--cv-rule)] rounded-[2px]">
+            <div className="text-base text-ink-muted p-3 border border-rule rounded-box">
               Webhook delivery is disabled in sample mode. Sample mode makes no network requests.
             </div>
           ) : webhookLoading || webhook === null ? (
-            <div className="text-[13px] text-[var(--cv-ink-muted)]">Loading webhook settings…</div>
+            <div className="text-base text-ink-muted">Loading webhook settings…</div>
           ) : (
-            <form onSubmit={(e) => void handleSaveWebhook(e)} className="space-y-3 text-[13px]">
+            <form onSubmit={(e) => void handleSaveWebhook(e)} className="space-y-3 text-base">
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-2 font-medium cursor-pointer">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={whEnabled}
-                    onChange={(e) => setWhEnabled(e.target.checked)}
+                    onCheckedChange={(checked) => setWhEnabled(checked)}
                   />
                   <span>Enable phone webhook</span>
                 </label>
 
-                <label className="flex items-center gap-2 text-[12px]">
+                <label className="flex items-center gap-2 text-sm">
                   <span>Preset:</span>
-                  <select
+                  <NativeSelect
+                    size="sm"
+                    fullWidth={false}
                     aria-label="Webhook preset"
                     value={whPreset}
                     onChange={(e) => {
                       setWhPreset(e.target.value as WebhookPreset);
                       setWhAllowLocal(false);
                     }}
-                    className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
                   >
                     <option value="telegram">Telegram</option>
                     <option value="ntfy">ntfy</option>
                     <option value="discord">Discord</option>
                     <option value="slack">Slack</option>
                     <option value="custom">Custom</option>
-                  </select>
+                  </NativeSelect>
                 </label>
 
-                <label className="flex items-center gap-2 text-[12px]">
+                <label className="flex items-center gap-2 text-sm">
                   <span>Minimum severity:</span>
-                  <select
+                  <NativeSelect
+                    size="sm"
+                    fullWidth={false}
                     aria-label="Minimum severity"
                     value={whMinSeverity}
                     onChange={(e) => setWhMinSeverity(e.target.value as Severity)}
-                    className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1 bg-[var(--cv-surface-raised)]"
                   >
                     <option value="info">Info and above</option>
                     <option value="warning">Warning and Action</option>
                     <option value="action">Action only</option>
-                  </select>
+                  </NativeSelect>
                 </label>
               </div>
 
               {whPreset === "telegram" && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1 text-[12px]">
+                  <label className="flex flex-col gap-1 text-sm">
                     <span>Telegram Chat ID</span>
-                    <input
+                    <Input
                       type="text"
                       value={whChatId}
                       onChange={(e) => setWhChatId(e.target.value)}
                       placeholder="123456789"
-                      className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                     />
                   </label>
-                  <div className="flex flex-col gap-1 text-[12px]">
+                  <div className="flex flex-col gap-1 text-sm">
                     <label className="flex flex-col gap-1">
                       <span>
                         Telegram Bot Token{" "}
                         {webhook?.has_telegram_bot_token && (
-                          <span className="text-[var(--cv-ink-muted)] font-medium">
+                          <span className="text-ink-muted font-medium">
                             (Saved — leave blank to keep)
                           </span>
                         )}
                       </span>
-                      <input
+                      <Input
                         type="password"
                         autoComplete="off"
                         value={telegramToken}
                         onChange={(e) => setTelegramToken(e.target.value)}
                         placeholder={webhook?.has_telegram_bot_token ? "••••••••" : "123456:ABC..."}
-                        className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                       />
                     </label>
                     {webhook?.has_telegram_bot_token && (
-                      <label className="inline-flex items-center gap-2 py-1 min-h-[24px] text-[12px] text-[var(--cv-ink-muted)] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4"
+                      <label className="inline-flex items-center gap-2 py-1 min-h-[24px] text-sm text-ink-muted cursor-pointer">
+                        <Checkbox
+                         
                           checked={clearTelegramToken}
-                          onChange={(e) => setClearTelegramToken(e.target.checked)}
+                          onCheckedChange={(checked) => setClearTelegramToken(checked)}
                         />
                         <span>Clear saved token</span>
                       </label>
@@ -872,9 +845,9 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
 
               {whPreset === "ntfy" && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <label className="flex flex-col gap-1 text-[12px]">
+                  <label className="flex flex-col gap-1 text-sm">
                     <span>ntfy Server URL (HTTPS)</span>
-                    <input
+                    <Input
                       type="url"
                       value={whServerUrl}
                       onChange={(e) => {
@@ -882,56 +855,51 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                         setWhAllowLocal(false);
                       }}
                       placeholder="https://ntfy.sh"
-                      className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-[12px]">
+                  <label className="flex flex-col gap-1 text-sm">
                     <span>
                       Topic{" "}
                       {webhook?.has_ntfy_topic && (
-                        <span className="text-emerald-700 dark:text-emerald-400">(Saved)</span>
+                        <span className="text-gain">(Saved)</span>
                       )}
                     </span>
-                    <input
+                    <Input
                       type="password"
                       autoComplete="off"
                       value={ntfyTopic}
                       onChange={(e) => setNtfyTopic(e.target.value)}
                       placeholder={webhook?.has_ntfy_topic ? "••••••••" : "my-private-topic"}
-                      className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                     />
                     {webhook?.has_ntfy_topic && (
-                      <label className="flex items-center gap-1.5 text-[11px] text-[var(--cv-ink-muted)]">
-                        <input
-                          type="checkbox"
+                      <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+                        <Checkbox
                           checked={clearNtfyTopic}
-                          onChange={(e) => setClearNtfyTopic(e.target.checked)}
+                          onCheckedChange={(checked) => setClearNtfyTopic(checked)}
                         />
                         <span>Clear saved topic</span>
                       </label>
                     )}
                   </label>
-                  <label className="flex flex-col gap-1 text-[12px]">
+                  <label className="flex flex-col gap-1 text-sm">
                     <span>
                       Access Token (optional){" "}
                       {webhook?.has_ntfy_token && (
-                        <span className="text-emerald-700 dark:text-emerald-400">(Saved)</span>
+                        <span className="text-gain">(Saved)</span>
                       )}
                     </span>
-                    <input
+                    <Input
                       type="password"
                       autoComplete="off"
                       value={ntfyToken}
                       onChange={(e) => setNtfyToken(e.target.value)}
                       placeholder={webhook?.has_ntfy_token ? "••••••••" : "tk_..."}
-                      className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                     />
                     {webhook?.has_ntfy_token && (
-                      <label className="flex items-center gap-1.5 text-[11px] text-[var(--cv-ink-muted)]">
-                        <input
-                          type="checkbox"
+                      <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+                        <Checkbox
                           checked={clearNtfyToken}
-                          onChange={(e) => setClearNtfyToken(e.target.checked)}
+                          onCheckedChange={(checked) => setClearNtfyToken(checked)}
                         />
                         <span>Clear saved token</span>
                       </label>
@@ -941,16 +909,16 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
               )}
 
               {whPreset === "discord" && (
-                <label className="flex flex-col gap-1 text-[12px]">
+                <label className="flex flex-col gap-1 text-sm">
                   <span>
                     Discord Webhook URL{" "}
                     {webhook?.has_discord_url && (
-                      <span className="text-emerald-700 dark:text-emerald-400">
+                      <span className="text-gain">
                         (Saved — leave blank to keep)
                       </span>
                     )}
                   </span>
-                  <input
+                  <Input
                     type="password"
                     autoComplete="off"
                     value={discordUrl}
@@ -958,14 +926,12 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                     placeholder={
                       webhook?.has_discord_url ? "••••••••" : "https://discord.com/api/webhooks/..."
                     }
-                    className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                   />
                   {webhook?.has_discord_url && (
-                    <label className="flex items-center gap-1.5 text-[11px] text-[var(--cv-ink-muted)]">
-                      <input
-                        type="checkbox"
+                    <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+                      <Checkbox
                         checked={clearDiscordUrl}
-                        onChange={(e) => setClearDiscordUrl(e.target.checked)}
+                        onCheckedChange={(checked) => setClearDiscordUrl(checked)}
                       />
                       <span>Clear saved URL</span>
                     </label>
@@ -974,16 +940,16 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
               )}
 
               {whPreset === "slack" && (
-                <label className="flex flex-col gap-1 text-[12px]">
+                <label className="flex flex-col gap-1 text-sm">
                   <span>
                     Slack Incoming Webhook URL{" "}
                     {webhook?.has_slack_url && (
-                      <span className="text-emerald-700 dark:text-emerald-400">
+                      <span className="text-gain">
                         (Saved — leave blank to keep)
                       </span>
                     )}
                   </span>
-                  <input
+                  <Input
                     type="password"
                     autoComplete="off"
                     value={slackUrl}
@@ -991,14 +957,12 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                     placeholder={
                       webhook?.has_slack_url ? "••••••••" : "https://hooks.slack.com/services/..."
                     }
-                    className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                   />
                   {webhook?.has_slack_url && (
-                    <label className="flex items-center gap-1.5 text-[11px] text-[var(--cv-ink-muted)]">
-                      <input
-                        type="checkbox"
+                    <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+                      <Checkbox
                         checked={clearSlackUrl}
-                        onChange={(e) => setClearSlackUrl(e.target.checked)}
+                        onCheckedChange={(checked) => setClearSlackUrl(checked)}
                       />
                       <span>Clear saved URL</span>
                     </label>
@@ -1009,14 +973,14 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
               {whPreset === "custom" && (
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <label className="flex flex-col gap-1 text-[12px]">
+                    <label className="flex flex-col gap-1 text-sm">
                       <span>
                         Webhook URL (HTTPS){" "}
                         {webhook?.has_custom_url && (
-                          <span className="text-emerald-700 dark:text-emerald-400">(Saved)</span>
+                          <span className="text-gain">(Saved)</span>
                         )}
                       </span>
-                      <input
+                      <Input
                         type="password"
                         autoComplete="off"
                         value={customUrl}
@@ -1025,50 +989,45 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                           setWhAllowLocal(false);
                         }}
                         placeholder={webhook?.has_custom_url ? "••••••••" : "https://..."}
-                        className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                       />
                       {webhook?.has_custom_url && (
-                        <label className="flex items-center gap-1.5 text-[11px] text-[var(--cv-ink-muted)]">
-                          <input
-                            type="checkbox"
+                        <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+                          <Checkbox
                             checked={clearCustomUrl}
-                            onChange={(e) => setClearCustomUrl(e.target.checked)}
+                            onCheckedChange={(checked) => setClearCustomUrl(checked)}
                           />
                           <span>Clear saved URL</span>
                         </label>
                       )}
                     </label>
-                    <label className="flex flex-col gap-1 text-[12px]">
+                    <label className="flex flex-col gap-1 text-sm">
                       <span>Auth Header Name</span>
-                      <input
+                      <Input
                         type="text"
                         value={whAuthHeaderName}
                         onChange={(e) => setWhAuthHeaderName(e.target.value)}
                         placeholder="Authorization"
-                        className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                       />
                     </label>
-                    <label className="flex flex-col gap-1 text-[12px]">
+                    <label className="flex flex-col gap-1 text-sm">
                       <span>
                         Auth Header Value (optional){" "}
                         {webhook?.has_custom_auth_header && (
-                          <span className="text-emerald-700 dark:text-emerald-400">(Saved)</span>
+                          <span className="text-gain">(Saved)</span>
                         )}
                       </span>
-                      <input
+                      <Input
                         type="password"
                         autoComplete="off"
                         value={customAuthHeader}
                         onChange={(e) => setCustomAuthHeader(e.target.value)}
                         placeholder={webhook?.has_custom_auth_header ? "••••••••" : "Bearer ..."}
-                        className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                       />
                       {webhook?.has_custom_auth_header && (
-                        <label className="flex items-center gap-1.5 text-[11px] text-[var(--cv-ink-muted)]">
-                          <input
-                            type="checkbox"
+                        <label className="flex items-center gap-1.5 text-xs text-ink-muted">
+                          <Checkbox
                             checked={clearCustomAuthHeader}
-                            onChange={(e) => setClearCustomAuthHeader(e.target.checked)}
+                            onCheckedChange={(checked) => setClearCustomAuthHeader(checked)}
                           />
                           <span>Clear saved header</span>
                         </label>
@@ -1076,43 +1035,41 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                     </label>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <label className="flex flex-col gap-1 text-[12px]">
+                    <label className="flex flex-col gap-1 text-sm">
                       <span>Content-Type</span>
-                      <select
+                      <NativeSelect
                         value={whContentType}
                         onChange={(e) =>
                           setWhContentType(e.target.value as "application/json" | "text/plain")
                         }
-                        className="border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
                       >
                         <option value="application/json">application/json</option>
                         <option value="text/plain">text/plain</option>
-                      </select>
+                      </NativeSelect>
                     </label>
-                    <label className="flex flex-col gap-1 text-[12px] md:col-span-2">
+                    <label className="flex flex-col gap-1 text-sm md:col-span-2">
                       <span>
                         Body template (optional; allowed placeholders: {"{title}"}, {"{body}"},{" "}
                         {"{link}"})
                       </span>
-                      <textarea
+                      <Textarea
                         rows={3}
                         value={whBodyTemplate}
                         onChange={(e) => setWhBodyTemplate(e.target.value)}
                         placeholder='{"title": "{title}", "body": "{body}", "link": "{link}"}'
-                        className="font-mono text-[12px] border border-[var(--cv-rule)] rounded-[2px] px-2 py-1.5 bg-[var(--cv-surface-raised)]"
+                        className="font-mono text-sm"
                       />
                     </label>
                   </div>
                 </div>
               )}
 
-              <div className="space-y-1.5 pt-1 text-[12px]">
+              <div className="space-y-1.5 pt-1 text-sm">
                 {(whPreset === "ntfy" || whPreset === "custom") && (
                   <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={whAllowLocal}
-                      onChange={(e) => setWhAllowLocal(e.target.checked)}
+                      onCheckedChange={(checked) => setWhAllowLocal(checked)}
                     />
                     <span>
                       Allow local or private network address (e.g. self-hosted ntfy over LAN/Tailscale
@@ -1129,11 +1086,10 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                     (webhook?.has_custom_auth_header ||
                       webhook?.has_custom_url ||
                       webhook?.allow_local_address))) && (
-                  <label className="flex items-center gap-2 cursor-pointer text-[var(--cv-ink-muted)]">
-                    <input
-                      type="checkbox"
+                  <label className="flex items-center gap-2 cursor-pointer text-ink-muted">
+                    <Checkbox
                       checked={whReconfirm}
-                      onChange={(e) => setWhReconfirm(e.target.checked)}
+                      onCheckedChange={(checked) => setWhReconfirm(checked)}
                     />
                     <span>
                       Reconfirm saved credentials or local-address permission if destination changed
@@ -1143,27 +1099,25 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
+                <Button
+                  variant="primary"
                   type="submit"
                   disabled={webhookSaving}
-                  className="px-3 py-1.5 rounded-[2px] text-[12px] font-semibold bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] disabled:opacity-50"
                 >
                   {webhookSaving ? "Saving…" : "Save webhook"}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
                   disabled={webhookTesting}
                   onClick={() => void handleTestWebhook()}
-                  className="px-3 py-1.5 rounded-[2px] text-[12px] font-medium border border-[var(--cv-rule)] bg-[var(--cv-surface)] hover:bg-[var(--cv-surface-raised)] disabled:opacity-50"
                 >
                   {webhookTesting ? "Sending…" : "Send test"}
-                </button>
+                </Button>
                 {testResult && (
                   <span
-                    className={`text-[12px] font-medium ${
+                    className={`text-sm font-medium ${
                       testResult.delivered
-                        ? "text-emerald-700 dark:text-emerald-400"
-                        : "text-red-700 dark:text-red-300"
+                        ? "text-gain"
+                        : "text-error"
                     }`}
                   >
                     {testResult.delivered
@@ -1174,51 +1128,47 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
               </div>
             </form>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Alerts List */}
       {loading && !data ? (
-        <div className="cv-card p-6 text-[13px] text-[var(--cv-ink-muted)]">Loading alerts…</div>
+        <Card className="p-6 text-base text-ink-muted">Loading alerts…</Card>
       ) : !data || data.alerts.length === 0 ? (
-        <div className="cv-card p-6 text-center space-y-2">
-          <div className="text-[14px] font-medium">
+        <Card className="p-6 text-center space-y-2">
+          <div className="text-md font-medium">
             {stateFilter === "active" ? "No active alerts." : `No ${stateFilter} alerts.`}
           </div>
-          <p className="text-[12px] text-[var(--cv-ink-muted)]">
+          <p className="text-sm text-ink-muted">
             Click <strong>Run now</strong> to check all enabled rules against your current data.
           </p>
-        </div>
+        </Card>
       ) : (
         <div className="space-y-3">
           {data.alerts.map((alert) => {
             const busy = busyAlertId === alert.id;
             const d = alert.delivery;
             return (
-              <div key={alert.id} className="cv-card p-4 space-y-2.5">
+              <Card key={alert.id} className="p-4 space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`px-2 py-0.5 rounded-[2px] border text-[11px] font-semibold uppercase tracking-wide ${severityPillClass(
-                          alert.severity
-                        )}`}
-                      >
+                      <Badge tone={severityTone(alert.severity)}>
                         {alert.severity}
-                      </span>
+                      </Badge>
                       {alert.figure_unknown && (
-                        <span className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] font-medium text-[var(--cv-ink)]">
+                        <Badge tone="warning">
                           Unknown figure
-                        </span>
+                        </Badge>
                       )}
-                      <span className="text-[11px] text-[var(--cv-ink-muted)]">
+                      <span className="text-xs text-ink-muted">
                         {alert.source === "builtin:alert_rules" ? "Built-in rule" : alert.source}
                       </span>
-                      <span className="text-[11px] text-[var(--cv-ink-muted)]">
+                      <span className="text-xs text-ink-muted">
                         · {formatTimestamp(alert.updated_at)}
                       </span>
                     </div>
-                    <h3 className="text-[14px] font-semibold">
+                    <h3 className="text-md font-semibold">
                       {maskAlertText(alert.title, privacy)}
                     </h3>
                   </div>
@@ -1226,75 +1176,70 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                   {/* Card Actions */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {alert.link && (
-                      <button
-                        type="button"
+                      <Button
+                        size="sm"
                         onClick={() => qualityUi.navigate?.(alert.link!)}
-                        className="px-2.5 py-1 rounded-[2px] text-[12px] font-medium border border-[var(--cv-rule)] bg-[var(--cv-surface)] hover:bg-[var(--cv-surface-raised)]"
                       >
                         {linkLabelFor(alert.link)}
-                      </button>
+                      </Button>
                     )}
                     {alert.state === "active" ? (
                       <>
-                        <button
-                          type="button"
+                        <Button
+                          size="sm"
                           disabled={busy}
                           onClick={() => void handleAlertAction(alert.id, "snooze", { days: 7 })}
-                          className="px-2 py-1 rounded-[2px] text-[12px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] disabled:opacity-50"
                         >
                           Snooze 7d
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          size="sm"
                           disabled={busy}
                           onClick={() => void handleAlertAction(alert.id, "snooze", { days: 30 })}
-                          className="px-2 py-1 rounded-[2px] text-[12px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] disabled:opacity-50"
                         >
                           Snooze 30d
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          size="sm"
                           disabled={busy}
                           onClick={() => void handleAlertAction(alert.id, "dismiss")}
-                          className="px-2 py-1 rounded-[2px] text-[12px] border border-[var(--cv-rule)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] disabled:opacity-50"
                         >
                           Dismiss
-                        </button>
+                        </Button>
                       </>
                     ) : (
                       (alert.state === "snoozed" || alert.state === "dismissed") && (
-                        <button
-                          type="button"
+                        <Button
+                          size="sm"
                           disabled={busy}
                           onClick={() => void handleAlertAction(alert.id, "reopen")}
-                          className="px-2.5 py-1 rounded-[2px] text-[12px] border border-[var(--cv-rule)] hover:bg-[var(--cv-surface-raised)] disabled:opacity-50"
                         >
                           Reopen
-                        </button>
+                        </Button>
                       )
                     )}
                   </div>
                 </div>
 
-                <p className="text-[13px] text-[var(--cv-ink)] leading-relaxed">
+                <p className="text-base text-ink leading-relaxed">
                   {maskAlertText(alert.body, privacy)}
                 </p>
 
                 {alert.state === "snoozed" && alert.snoozed_until && (
-                  <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                  <div className="text-xs text-ink-muted">
                     Snoozed until {formatTimestamp(alert.snoozed_until)}
                   </div>
                 )}
 
                 {d && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                     {d.status === "delivered" && (
-                      <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                      <span className="text-gain font-medium">
                         Phone webhook: Delivered
                       </span>
                     )}
                     {(d.status === "pending" || d.status === "claimed") && (
-                      <span className="text-amber-700 dark:text-amber-300 font-medium">
+                      <span className="text-warning font-medium">
                         Phone webhook:{" "}
                         {d.attempt_count > 0
                           ? `Retrying (attempt ${d.attempt_count}/${d.max_attempts})`
@@ -1303,39 +1248,38 @@ export const InboxAlertsTab: React.FC<InboxAlertsTabProps> = ({
                     )}
                     {d.status === "failed" && (
                       <>
-                        <span className="text-red-700 dark:text-red-300 font-medium">
+                        <span className="text-error font-medium">
                           Phone webhook failed: {d.last_error || "Delivery error"}
                         </span>
                         {alert.state === "active" && !sampleMode && (
-                          <button
-                            type="button"
+                          <Button
+                            size="sm"
                             disabled={busy}
                             onClick={() => void handleAlertAction(alert.id, "retry-delivery")}
-                            className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[var(--cv-ink)] hover:bg-[var(--cv-surface-raised)] disabled:opacity-50"
                           >
                             Retry delivery
-                          </button>
+                          </Button>
                         )}
                       </>
                     )}
                     {d.status === "blocked_privacy" && (
-                      <span className="text-red-700 dark:text-red-300 font-medium">
+                      <span className="text-error font-medium">
                         Phone webhook blocked by privacy guard
                       </span>
                     )}
                     {d.status === "skipped_severity" && (
-                      <span className="text-[var(--cv-ink-muted)]">
+                      <span className="text-ink-muted">
                         Phone webhook skipped (below minimum severity)
                       </span>
                     )}
                     {d.status === "skipped_paused" && (
-                      <span className="text-amber-700 dark:text-amber-300">
+                      <span className="text-warning">
                         Phone webhook skipped (paused after restore)
                       </span>
                     )}
                   </div>
                 )}
-              </div>
+              </Card>
             );
           })}
         </div>

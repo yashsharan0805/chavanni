@@ -14,6 +14,7 @@ from fastapi import (
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from chavanni.core.db.connect import write_tx
+from chavanni.core.install_kind import install_kind
 from chavanni.web.auth import (
     begin_authentication,
     begin_registration,
@@ -79,6 +80,7 @@ def auth_status(request: Request, response: Response, conn: RealDbDep) -> AuthSt
         passkey_count=cnt,
         webauthn_error=webauthn_error,
         launch_mode=launch_mode,
+        is_desktop_app=install_kind() == "app",
         has_legacy_passkeys=has_legacy,
     )
 
@@ -156,6 +158,11 @@ async def auth_start_signin(request: Request, conn: RealDbDep) -> Response:
     reserve_attempt(request, AuthRateLimits.START_SIGNIN)
     if is_json:
         raise HTTPException(status_code=403, detail="Sign-in code is invalid or expired.")
+    reopen = (
+        "Open the Chavanni app again"
+        if install_kind() == "app"
+        else "Run <code>chavanni start</code> again"
+    )
     return HTMLResponse(
         content=(
             "<!doctype html>"
@@ -163,7 +170,7 @@ async def auth_start_signin(request: Request, conn: RealDbDep) -> Response:
             "<title>Sign-in link expired</title></head>"
             "<body><h1>Sign-in link expired</h1>"
             "<p>This sign-in link is invalid or has expired. "
-            "Run <code>chavanni start</code> again to open a fresh sign-in link.</p>"
+            f"{reopen} to open a fresh sign-in link.</p>"
             '<p><a href="/">Go to Chavanni</a></p></body></html>'
         ),
         status_code=403,

@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "../ui/icons";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson } from "../../lib/api";
+import { Badge, Button, Callout, Card, Tabs } from "../ui";
 import { NpsAccountForm } from "./NpsAccountForm";
 import { NpsChargeForm } from "./NpsChargeForm";
 import { NpsContributionForm } from "./NpsContributionForm";
@@ -111,25 +112,25 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
   };
 
   return (
-    <section className="cv-card p-3.5 sm:p-4 space-y-3" aria-label="NPS holdings">
+    <Card as="section" className="p-3.5 sm:p-4 space-y-3" aria-label="NPS holdings">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-[14px] font-semibold flex items-center gap-2">
+          <h2 className="text-md font-semibold flex items-center gap-2">
             NPS (National Pension System)
-            <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10px] font-semibold text-[var(--cv-ink-muted)]">
+            <Badge>
               {holdings.length} scheme{holdings.length === 1 ? "" : "s"}
-            </span>
+            </Badge>
           </h2>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={open ? <ChevronUp /> : <ChevronDown />}
           onClick={() => setOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
           aria-expanded={open}
         >
-          {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          <span>Add or manage NPS</span>
-        </button>
+          Add or manage NPS
+        </Button>
       </div>
 
       <NpsSummary
@@ -144,44 +145,21 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
       />
 
       {open && (
-        <div className="space-y-3 border-t border-[var(--cv-rule)] pt-3">
-          <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 text-[12px] w-fit">
-            {(
-              [
-                ["account", "Add account"],
-                ["contribution", "Contribution"],
-                ["change", "Scheme change"],
-                ["charge", "Charge"],
-                ["nav", "Enter NAV"],
-              ] as const
-            ).map(([id, text]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setFormTab(id)}
-                className={`px-2.5 py-1 rounded-[2px] ${
-                  formTab === id
-                    ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                    : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-                }`}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-          {error && (
-            <div
-              role="alert"
-              className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
-            >
-              {error}
-            </div>
-          )}
-          {notice && (
-            <div className="p-2 rounded-[2px] border border-[var(--cv-gain)]/50 bg-[var(--cv-gain-soft)] text-[12px]">
-              {notice}
-            </div>
-          )}
+        <div className="space-y-3 border-t border-rule pt-3">
+          <Tabs
+            label="NPS forms"
+            value={formTab}
+            onValueChange={setFormTab}
+            items={[
+              { value: "account", label: "Add account" },
+              { value: "contribution", label: "Contribution" },
+              { value: "change", label: "Scheme change" },
+              { value: "charge", label: "Charge" },
+              { value: "nav", label: "Enter NAV" },
+            ]}
+          />
+          {error && <Callout tone="error">{error}</Callout>}
+          {notice && <Callout tone="success">{notice}</Callout>}
           {formTab === "account" && (
             <NpsAccountForm
               key={fallbackPan(meta)}
@@ -215,7 +193,7 @@ const NpsPanel: React.FC<NpsPanelProps> = ({ privacy, selectedPan, onChanged }) 
           )}
         </div>
       )}
-    </section>
+    </Card>
   );
 };
 

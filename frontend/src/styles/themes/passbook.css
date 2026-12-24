@@ -1,0 +1,215 @@
+/*
+ * Passbook: the default theme. Khadi paper and indigo ink by day, an indigo-black passbook by night.
+ *
+ * This file is also the list of everything a theme can set. The first block holds what stays the
+ * same by day and night (type, corners, labels); then come the light and the dark values. Each mode
+ * is tuned on its own, never inverted. Colours are plain hex or rgba because the charts read them too.
+ *
+ * It applies when no theme is chosen, so a role another theme leaves out falls back to this one.
+ * To add a theme: docs/design-system.md, "Themes".
+ */
+:root,
+[data-look="passbook"] {
+  /* Type: words, titles and big figures, codes, the small labels above things, and buttons. */
+  --cv-font-text: "Inter", system-ui, -apple-system, sans-serif;
+  --cv-font-display: "Source Serif 4", Georgia, serif;
+  --cv-font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --cv-font-label: var(--cv-font-code);
+  --cv-font-control: var(--cv-font-text);
+  --cv-weight-strong: 600;
+  --cv-weight-display: 600;
+  --cv-tracking-display: -0.015em;
+
+  /* The two smallest text sizes. Capitals read at 10px; sentence-case labels need more. */
+  --cv-text-2xs: 10px;
+  --cv-text-xs: 11px;
+
+  /* Labels: capitals or as written, and how far they are spaced (1 = full, 0 = none). Then the same for buttons. */
+  --cv-label-case: uppercase;
+  --cv-label-spread: 1;
+  --cv-control-case: none;
+  --cv-control-tracking: 0em;
+
+  /* Corners, by what they belong to: buttons; text boxes and selects; cards; a table, note or well inside a
+     card; menus, popovers and dialogs; a menu row, segment or small icon button; the groove around
+     segments; badges. */
+  --cv-radius-control: 2px;
+  --cv-radius-field: 2px;
+  --cv-radius-card: 2px;
+  --cv-radius-box: 2px;
+  --cv-radius-popup: 2px;
+  --cv-radius-item: 2px;
+  --cv-radius-track: 2px;
+  --cv-radius-badge: 2px;
+
+  /* Focus ring thickness, and the line under a table's totals. */
+  --cv-focus-width: 2px;
+  --cv-total-rule: 3px double;
+}
+
+:root,
+[data-look="passbook"] {
+  color-scheme: light;
+
+  /* Surfaces: page, side rail, cards and popups, wells and table heads, a hovered row, a groove, the dim behind a dialog. */
+  --cv-surface: #f3ead8;
+  --cv-rail: #efe4cf;
+  --cv-surface-raised: #f8f2e4;
+  --cv-surface-sunken: #eadfc8;
+  --cv-surface-hover: #eadfc8;
+  --cv-surface-track: #eadfc8;
+  --cv-scrim: rgba(27, 39, 72, 0.32);
+
+  /* Text */
+  --cv-ink: #1b2748;
+  --cv-ink-muted: #5a5244;
+
+  /* Lines. rule-control edges things you type in or toggle: 3:1 or more on the page and on cards. */
+  --cv-rule: #d3c3a5;
+  --cv-rule-strong: #b3a07e;
+  --cv-rule-control: #8b7b5f;
+  --cv-rule-button: #8b7b5f;
+
+  /* Buttons: the one primary action (fill, edge, text, and an optional finish drawn over the fill), then the rest. */
+  --cv-primary: #a83424;
+  --cv-primary-hover: #8c291c;
+  --cv-primary-edge: #a83424;
+  --cv-primary-ink: #fff8ec;
+  --cv-primary-finish: none;
+  --cv-primary-finish-hover: none;
+  --cv-button: #f8f2e4;
+  --cv-button-hover: #eadfc8;
+
+  /* Links and selection, marks that are not text (the chosen tab, a progress bar), the focus ring, ticked boxes and switches. */
+  --cv-accent: #a83424;
+  --cv-accent-hover: #8c291c;
+  --cv-accent-ink: #fff8ec;
+  --cv-accent-soft: #f0ddd3;
+  --cv-indicator: #a83424;
+  --cv-focus: #a83424;
+  --cv-check: #a83424;
+  --cv-check-edge: #a83424;
+  --cv-check-ink: #fff8ec;
+
+  /* Meaning. highlight is the second voice: sample data, income, 2018 values. */
+  --cv-highlight: #7c4e06;
+  --cv-highlight-soft: #f4e5c8;
+  --cv-gain: #1f5d43;
+  --cv-gain-soft: #e2ede4;
+  --cv-loss: #a83424;
+  --cv-loss-soft: #f4dfd8;
+  --cv-loss-ink: #fff8ec;
+  --cv-warning: #7c4e06;
+  --cv-warning-ink: #fff8ec;
+  --cv-warning-soft: #f7eacd;
+  --cv-error: #a83424;
+  --cv-error-soft: #f4dfd8;
+
+  /* Lift */
+  --cv-shadow-card: none;
+  --cv-shadow-button: none;
+  --cv-shadow-raised: 0 18px 36px -20px rgba(27, 39, 72, 0.45), 0 2px 8px -2px rgba(27, 39, 72, 0.18);
+  --cv-shadow-overlay: 0 24px 48px -16px rgba(27, 39, 72, 0.4), 0 4px 12px -4px rgba(27, 39, 72, 0.2);
+
+  /* Charts: your own line, what it is compared with, then six series for a mix. */
+  --cv-chart-main: #a83424;
+  --cv-chart-compare: #7c4e06;
+  --cv-chart-1: #1b2748;
+  --cv-chart-2: #a83424;
+  --cv-chart-3: #9c6510;
+  --cv-chart-4: #3f6b5a;
+  --cv-chart-5: #5b6f96;
+  --cv-chart-6: #7a5a86;
+  --cv-chart-area-from: rgba(27, 39, 72, 0.16);
+  --cv-chart-area-to: rgba(27, 39, 72, 0);
+
+  /* Brand: the sign-in panel, and the coin. */
+  --cv-brand: #17223f;
+  --cv-brand-ink: #f4ecdc;
+  --cv-brand-ink-muted: #cfc7b4;
+  --cv-brand-ink-subtle: #a7a08f;
+  --cv-brand-line: #c08a2a;
+  --cv-brand-icon: #dfa74b;
+  --cv-seal: #17223f;
+  --cv-seal-ring: #c08a2a;
+  --cv-seal-ink: #f4ecdc;
+}
+
+:root[data-theme="dark"],
+[data-look="passbook"][data-theme="dark"] {
+  color-scheme: dark;
+
+  --cv-surface: #10131c;
+  --cv-rail: #131724;
+  --cv-surface-raised: #171c2a;
+  --cv-surface-sunken: #0d1018;
+  --cv-surface-hover: #0d1018;
+  --cv-surface-track: #0d1018;
+  --cv-scrim: rgba(4, 6, 12, 0.6);
+
+  --cv-ink: #ece6d8;
+  --cv-ink-muted: #9a9586;
+
+  --cv-rule: #2b3245;
+  --cv-rule-strong: #3e475c;
+  --cv-rule-control: #626e8a;
+  --cv-rule-button: #626e8a;
+
+  --cv-primary: #e0836c;
+  --cv-primary-hover: #eb9b87;
+  --cv-primary-edge: #e0836c;
+  --cv-primary-ink: #1c0f0b;
+  --cv-primary-finish: none;
+  --cv-primary-finish-hover: none;
+  --cv-button: #171c2a;
+  --cv-button-hover: #0d1018;
+
+  --cv-accent: #e0836c;
+  --cv-accent-hover: #eb9b87;
+  --cv-accent-ink: #1c0f0b;
+  --cv-accent-soft: #33201d;
+  --cv-indicator: #e0836c;
+  --cv-focus: #e0836c;
+  --cv-check: #e0836c;
+  --cv-check-edge: #e0836c;
+  --cv-check-ink: #1c0f0b;
+
+  --cv-highlight: #dfa74b;
+  --cv-highlight-soft: #2e2515;
+  --cv-gain: #64c99a;
+  --cv-gain-soft: #142b23;
+  --cv-loss: #e0836c;
+  --cv-loss-soft: #321d19;
+  --cv-loss-ink: #1c0f0b;
+  --cv-warning: #e0aa50;
+  --cv-warning-ink: #161816;
+  --cv-warning-soft: #2c2414;
+  --cv-error: #f08d7f;
+  --cv-error-soft: #331d1a;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: none;
+  --cv-shadow-raised: 0 22px 44px -18px rgba(0, 0, 0, 0.7), 0 2px 8px -2px rgba(0, 0, 0, 0.45);
+  --cv-shadow-overlay: 0 28px 56px -16px rgba(0, 0, 0, 0.75), 0 4px 12px -4px rgba(0, 0, 0, 0.5);
+
+  --cv-chart-main: #e0836c;
+  --cv-chart-compare: #dfa74b;
+  --cv-chart-1: #ece6d8;
+  --cv-chart-2: #e0836c;
+  --cv-chart-3: #dfa74b;
+  --cv-chart-4: #64c99a;
+  --cv-chart-5: #8aa4d6;
+  --cv-chart-6: #c5a3d4;
+  --cv-chart-area-from: rgba(236, 230, 216, 0.14);
+  --cv-chart-area-to: rgba(236, 230, 216, 0);
+
+  --cv-brand: #17223f;
+  --cv-brand-ink: #f4ecdc;
+  --cv-brand-ink-muted: #cfc7b4;
+  --cv-brand-ink-subtle: #a7a08f;
+  --cv-brand-line: #c08a2a;
+  --cv-brand-icon: #dfa74b;
+  --cv-seal: #17223f;
+  --cv-seal-ring: #c08a2a;
+  --cv-seal-ink: #f4ecdc;
+}

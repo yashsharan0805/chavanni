@@ -7,6 +7,10 @@ passphrase and salt, and the payload is written as authenticated AES-GCM chunks 
 the header, chunk number and final marker. Nothing plaintext is written to disk while making the
 file, and a new backup is read back through the same checks the restore uses before it is reported
 as written.
+
+Making a file and reading it back are streamed. The scheduler does this on small machines too, so
+memory use follows the size of the database, not the size of every saved statement together. A
+restore decrypts in chunks but holds the statements in memory until they are put in place.
 """
 
 from __future__ import annotations
@@ -20,16 +24,17 @@ import sqlite3
 import struct
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import IO
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from chavanni.core.backup_folders import write_second_copy_metadata
+from chavanni.core.backup_folders import STATEMENT_TEMP_RE, write_second_copy_metadata
 from chavanni.core.config import Config, ConfigError, validate_config_toml_bytes
 from chavanni.core.db.atomic_restore import (
     StateToInstall,
@@ -39,7 +44,6 @@ from chavanni.core.db.atomic_restore import (
     validate_db_bytes,
 )
 from chavanni.core.db.backup import BackupError, fsync_dir, integrity_problems, run_backup
-from chavanni.core.db.connect import SCHEMA_VERSION
 from chavanni.core.db.restore import DatabaseAccessLock, RestoreError
 from chavanni.core.installation import installation_id
 from chavanni.core.permissions import PRIVATE_FILE_MODE
@@ -137,32 +141,70 @@ def _make_header(passphrase: str) -> tuple[bytes, bytes]:
     return prefix + verifier, key
 
 
-def _write_record(
-    fh: io.BufferedIOBase, key: bytes, header: bytes, kind: int, index: int, plaintext: bytes
-) -> None:
-    nonce = os.urandom(12)
-    aad = header + struct.pack(">BQ", kind, index)
-    ciphertext = AESGCM(key).encrypt(nonce, plaintext, aad)
-    fh.write(_RECORD_HEADER.pack(kind, index, len(ciphertext)))
-    fh.write(nonce)
-    fh.write(ciphertext)
+class _EncryptingWriter:
+    """Encrypts what is written to it into `fh`, in fixed-size authenticated chunks."""
+
+    def __init__(self, fh: IO[bytes], passphrase: str) -> None:
+        check_passphrase(passphrase)
+        self._fh = fh
+        self._header, key = _make_header(passphrase)
+        self._aes = AESGCM(key)
+        self._pending = bytearray()
+        self._index = 0
+        self._total = 0
+        fh.write(self._header)
+
+    def _record(self, kind: int, plaintext: bytes) -> None:
+        nonce = os.urandom(12)
+        aad = self._header + struct.pack(">BQ", kind, self._index)
+        ciphertext = self._aes.encrypt(nonce, plaintext, aad)
+        self._fh.write(_RECORD_HEADER.pack(kind, self._index, len(ciphertext)))
+        self._fh.write(nonce)
+        self._fh.write(ciphertext)
+        self._index += 1
+
+    def write(self, data: bytes) -> int:
+        self._total += len(data)
+        if self._total > MAX_TAR_PAYLOAD_BYTES:
+            raise _too_large_error()
+        view = memoryview(data)
+        while view:
+            take = view[: CHUNK_SIZE - len(self._pending)]
+            self._pending += take
+            view = view[len(take) :]
+            if len(self._pending) == CHUNK_SIZE:
+                self._record(0, bytes(self._pending))
+                self._pending.clear()
+        return len(data)
+
+    def finish(self) -> None:
+        if self._pending:
+            self._record(0, bytes(self._pending))
+            self._pending.clear()
+        self._record(1, b"")
 
 
-def encrypt_payload(payload: bytes, passphrase: str) -> bytes:
-    check_passphrase(passphrase)
-    header, key = _make_header(passphrase)
-    out = io.BytesIO()
-    out.write(header)
-    index = 0
-    for offset in range(0, len(payload), CHUNK_SIZE):
-        chunk = payload[offset : offset + CHUNK_SIZE]
-        _write_record(out, key, header, 0, index, chunk)
-        index += 1
-    _write_record(out, key, header, 1, index, b"")
-    return out.getvalue()
+class _PayloadReader:
+    """File-like view of the decrypted chunks, so the tar can be read without joining them."""
+
+    def __init__(self, chunks: Iterator[bytes]) -> None:
+        self._chunks = chunks
+        self._pending = b""
+
+    def read(self, size: int) -> bytes:
+        if not self._pending:
+            self._pending = next(self._chunks, b"")
+        out, self._pending = self._pending[:size], self._pending[size:]
+        return out
+
+    def drain(self) -> None:
+        """Read to the authenticated end marker, so a cut-off file is never accepted."""
+        self._pending = b""
+        for _chunk in self._chunks:
+            pass
 
 
-def _read_exact(fh: io.BufferedIOBase, n: int) -> bytes:
+def _read_exact(fh: IO[bytes], n: int) -> bytes:
     """Read up to `n` bytes from `fh`, looping until `n` bytes or EOF."""
     buf = bytearray()
     while len(buf) < n:
@@ -173,8 +215,8 @@ def _read_exact(fh: io.BufferedIOBase, n: int) -> bytes:
     return bytes(buf)
 
 
-def decrypt_payload_stream(fh: io.BufferedIOBase, passphrase: str) -> bytes:
-    """Stream-verify and decrypt a complete encrypted backup from a binary file object."""
+def _iter_payload(fh: IO[bytes], passphrase: str) -> Iterator[bytes]:
+    """Verify and decrypt an encrypted backup chunk by chunk, up to its end marker."""
     magic = _read_exact(fh, len(FULL_BACKUP_MAGIC))
     if magic != FULL_BACKUP_MAGIC:
         raise RestoreError("This file is not a Chavanni encrypted full backup. Nothing was changed.")
@@ -203,7 +245,6 @@ def decrypt_payload_stream(fh: io.BufferedIOBase, passphrase: str) -> bytes:
         )
     aes = AESGCM(key)
     expected_index = 0
-    chunks: list[bytes] = []
     ended = False
     total = 0
     while True:
@@ -259,8 +300,8 @@ def decrypt_payload_stream(fh: io.BufferedIOBase, passphrase: str) -> bytes:
                 f"The backup file expands past the {MAX_TAR_PAYLOAD_BYTES // (1024 * 1024)} MB "
                 "limit and is too large to restore. Nothing was changed."
             )
-        chunks.append(plaintext)
         expected_index += 1
+        yield plaintext
     if not ended:
         raise RestoreError(
             "The backup file is cut off (incomplete) before its end marker. Nothing was changed."
@@ -269,21 +310,6 @@ def decrypt_payload_stream(fh: io.BufferedIOBase, passphrase: str) -> bytes:
         raise RestoreError(
             "The backup file is damaged: unexpected data after the end marker. Nothing was changed."
         )
-    return b"".join(chunks)
-
-
-def decrypt_payload_file(path: Path, passphrase: str) -> bytes:
-    """Stream-verify and decrypt an encrypted full backup file without buffering the ciphertext."""
-    try:
-        with path.open("rb") as fh:
-            return decrypt_payload_stream(fh, passphrase)
-    except OSError as exc:
-        raise RestoreError(f"Could not read {path} ({exc}). Nothing was changed.") from exc
-
-
-def decrypt_payload(data: bytes, passphrase: str) -> bytes:
-    """Verify and decrypt a complete encrypted backup, or raise RestoreError explaining why."""
-    return decrypt_payload_stream(io.BytesIO(data), passphrase)
 
 
 def _read_master_key_for_backup(config: Config, conn: sqlite3.Connection) -> bytes | None:
@@ -302,15 +328,21 @@ def _read_master_key_for_backup(config: Config, conn: sqlite3.Connection) -> byt
     return None
 
 
-def _collect_imports(config: Config) -> dict[str, bytes]:
-    """Read every regular file under imports/ recursively; refuse links and special files."""
-    out: dict[str, bytes] = {}
+def _too_large_error() -> BackupError:
+    return BackupError(
+        f"The backup is too large: it exceeds the {MAX_TAR_PAYLOAD_BYTES // (1024 * 1024)} MB limit "
+        "(same limit restore accepts). Nothing was written."
+    )
+
+
+def _list_imports(config: Config) -> list[tuple[str, Path]]:
+    """Every regular file under imports/ recursively; refuse links and special files."""
     root = config.imports_dir
     if not root.exists():
-        return out
+        return []
     if root.is_symlink() or not root.is_dir():
         raise BackupError(f"{root} is not a regular folder; cannot back up the raw statements.")
-    found: list[tuple[str, Path, int]] = []
+    found: list[tuple[str, Path]] = []
     total = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         base = Path(dirpath)
@@ -322,6 +354,8 @@ def _collect_imports(config: Config) -> dict[str, bytes]:
                     "link (or move it outside imports/) and try again."
                 )
         for fname in filenames:
+            if base == root and STATEMENT_TEMP_RE.match(fname):
+                continue  # an import is still writing it, and will rename it
             p = base / fname
             if p.is_symlink():
                 raise BackupError(
@@ -351,17 +385,29 @@ def _collect_imports(config: Config) -> dict[str, bytes]:
                     f"{MAX_TAR_PAYLOAD_BYTES // (1024 * 1024)} MB limit (same limit restore "
                     "accepts). Nothing was written."
                 )
-            found.append((rel, p, size))
-    for rel, p, _size in found:
-        try:
-            out[rel] = p.read_bytes()
-        except OSError as exc:
-            raise BackupError(f"Cannot read {rel} ({exc}). Nothing was written.") from exc
-    return out
+            found.append((rel, p))
+    return sorted(found)
 
 
-def build_full_backup_payload(config: Config, conn: sqlite3.Connection) -> bytes:
-    """Assemble the unencrypted tar payload in memory (never written to disk)."""
+def _add_import(tf: tarfile.TarFile, rel: str, path: Path) -> None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise BackupError(f"Cannot read {rel} ({exc}). Nothing was written.") from exc
+    with os.fdopen(fd, "rb") as fh:
+        _add_entry(tf, f"imports/{rel}", fh, os.fstat(fh.fileno()).st_size)
+
+
+def _add_entry(tf: tarfile.TarFile, name: str, content: IO[bytes], size: int) -> None:
+    info = tarfile.TarInfo(name=name)
+    info.size = size
+    info.mode = PRIVATE_FILE_MODE
+    info.mtime = 0
+    tf.addfile(info, content)
+
+
+def _database_bytes(conn: sqlite3.Connection) -> bytes:
+    """A checked copy of the database, made in memory (never written to disk)."""
     mem = sqlite3.connect(":memory:")
     try:
         run_backup(conn, mem)
@@ -370,9 +416,16 @@ def build_full_backup_payload(config: Config, conn: sqlite3.Connection) -> bytes
             raise BackupError(
                 f"Database integrity_check failed while backing up: {'; '.join(problems)}"
             )
-        db_bytes = bytes(mem.serialize())
+        return bytes(mem.serialize())
     finally:
         mem.close()
+
+
+def _write_full_backup(
+    config: Config, conn: sqlite3.Connection, passphrase: str, fh: IO[bytes]
+) -> None:
+    """Write one encrypted backup to `fh`: the tar goes straight into the encrypted chunks."""
+    imports = _list_imports(config)
     master_key = _read_master_key_for_backup(config, conn)
     config_bytes: bytes | None = None
     config_file = config.config_dir / "config.toml"
@@ -382,7 +435,6 @@ def build_full_backup_payload(config: Config, conn: sqlite3.Connection) -> bytes
         install_id_bytes = (installation_id(config) + "\n").encode("ascii")
     except OSError as exc:
         raise BackupError(f"Could not read the installation id ({exc}). Nothing was written.") from exc
-    imports = _collect_imports(config)
     manifest: dict[str, object] = {
         "format": FULL_BACKUP_FORMAT,
         "format_version": FULL_BACKUP_FORMAT_VERSION,
@@ -390,67 +442,52 @@ def build_full_backup_payload(config: Config, conn: sqlite3.Connection) -> bytes
         "schema_version": int(conn.execute("PRAGMA user_version").fetchone()[0]),
         "includes_master_key": master_key is not None,
         "includes_config": config_bytes is not None,
-        "imports": sorted(imports),
+        "imports": [rel for rel, _path in imports],
     }
     entries: list[tuple[str, bytes]] = [
         ("manifest.json", json.dumps(manifest, sort_keys=True).encode("utf-8")),
-        ("chavanni.db", db_bytes),
+        ("chavanni.db", _database_bytes(conn)),
         ("installation_id", install_id_bytes),
     ]
     if master_key is not None:
         entries.append(("master.key", master_key))
     if config_bytes is not None:
         entries.append(("config.toml", config_bytes))
-    for name in sorted(imports):
-        entries.append((f"imports/{name}", imports[name]))
-    total = 0
-    for _name, content in entries:
-        total += len(content)
-        if total > MAX_TAR_PAYLOAD_BYTES:
-            raise BackupError(
-                f"The backup is too large: it exceeds the "
-                f"{MAX_TAR_PAYLOAD_BYTES // (1024 * 1024)} MB limit (same limit restore accepts). "
-                "Nothing was written."
-            )
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w") as tf:
+    writer = _EncryptingWriter(fh, passphrase)
+    with tarfile.open(fileobj=writer, mode="w|") as tf:  # type: ignore[call-overload]
         for name, content in entries:
-            info = tarfile.TarInfo(name=name)
-            info.size = len(content)
-            info.mode = PRIVATE_FILE_MODE
-            info.mtime = 0
-            tf.addfile(info, io.BytesIO(content))
-    return buf.getvalue()
+            _add_entry(tf, name, io.BytesIO(content), len(content))
+        for rel, path in imports:
+            _add_import(tf, rel, path)
+    writer.finish()
 
 
-def verify_full_backup_bytes(encrypted: bytes, passphrase: str) -> FullBackupContents:
+def verify_full_backup(fh: IO[bytes], passphrase: str) -> None:
     """Read a finished backup back with the same checks the restore performs."""
-    payload = decrypt_payload(encrypted, passphrase)
-    contents = parse_full_backup_payload(payload)
-    version, secret_count = validate_db_bytes(contents.db_bytes, "The backup file")
-    if version > SCHEMA_VERSION:
-        raise RestoreError(
-            f"The backup file has schema version {version}, which is newer than this version of "
-            f"Chavanni supports ({SCHEMA_VERSION}). Nothing was changed."
-        )
+    contents = _read_full_backup(fh, passphrase, keep_imports=False)
+    _version, secret_count = validate_db_bytes(contents.db_bytes, "The backup file")
     if secret_count and contents.master_key is None:
         raise RestoreError(
             "The backup contains encrypted secrets but no master key, so they could not be read. "
             "Nothing was changed."
         )
-    return contents
+
+
+def _verify_new_backup(fh: IO[bytes], passphrase: str) -> None:
+    try:
+        verify_full_backup(fh, passphrase)
+    except RestoreError as exc:
+        raise BackupError(f"The new backup failed its read-back check: {exc}") from exc
 
 
 def create_full_backup_bytes(config: Config, conn: sqlite3.Connection, passphrase: str) -> bytes:
     """Build, encrypt and read back a complete backup in memory."""
     check_passphrase(passphrase)
-    payload = build_full_backup_payload(config, conn)
-    encrypted = encrypt_payload(payload, passphrase)
-    try:
-        verify_full_backup_bytes(encrypted, passphrase)
-    except RestoreError as exc:
-        raise BackupError(f"The new backup failed its read-back check: {exc}") from exc
-    return encrypted
+    out = io.BytesIO()
+    _write_full_backup(config, conn, passphrase, out)
+    out.seek(0)
+    _verify_new_backup(out, passphrase)
+    return out.getvalue()
 
 
 def create_full_backup_file(
@@ -473,8 +510,6 @@ def create_full_backup_file(
             "Nothing was changed."
         )
     check_passphrase(passphrase)
-    payload = build_full_backup_payload(config, conn)
-    encrypted = encrypt_payload(payload, passphrase)
     parent = destination.parent
     if not parent.is_dir():
         raise BackupError(f"The folder {parent} does not exist. Create it and try again.")
@@ -482,26 +517,31 @@ def create_full_backup_file(
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as fh:
-            fh.write(encrypted)
+            _write_full_backup(config, conn, passphrase, fh)
             fh.flush()
             os.fsync(fh.fileno())
         os.chmod(tmp, PRIVATE_FILE_MODE)
-        try:
-            verify_full_backup_bytes(tmp.read_bytes(), passphrase)
-        except RestoreError as exc:
-            raise BackupError(f"The new backup failed its read-back check: {exc}") from exc
+        with tmp.open("rb") as fh:
+            _verify_new_backup(fh, passphrase)
+        size = tmp.stat().st_size
         os.replace(tmp, destination)
         fsync_dir(parent)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
-    return len(encrypted)
+    return size
 
 
-def parse_full_backup_payload(payload: bytes) -> FullBackupContents:
-    """Validate the decrypted tar payload before anything is written into place."""
+def _read_full_backup(
+    fh: IO[bytes], passphrase: str, *, keep_imports: bool = True
+) -> FullBackupContents:
+    """Decrypt and check a whole backup before anything is written into place.
+
+    With `keep_imports=False` the statements are read and checked but not held in memory.
+    """
+    reader = _PayloadReader(_iter_payload(fh, passphrase))
     try:
-        tf = tarfile.open(fileobj=io.BytesIO(payload), mode="r:")
+        tf = tarfile.open(fileobj=reader, mode="r|")  # type: ignore[call-overload]
     except (tarfile.TarError, OSError, EOFError) as exc:
         raise RestoreError(
             f"The backup payload is damaged and could not be opened ({exc}). Nothing was changed."
@@ -510,7 +550,7 @@ def parse_full_backup_payload(payload: bytes) -> FullBackupContents:
     total = 0
     try:
         with tf:
-            for member in tf.getmembers():
+            for member in tf:
                 name = member.name
                 if not member.isfile():
                     raise RestoreError(
@@ -540,17 +580,24 @@ def parse_full_backup_payload(payload: bytes) -> FullBackupContents:
                         f"The backup file expands past the {MAX_TAR_PAYLOAD_BYTES // (1024 * 1024)} "
                         "MB limit and is too large to restore. Nothing was changed."
                     )
-                fh = tf.extractfile(member)
-                if fh is None:
+                content = tf.extractfile(member)
+                if content is None:
                     raise RestoreError(
                         "The backup file contains an unreadable entry. Nothing was changed."
                     )
-                data = fh.read(member.size + 1)
-                if len(data) != member.size:
+                keep = keep_imports or name in _ALLOWED_PLAIN
+                parts: list[bytes] = []
+                size = 0
+                while part := content.read(1 << 20):
+                    size += len(part)
+                    if keep:
+                        parts.append(part)
+                if size != member.size:
                     raise RestoreError(
                         "The backup file is damaged: an entry is incomplete. Nothing was changed."
                     )
-                entries[name] = data
+                entries[name] = b"".join(parts)
+        reader.drain()
     except (tarfile.TarError, EOFError, OSError) as exc:
         raise RestoreError(
             f"The backup payload is damaged ({exc}). Nothing was changed."
@@ -612,8 +659,11 @@ def prepare_full_backup_state(
     source = source.expanduser()
     if not source.is_file():
         raise RestoreError(f"Backup file not found: {source}. Nothing was changed.")
-    payload = decrypt_payload_file(source, passphrase)
-    contents = parse_full_backup_payload(payload)
+    try:
+        with source.open("rb") as fh:
+            contents = _read_full_backup(fh, passphrase)
+    except OSError as exc:
+        raise RestoreError(f"Could not read {source} ({exc}). Nothing was changed.") from exc
     _version, secret_count = validate_db_bytes(contents.db_bytes, str(source))
     if secret_count and contents.master_key is None:
         raise RestoreError(
@@ -690,21 +740,15 @@ __all__ = [
     "FullRestoreResult",
     "PassphraseError",
     "RestoreError",
-    "build_full_backup_payload",
     "check_passphrase",
     "create_full_backup_bytes",
     "create_full_backup_file",
-    "decrypt_payload",
-    "decrypt_payload_file",
-    "decrypt_payload_stream",
-    "encrypt_payload",
     "installation_id",
     "is_encrypted_full_backup_bytes",
     "is_encrypted_full_backup_file",
-    "parse_full_backup_payload",
     "prepare_full_backup_state",
     "recover_restore_journal",
     "restore_full_backup",
-    "verify_full_backup_bytes",
+    "verify_full_backup",
     "write_second_copy_metadata",
 ]

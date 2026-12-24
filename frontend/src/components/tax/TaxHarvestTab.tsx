@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Sparkles } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
 import { QualityBadge } from "../common/QualityBadge";
@@ -6,6 +6,7 @@ import { HarvestLeftOutCard, HarvestSuggestionCard } from "./HarvestCards";
 import { qualityBrief } from "../../lib/quality";
 import { formatIndianNumber, Money } from "../money/Money";
 import { plainTaxNote } from "../../lib/tax";
+import { Card } from "../ui";
 
 type TaxHarvestResponse = components["schemas"]["TaxHarvestResponse"];
 
@@ -38,23 +39,23 @@ export const TaxHarvestTab: React.FC<{
   return (
         <div className="space-y-4">
           {nothingToReview && (
-            <div className="cv-card p-5 sm:p-6 space-y-2">
-              <h2 className="font-serif-display text-[21px] leading-tight text-[var(--cv-ink)]">
+            <Card className="p-5 sm:p-6 space-y-2">
+              <h2 className="font-serif-display text-xl leading-tight text-ink">
                 No holdings to review yet
               </h2>
-              <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-2xl">
+              <p className="text-base text-ink-muted leading-relaxed max-w-2xl">
                 Once you hold shares, ETFs or mutual funds, this tab will show sales to consider
                 before the end of FY {selectedFy} that could lower estimated tax or use the
                 tax-free long-term limit, with what each option leaves out.
               </p>
-              <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-2xl">
+              <p className="text-base text-ink-muted leading-relaxed max-w-2xl">
                 Import a statement or add a holding in Holdings to see harvesting options here.
               </p>
-            </div>
+            </Card>
           )}
-          <div className="cv-card p-4 bg-[var(--cv-accent-soft)]/35 border-[var(--cv-accent)]/30 flex items-start gap-3">
-            <Sparkles className="w-4 h-4 text-[var(--cv-accent)] shrink-0 mt-0.5" />
-            <div className="text-[12.5px] text-[var(--cv-ink)] leading-relaxed min-w-0">
+          <Card className="p-4 bg-accent-soft/35 border-accent/30 flex items-start gap-3">
+            <Sparkles className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+            <div className="text-base text-ink leading-relaxed min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <strong>Harvesting options to discuss:</strong>
                 <QualityBadge
@@ -81,7 +82,7 @@ export const TaxHarvestTab: React.FC<{
               ) : (
                 <>
                   At recorded prices, selling up to about{" "}
-                  <strong className="text-[var(--cv-accent)]">
+                  <strong className="text-accent">
                     <Money value={harvest.ltcg_112a_headroom} privacy={privacy} />
                   </strong>{" "}
                   of further long-term equity gains in FY {selectedFy} fits within this year's
@@ -93,50 +94,50 @@ export const TaxHarvestTab: React.FC<{
                 </>
               )}
               {harvest.ltcg_112a_headroom != null && harvest.estimate_note && (
-                <p className="mt-1.5 text-[var(--cv-warning)]">{plainTaxNote(harvest.estimate_note)}</p>
+                <p className="mt-1.5 text-warning">{plainTaxNote(harvest.estimate_note)}</p>
               )}
               {harvest.exemption_order_note && (
-                <p className="mt-1.5 text-[var(--cv-warning)]">
+                <p className="mt-1.5 text-warning">
                   {plainTaxNote(harvest.exemption_order_note)}
                 </p>
               )}
               {harvest.quality.state !== "exact" && (
-                <p className="mt-1.5 text-[var(--cv-warning)] whitespace-pre-line">
+                <p className="mt-1.5 text-warning whitespace-pre-line">
                   {qualityBrief(harvest.quality, privacy)}
                 </p>
               )}
               {harvest.option_note && (
-                <p className="mt-1.5 text-[11.5px] text-[var(--cv-ink-muted)]">
+                <p className="mt-1.5 text-sm text-ink-muted">
                   {harvest.option_note}
                 </p>
               )}
               {harvest.separate_lists_note && (
-                <p className="mt-1.5 text-[11.5px] text-[var(--cv-ink-muted)]">
+                <p className="mt-1.5 text-sm text-ink-muted">
                   {harvest.separate_lists_note}
                 </p>
               )}
             </div>
-          </div>
+          </Card>
 
           {!harvest.year_note && (
             <>
               <section className="space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h2 className="text-[14px] font-semibold">
+                  <h2 className="text-md font-semibold">
                     Gain suggestions to discuss ({harvest.gain_suggestions.length})
                   </h2>
-                  <span className="text-[12px] text-[var(--cv-ink-muted)]">
+                  <span className="text-sm text-ink-muted">
                     Total: <Money value={totalHarvestGain} privacy={privacy} signed />
                   </span>
                 </div>
                 {harvest.gain_suggestions.length === 0 ? (
-                  <div className="cv-card p-5 text-center text-[12.5px] text-[var(--cv-ink-muted)] whitespace-normal">
+                  <Card className="p-5 text-center text-base text-ink-muted whitespace-normal">
                     {harvest.ltcg_112a_headroom == null
                       ? "Tax-free room unknown until every sale has a cost, date, price or earlier purchase, so no gain suggestions are listed."
                       : harvestHeadroomNum <= 0
                       ? "No tax-free room left, so no gain suggestions are listed."
                       : "No gain options to discuss at recorded prices."}
-                  </div>
+                  </Card>
                 ) : (
                   <div className="space-y-2">
                     {harvest.gain_suggestions.map((c) => (
@@ -152,20 +153,20 @@ export const TaxHarvestTab: React.FC<{
 
               <section className="space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <h2 className="text-[14px] font-semibold">
+                  <h2 className="text-md font-semibold">
                     Loss suggestions to discuss ({harvest.loss_suggestions.length})
                   </h2>
-                  <span className="text-[12px] text-[var(--cv-ink-muted)]">
+                  <span className="text-sm text-ink-muted">
                     Total: <Money value={totalHarvestLoss} privacy={privacy} signed />
                   </span>
                 </div>
                 {harvest.loss_offset_note && (
-                  <p className="text-[12px] text-[var(--cv-warning)]">{harvest.loss_offset_note}</p>
+                  <p className="text-sm text-warning">{harvest.loss_offset_note}</p>
                 )}
                 {harvest.loss_suggestions.length === 0 ? (
-                  <div className="cv-card p-5 text-center text-[12.5px] text-[var(--cv-ink-muted)] whitespace-normal">
+                  <Card className="p-5 text-center text-base text-ink-muted whitespace-normal">
                     No loss options to discuss at recorded prices.
-                  </div>
+                  </Card>
                 ) : (
                   <div className="space-y-2">
                     {harvest.loss_suggestions.map((c) => (
@@ -180,13 +181,13 @@ export const TaxHarvestTab: React.FC<{
               </section>
 
               <section className="space-y-2">
-                <h2 className="text-[14px] font-semibold">
+                <h2 className="text-md font-semibold">
                   Left out, with the reason ({harvest.left_out.length})
                 </h2>
                 {harvest.left_out.length === 0 ? (
-                  <div className="cv-card p-5 text-center text-[12.5px] text-[var(--cv-ink-muted)] whitespace-normal">
+                  <Card className="p-5 text-center text-base text-ink-muted whitespace-normal">
                     Every holding with units is either listed as an option or has nothing left out.
-                  </div>
+                  </Card>
                 ) : (
                   <div className="space-y-2">
                     {harvest.left_out.map((e) => (

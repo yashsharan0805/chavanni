@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../lib/api";
 import { InboxReviewTab } from "./InboxReviewTab";
@@ -212,7 +212,7 @@ describe("InboxReviewTab", () => {
       state: "pending",
       producer: "mcp_token:3",
       producer_label: "Fee Bot",
-      title: "Fix fees & remove duplicate",
+      title: "Fix a price of 1502 & remove duplicate",
       summary: "2 edits, 1 deletion",
       source_count: 1,
       transcribed_by_agent: false,
@@ -231,7 +231,7 @@ describe("InboxReviewTab", () => {
         confirmed_shortfalls_signature: "",
       },
       preview_revision: "rev-t1",
-      evidence: [],
+      evidence: [{ source: "Contract note", quote: "Total ₹3000", url: null }],
       options: [],
     };
 
@@ -247,6 +247,7 @@ describe("InboxReviewTab", () => {
         return { items: [item], pending_count: 1, review_queue_version: "v2" };
       }
       if (url === "/api/review-items/99") return item;
+      if (url === "/api/review-items/99/approve") return { ...item, state: "applied" };
       if (url === "/api/review-items/99/preview") {
         const body = JSON.parse(String(init?.body || "{}")) as {
           owner_choices?: Record<string, unknown>;
@@ -397,9 +398,16 @@ describe("InboxReviewTab", () => {
       throw new Error(`Unexpected URL: ${url}`);
     });
 
-    render(<InboxReviewTab pans={PANS} privacy={false} />);
+    const { container, rerender } = render(<InboxReviewTab pans={PANS} privacy={true} />);
 
+    // Privacy mode hides the stored and proposed amounts of each row, but not the units.
     await screen.findByText("Proposed edits (2)");
+    expect(container.textContent).toContain("Qty: 2");
+    expect(container.textContent).not.toMatch(/1500|1502|3000/);
+    rerender(<InboxReviewTab pans={PANS} privacy={false} />);
+    expect(container.textContent).toContain("Amount: 3000");
+    expect(container.textContent).toContain("1502.5");
+
     expect(screen.getByText("Proposed deletions (1)")).toBeTruthy();
     expect(screen.getByText("(derived)")).toBeTruthy();
     expect(screen.getByText(sampleFy)).toBeTruthy();
@@ -422,9 +430,79 @@ describe("InboxReviewTab", () => {
     });
 
     // Check shortfall confirmation checkbox -> Approve becomes enabled
-    fireEvent.click(screen.getByLabelText("Confirm unit shortfall and apply anyway"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Confirm unit shortfall and approve anyway" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Approve" })).toHaveProperty("disabled", false);
     });
+
+    // The result names the item, and hides its amount when privacy mode is turned on later.
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByText(/^Approved .*1502/);
+    rerender(<InboxReviewTab pans={PANS} privacy={true} />);
+    expect(container.textContent).not.toContain("1502");
+  });
+
+  it.each([
+    ["password_required", true],
+    [undefined, false],
+  ])("asks for a PDF password only when the server says so (%s)", async (code, asks) => {
+    const item = {
+      id: 8,
+      kind: "statement",
+      state: "pending",
+      producer: "mcp_token:2",
+      producer_label: "Submitter",
+      title: "mybroker.csv",
+      source_count: 1,
+      option_count: 0,
+      created_at: new Date(2026, 0, 10).toISOString(),
+      updated_at: new Date(2026, 0, 10).toISOString(),
+      owner_choices: {},
+      options: [],
+    };
+    const message = "Unknown file. Supported formats: Password-protected PDF.";
+    mockApiJson.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/review-items?state=all")) {
+        return { items: [item], pending_count: 1, review_queue_version: "v1" };
+      }
+      if (url === "/api/review-items/8") return item;
+      throw new ApiError(400, message, message, { detail: message, code });
+    });
+    render(<InboxReviewTab pans={PANS} privacy={false} />);
+    await screen.findByText(message);
+    expect(screen.queryByLabelText("Statement PDF password") !== null).toBe(asks);
+  });
+
+  it("stays on the open item when it is tapped again while another one loads", async () => {
+    const item = (id: number, title: string) => ({
+      id,
+      kind: "statement",
+      state: "rejected",
+      producer: "mcp_token:2",
+      producer_label: "Submitter",
+      title,
+      source_count: 1,
+      option_count: 0,
+      created_at: new Date(2026, 0, 10).toISOString(),
+      updated_at: new Date(2026, 0, 10).toISOString(),
+      owner_choices: {},
+      options: [],
+    });
+    const [first, second] = [item(1, "First item"), item(2, "Second item")];
+    let sendSecond: (value: unknown) => void = () => {};
+    mockApiJson.mockImplementation((url: string) => {
+      if (url.startsWith("/api/review-items?state=all")) {
+        return Promise.resolve({ items: [first, second], pending_count: 0, review_queue_version: "v1" });
+      }
+      if (url === "/api/review-items/1") return Promise.resolve(first);
+      return new Promise((resolve) => (sendSecond = resolve));
+    });
+    render(<InboxReviewTab pans={PANS} privacy={false} />);
+    await screen.findByRole("heading", { name: "First item" });
+    fireEvent.click(screen.getByRole("button", { name: /Second item/ }));
+    fireEvent.click(screen.getByRole("button", { name: /First item/ }));
+    await act(async () => sendSecond(second));
+    expect(screen.getByRole("heading", { name: "First item" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Second item" })).toBeNull();
   });
 });

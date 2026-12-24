@@ -33,7 +33,6 @@ from chavanni.core.ledger.quality import is_bonus_credit, normalize_demat_id
 from chavanni.core.ledger.settlement import (
     DEPOSITORY_ACCOUNT_KINDS,
     DEPOSITORY_TXN_KEY,
-    KIND_MARKET,
     KIND_OFF_MARKET,
     USER_ADDED_KEY,
     Allocation,
@@ -167,7 +166,10 @@ def group_question_kind(
     return QUESTION_CREDIT
 
 
-def group_reason(instrument_name: str, question_kind: str, added: Decimal) -> str:
+def group_reason(
+    instrument_name: str, question_kind: str, added: Decimal, *, cost_from: str | None = None
+) -> str:
+    """`cost_from` names the own demat whose recorded transfer out gives the credit its cost."""
     amount = qty_text(abs(added))
     if added > ZERO:
         head = f"This file adds {amount} units of {instrument_name} that no broker trade explains"
@@ -177,6 +179,8 @@ def group_reason(instrument_name: str, question_kind: str, added: Decimal) -> st
         head = f"This file changes {instrument_name} in a way no broker trade explains"
     if question_kind == QUESTION_BONUS:
         tail = "add them (cost ₹0) or skip them."
+    elif question_kind == QUESTION_CREDIT and cost_from:
+        tail = f"add them with the cost already recorded in {cost_from}, or skip them."
     elif question_kind == QUESTION_CREDIT:
         tail = "add them (cost unknown) or skip them."
     elif question_kind == QUESTION_MARKET_SALE:
@@ -233,7 +237,7 @@ def _leaves_by_transfer(ev: LedgerEvent) -> bool:
     """A transfer out that isn't the delivery of a sale."""
     if ev.event_type != "TRANSFER_OUT":
         return False
-    return not is_depository_row(ev) or classify_narration(ev.detail) != KIND_MARKET
+    return not is_depository_row(ev) or not is_market_sale(ev.event_type, ev.detail)
 
 
 def own_demat_held_units(

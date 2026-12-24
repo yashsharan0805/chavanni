@@ -14,6 +14,8 @@ import json
 import logging
 import sqlite3
 import threading
+import time
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,12 @@ _pending = False
 _paused = False
 _worker_thread: threading.Thread | None = None
 _exec_lock = threading.Lock()
+_ca_running = False
+_ca_pending = False
+_ca_thread: threading.Thread | None = None
+_ca_pause_event = threading.Event()
+_CA_LOCK_RETRY_DELAY_SECONDS = 1.0
+_CA_MAX_LOCK_RETRIES = 10
 
 # (database key) -> (IST date, instrument ids already asked successfully that day)
 _attempted_lock = threading.Lock()
@@ -271,7 +279,8 @@ def refresh_instruments(
                 }
                 if hist_errored:
                     errors["sync_historical_equity"] = (
-                        f"Network error fetching history for instruments {sorted(hist_errored)}"
+                        f"Yahoo Finance gave no price history for {len(hist_errored)} of "
+                        f"{len(eq_hist_ids)} shares it was asked about"
                     )
                     errored_ids.update(hist_errored)
 
@@ -319,22 +328,29 @@ def clear_attempted_cache() -> None:
 
 
 def is_running() -> bool:
-    """Return True if a background immediate price refresh worker is currently running."""
+    """Return True if a background immediate price or corporate-action refresh worker is active."""
     with _state_lock:
-        return _running or (_worker_thread is not None and _worker_thread.is_alive())
+        price_active = _running or (_worker_thread is not None and _worker_thread.is_alive())
+        ca_active = _ca_running or (_ca_thread is not None and _ca_thread.is_alive())
+        return price_active or ca_active
 
 
 def pause_and_wait(timeout: float = 5.0) -> bool:
-    """Close admission to new background price refreshes and wait for any active worker to exit."""
-    global _paused, _pending
+    """Close admission to new background refreshes and wait for any active workers to exit."""
+    global _paused, _pending, _ca_pending
     with _state_lock:
         _paused = True
         _pending = False
-        thread = _worker_thread
-    if thread is not None and thread.is_alive():
-        thread.join(timeout=max(0.0, timeout))
-        return not thread.is_alive()
-    return True
+        _ca_pending = False
+        _ca_pause_event.set()
+        threads = [t for t in (_worker_thread, _ca_thread) if t is not None and t.is_alive()]
+    if not threads:
+        return True
+    deadline = time.monotonic() + max(0.0, timeout)
+    for thread in threads:
+        remaining = max(0.0, deadline - time.monotonic())
+        thread.join(timeout=remaining)
+    return all(not t.is_alive() for t in threads)
 
 
 def resume() -> None:
@@ -342,6 +358,7 @@ def resume() -> None:
     global _paused
     with _state_lock:
         _paused = False
+        _ca_pause_event.clear()
 
 
 def _worker_loop(config: Config) -> None:
@@ -412,4 +429,182 @@ def schedule_price_refresh(config: Config) -> threading.Thread | None:
         )
         _worker_thread = thread
     thread.start()
+    return thread
+
+
+def import_has_ca_eligible_instruments(conn: sqlite3.Connection, import_file_id: int) -> bool:
+    """Return True if the given import committed equity or ETF events or snapshots."""
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM ledger_events le
+        JOIN instruments i ON i.id = le.instrument_id
+        WHERE le.import_file_id = ?
+          AND i.kind IN ('equity', 'etf')
+          AND le.event_type != 'REVERSAL'
+        LIMIT 1
+        """,
+        (import_file_id,),
+    ).fetchone()
+    if row is not None:
+        return True
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM statement_snapshots ss
+        JOIN instruments i ON i.id = ss.instrument_id
+        WHERE ss.import_file_id = ?
+          AND i.kind IN ('equity', 'etf')
+        LIMIT 1
+        """,
+        (import_file_id,),
+    ).fetchone()
+    return row is not None
+
+
+def _corporate_action_catchup_job(conn: sqlite3.Connection) -> str | None:
+    """Choose the corporate-action catch-up job allowed by current settings and local feed data."""
+    settings = get_app_settings(conn)
+    if settings.get("sched_sync_corporate_actions_enabled", "true") == "true":
+        return "sync-corporate-actions"
+    if settings.get("builtin_ca_proposer_enabled", "true") == "true":
+        has_feed = conn.execute("SELECT 1 FROM corporate_action_feed LIMIT 1").fetchone() is not None
+        if has_feed:
+            return "propose-corporate-actions"
+    return None
+
+
+def _ca_catchup_worker_loop(
+    config: Config,
+    runner: Callable[[Config, str], object] | None = None,
+) -> None:
+    global _ca_running, _ca_pending, _ca_thread
+    from chavanni.core.data_mode import read_active_mode
+    from chavanni.core.jobs import run_job
+
+    exec_job = runner or run_job
+    lock_retries = 0
+    while True:
+        conn: sqlite3.Connection | None = None
+        job_name: str | None = None
+        try:
+            with _state_lock:
+                if _paused:
+                    _ca_running = False
+                    _ca_pending = False
+                    _ca_thread = None
+                    return
+            if config.sample_mode or read_active_mode(config) == "sample":
+                job_name = None
+            else:
+                config.ensure_dirs()
+                conn = connect_rw(config.db_path)
+                job_name = _corporate_action_catchup_job(conn)
+        except Exception:
+            log.warning("Could not determine corporate-action catch-up job", exc_info=True)
+        finally:
+            if conn is not None:
+                conn.close()
+
+        retrying_lock = False
+        if job_name is not None:
+            try:
+                exec_job(config, job_name)
+                lock_retries = 0
+            except RuntimeError as exc:
+                if "already running" in str(exc).lower():
+                    if lock_retries < _CA_MAX_LOCK_RETRIES:
+                        lock_retries += 1
+                        retrying_lock = True
+                        log.info(
+                            "Corporate-action catch-up hit busy lock (%s); retrying (%d/%d).",
+                            job_name,
+                            lock_retries,
+                            _CA_MAX_LOCK_RETRIES,
+                        )
+                    else:
+                        log.warning(
+                            "Corporate-action catch-up (%s) gave up after %d lock retries: %s",
+                            job_name,
+                            _CA_MAX_LOCK_RETRIES,
+                            exc,
+                        )
+                        lock_retries = 0
+                else:
+                    lock_retries = 0
+                    log.warning("Corporate-action catch-up (%s) failed: %s", job_name, exc)
+            except Exception:
+                lock_retries = 0
+                log.warning("Corporate-action catch-up (%s) failed", job_name, exc_info=True)
+
+        if retrying_lock:
+            if _ca_pause_event.wait(timeout=_CA_LOCK_RETRY_DELAY_SECONDS):
+                with _state_lock:
+                    _ca_running = False
+                    _ca_pending = False
+                    _ca_thread = None
+                    return
+            with _state_lock:
+                if _paused:
+                    _ca_running = False
+                    _ca_pending = False
+                    _ca_thread = None
+                    return
+                _ca_pending = False
+            continue
+
+        with _state_lock:
+            if not _ca_pending or _paused:
+                _ca_running = False
+                _ca_pending = False
+                _ca_thread = None
+                return
+            _ca_pending = False
+
+
+def schedule_corporate_action_catchup(
+    config: Config,
+    conn: sqlite3.Connection,
+    *,
+    import_file_id: int | None = None,
+    runner: Callable[[Config, str], object] | None = None,
+) -> threading.Thread | None:
+    """Schedule a non-blocking corporate-action catch-up after an equity/ETF import.
+
+    Concurrent calls coalesce into a single follow-up pass using `_ca_pending` and existing
+    `run_job` flock locking. Never blocks the HTTP commit response.
+    """
+    global _ca_running, _ca_pending, _ca_thread
+    from chavanni.core.data_mode import read_active_mode
+
+    if config.sample_mode or read_active_mode(config) == "sample":
+        return None
+    if import_file_id is not None and not import_has_ca_eligible_instruments(conn, import_file_id):
+        return None
+    if _corporate_action_catchup_job(conn) is None:
+        return None
+    with _state_lock:
+        if _paused:
+            return None
+        if _ca_running:
+            _ca_pending = True
+            return _ca_thread
+        _ca_running = True
+        _ca_pending = False
+        thread = threading.Thread(
+            target=_ca_catchup_worker_loop,
+            args=(config, runner),
+            name="chavanni-ca-catchup",
+            daemon=True,
+        )
+        _ca_thread = thread
+    try:
+        thread.start()
+    except Exception:
+        with _state_lock:
+            _ca_running = False
+            _ca_pending = False
+            if _ca_thread is thread:
+                _ca_thread = None
+        raise
     return thread

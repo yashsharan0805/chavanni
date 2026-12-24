@@ -5,11 +5,12 @@ import {
   ChevronUp,
   ShieldCheck,
   Upload,
-} from "lucide-react";
+} from "../components/ui/icons";
 import React, { useMemo, useState } from "react";
 import type { components } from "../api/schema";
 import { BackupHealthSection } from "../components/datahealth/BackupHealthSection";
 import { Money } from "../components/money/Money";
+import { Badge, Button, buttonClass, Callout, Card } from "../components/ui";
 import {
   attentionCountLabel,
   completeHoldingsLabel,
@@ -118,7 +119,7 @@ function LinkButton({
         e.preventDefault();
         onNavigate(path);
       }}
-      className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--cv-accent)] hover:underline"
+      className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
     >
       <span>{label}</span>
       <span aria-hidden="true">→</span>
@@ -171,22 +172,20 @@ const ItemRow: React.FC<{
   <li className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
     <div className="min-w-0 space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-[13.5px] text-[var(--cv-ink)] break-words">
+        <span className="font-semibold text-md text-ink break-words">
           {item.subject}
         </span>
         {item.count > 1 && (
-          <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
-            {item.count} items
-          </span>
+          <Badge>{item.count} items</Badge>
         )}
       </div>
       {item.account_label && (
-        <div className="text-[11.5px] text-[var(--cv-ink-muted)] break-words">
+        <div className="text-sm text-ink-muted break-words">
           {accountNameWithOwner(maskText(item.account_label, privacy), ownerPan)}
         </div>
       )}
       {item.detail && (
-        <div className="text-[12px] text-[var(--cv-ink-muted)] break-words leading-relaxed">
+        <div className="text-sm text-ink-muted break-words leading-relaxed">
           {maskText(item.detail, privacy)}
         </div>
       )}
@@ -202,60 +201,51 @@ const ItemRow: React.FC<{
       {suggestion && (
         <div className="pt-1 space-y-1.5">
           {!confirming ? (
-            <button
-              type="button"
-              onClick={() => setConfirming(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
-            >
+            <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>
               Link old ISIN to new
-            </button>
+            </Button>
           ) : (
             <div
               role="group"
               aria-label="Confirm ISIN link"
-              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] space-y-1.5 text-[12px]"
+              className="p-2.5 rounded-box border border-warning/60 bg-warning-soft space-y-1.5 text-sm"
             >
               <div className="font-semibold">Confirm link</div>
-              <p className="text-[var(--cv-ink-muted)] leading-snug">
+              <p className="text-ink-muted leading-snug">
                 Link <span className="font-mono-code">{suggestion.old_isin}</span> to{" "}
                 <span className="font-mono-code">{suggestion.new_isin}</span> ({suggestion.new_name})?
                 The old and new ISIN will read as one holding; existing rows and prices stay where
                 they are. The date that will be saved is{" "}
-                <span className="font-mono-code">{suggestion.changed_on}</span>. Nothing is linked
+                <span className="font-mono-figure">{suggestion.changed_on}</span>. Nothing is linked
                 unless you confirm.
               </p>
-              {linkError && <div role="alert" className="text-[var(--cv-error)]">{linkError}</div>}
+              {linkError && <div role="alert" className="text-error">{linkError}</div>}
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={linking}
-                  onClick={confirmLink}
-                  className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
-                >
+                <Button variant="primary" size="sm" disabled={linking} onClick={confirmLink}>
                   {linking ? "Linking…" : "Confirm link"}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
                   disabled={linking}
                   onClick={() => {
                     setConfirming(false);
                     setLinkError(null);
                   }}
-                  className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </div>
           )}
         </div>
       )}
     </div>
-    <div className="shrink-0 sm:text-right text-[12.5px] font-semibold whitespace-nowrap">
+    <div className="shrink-0 sm:text-right text-base font-semibold whitespace-nowrap">
       {item.value !== null && item.value !== undefined ? (
         <Money value={item.value} privacy={privacy} decimals={2} />
       ) : (
-        <span className="text-[11.5px] font-normal text-[var(--cv-ink-muted)]">
+        <span className="text-sm font-normal text-ink-muted">
           {healthItemValueUnknownText()}
         </span>
       )}
@@ -281,20 +271,20 @@ const HealthFacts: React.FC<{
   return (
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
       {/* Statement sources */}
-      <section className="cv-card p-4 sm:p-5 space-y-3 xl:col-span-2">
+      <Card as="section" className="p-4 sm:p-5 space-y-3 xl:col-span-2">
         <div className="space-y-0.5">
-          <h2 className="text-[15px] font-semibold text-[var(--cv-ink)]">Statement sources</h2>
-          <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+          <h2 className="text-lg font-semibold text-ink">Statement sources</h2>
+          <p className="text-sm text-ink-muted leading-relaxed">
             Last import, the dates each statement covers, gaps between covered periods and
             whether a new one is due under the limits in Settings.
           </p>
         </div>
         {(data.sources ?? []).length === 0 ? (
-          <div className="rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-4 text-[12.5px] text-[var(--cv-ink-muted)]">
+          <div className="rounded-box border border-rule bg-surface-sunken p-4 text-base text-ink-muted">
             No statements imported yet.
           </div>
         ) : (
-          <div className="divide-y divide-[var(--cv-rule)]">
+          <div className="divide-y divide-rule">
             {(data.sources ?? []).map((source) => (
               <div
                 key={`${source.source_kind}:${source.account_id}`}
@@ -302,10 +292,10 @@ const HealthFacts: React.FC<{
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-[var(--cv-ink)]">
+                    <div className="text-base font-semibold text-ink">
                       {source.source_label}
                     </div>
-                    <div className="text-[11.5px] text-[var(--cv-ink-muted)] break-words">
+                    <div className="text-sm text-ink-muted break-words">
                       {accountNameWithOwner(
                         source.account_label,
                         ownerByAccount.get(source.account_id)
@@ -313,48 +303,46 @@ const HealthFacts: React.FC<{
                     </div>
                   </div>
                   {source.due ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
-                      <AlertTriangle className="w-3 h-3" />
+                    <Badge tone="warning">
+                      <AlertTriangle />
                       <span>Due now</span>
-                    </span>
+                    </Badge>
                   ) : source.limit_days !== null ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
-                      <CheckCircle2 className="w-3 h-3" />
+                    <Badge tone="gain">
+                      <CheckCircle2 />
                       <span>Up to date</span>
-                    </span>
+                    </Badge>
                   ) : (
-                    <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)] whitespace-nowrap">
-                      No renewal limit
-                    </span>
+                    <Badge>No renewal limit</Badge>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-[var(--cv-ink)]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-sm text-ink">
                   <div>
-                    <span className="text-[var(--cv-ink-muted)]">Last import: </span>
+                    <span className="text-ink-muted">Last import: </span>
                     {source.last_import_date
                       ? formatDayMonth(source.last_import_date)
                       : "Never"}
                     {source.days_since_import !== null && (
-                      <span className="text-[var(--cv-ink-muted)]">
+                      <span className="text-ink-muted">
                         {" "}
                         · {source.days_since_import} day
                         {source.days_since_import === 1 ? "" : "s"} ago
                       </span>
                     )}
                     {source.limit_days !== null && (
-                      <span className="text-[var(--cv-ink-muted)]">
+                      <span className="text-ink-muted">
                         {" "}
                         · {source.limit_days}-day limit
                       </span>
                     )}
                   </div>
                   <div>
-                    <span className="text-[var(--cv-ink-muted)]">Covers: </span>
+                    <span className="text-ink-muted">Covers: </span>
                     {fmtCoverage(source)}
                   </div>
                 </div>
                 {(source.gaps ?? []).length > 0 && (
-                  <div className="rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)]/60 px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
+                  <div className="rounded-box border border-warning/50 bg-warning-soft/60 px-2.5 py-1.5 text-sm text-warning leading-relaxed">
                     <span className="font-semibold">Gap before the next statement: </span>
                     {(source.gaps ?? [])
                       .map(
@@ -368,71 +356,71 @@ const HealthFacts: React.FC<{
             ))}
           </div>
         )}
-      </section>
+      </Card>
 
       <div className="space-y-5">
         {/* Feeds */}
-        <section className="cv-card p-4 sm:p-5 space-y-3">
+        <Card as="section" className="p-4 sm:p-5 space-y-3">
           <div className="space-y-0.5">
-            <h2 className="text-[15px] font-semibold text-[var(--cv-ink)]">Feeds</h2>
-            <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+            <h2 className="text-lg font-semibold text-ink">Feeds</h2>
+            <p className="text-sm text-ink-muted leading-relaxed">
               The date of the data itself, the latest run and any error.
             </p>
           </div>
-          <div className="divide-y divide-[var(--cv-rule)]">
+          <div className="divide-y divide-rule">
             {(data.feeds ?? []).map((feed) => (
               <div key={feed.job_name} className="py-3 first:pt-0 last:pb-0 space-y-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-[var(--cv-ink)]">
+                  <span className="text-base font-semibold text-ink">
                     {feed.label}
                   </span>
                   {feed.stale ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
-                      <AlertTriangle className="w-3 h-3" />
+                    <Badge tone="warning">
+                      <AlertTriangle />
                       <span>{feed.data_date ? "Old" : "No data"}</span>
-                    </span>
+                    </Badge>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
-                      <CheckCircle2 className="w-3 h-3" />
+                    <Badge tone="gain">
+                      <CheckCircle2 />
                       <span>Fresh</span>
-                    </span>
+                    </Badge>
                   )}
                 </div>
-                <div className="text-[12px] text-[var(--cv-ink)]">
-                  <span className="text-[var(--cv-ink-muted)]">Data date: </span>
+                <div className="text-sm text-ink">
+                  <span className="text-ink-muted">Data date: </span>
                   {feed.data_date ? formatDayMonth(feed.data_date) : "No data yet"}
                   {feed.age_days !== null && (
-                    <span className="text-[var(--cv-ink-muted)]">
+                    <span className="text-ink-muted">
                       {" "}
                       · {feed.age_days} day{feed.age_days === 1 ? "" : "s"} old ·{" "}
                       {feed.limit_days}-day limit
                     </span>
                   )}
                 </div>
-                <div className="text-[12px] text-[var(--cv-ink)]">
-                  <span className="text-[var(--cv-ink-muted)]">Last run: </span>
+                <div className="text-sm text-ink">
+                  <span className="text-ink-muted">Last run: </span>
                   <span
                     className={
                       feed.last_run_status === "failed"
-                        ? "font-semibold text-[var(--cv-error)]"
+                        ? "font-semibold text-error"
                         : ""
                     }
                   >
                     {runStatusLabel(feed.last_run_status)}
                   </span>
                   {feed.last_run_at && (
-                    <span className="text-[var(--cv-ink-muted)]"> · {formatIst(feed.last_run_at)}</span>
+                    <span className="text-ink-muted"> · {formatIst(feed.last_run_at)}</span>
                   )}
                 </div>
                 {feed.last_error && (
-                  <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-error)] break-words leading-relaxed">
+                  <div className="rounded-box border border-error/50 bg-error-soft px-2.5 py-1.5 text-sm text-error break-words leading-relaxed">
                     {maskText(feed.last_error, privacy)}
                   </div>
                 )}
               </div>
             ))}
           </div>
-        </section>
+        </Card>
 
         {/* Backup */}
         <BackupHealthSection
@@ -475,21 +463,23 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
     return (
       <div className="space-y-5">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-tight text-[var(--cv-ink)]">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
             Quality
           </h1>
-          <p className="text-[13px] text-[var(--cv-ink-muted)]">
+          <p className="text-base text-ink-muted">
             What can be trusted, and what to fix first.
           </p>
         </div>
-        <div className="cv-card p-6 sm:p-8 space-y-3 max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold uppercase tracking-wider">
-            {data.scope}
+        <Card className="p-6 sm:p-8 space-y-3 max-w-3xl">
+          <div>
+            <Badge tone="accent" caps>
+              {data.scope}
+            </Badge>
           </div>
-          <h2 className="font-serif-display text-[26px] leading-tight text-[var(--cv-ink)]">
+          <h2 className="font-serif-display text-2xl leading-tight text-ink">
             Nothing to check yet
           </h2>
-          <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed max-w-xl">
+          <p className="text-base text-ink-muted leading-relaxed max-w-xl">
             No holdings or sales in this scope yet. Import a statement or add a holding, then
             this page shows what can be trusted and what to fix first.
           </p>
@@ -500,33 +490,33 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
                 e.preventDefault();
                 onNavigate("/inbox?tab=upload");
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+              className={buttonClass("primary", "md")}
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload />
               <span>Import statements</span>
             </a>
           </div>
-        </div>
+        </Card>
         {typedGroups.length > 0 && (
           <section className="space-y-3" aria-label="What to fix first">
-            <h2 className="text-[15px] font-semibold text-[var(--cv-ink)]">What to fix first</h2>
+            <h2 className="text-md font-semibold text-ink">What to fix first</h2>
             <div className="space-y-3">
               {typedGroups.map((group) => (
-                <div key={group.key} className="cv-card overflow-hidden">
-                  <div className="p-4 border-b border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]/60 space-y-1">
+                <Card key={group.key} className="overflow-hidden">
+                  <div className="p-4 border-b border-rule bg-surface-sunken/60 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-[13.5px] font-semibold text-[var(--cv-ink)]">
+                      <h3 className="text-base font-semibold text-ink">
                         {group.label}
                       </h3>
-                      <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
+                      <Badge>
                         {group.items.length} item{group.items.length === 1 ? "" : "s"}
-                      </span>
+                      </Badge>
                     </div>
-                    <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed max-w-3xl">
+                    <p className="text-sm text-ink-muted leading-relaxed max-w-3xl">
                       {maskText(group.explanation, privacy)}
                     </p>
                   </div>
-                  <ul className="divide-y divide-[var(--cv-rule)]">
+                  <ul className="divide-y divide-rule">
                     {group.items.map((item) => (
                       <ItemRow
                         key={item.key}
@@ -537,7 +527,7 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
                       />
                     ))}
                   </ul>
-                </div>
+                </Card>
               ))}
             </div>
           </section>
@@ -560,43 +550,43 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h1 className="text-[22px] sm:text-[24px] font-semibold tracking-tight text-[var(--cv-ink)]">
+          <h1 className="text-2xl sm:text-2xl font-semibold tracking-tight text-ink">
             Quality
           </h1>
-          <p className="text-[13px] text-[var(--cv-ink-muted)]">
+          <p className="text-base text-ink-muted">
             What can be trusted, and what to fix first.
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold text-[var(--cv-ink-muted)]">
+        <Badge variant="outline">
           <span>{data.scope}</span>
           <span>·</span>
           <span>as of {formatDayMonth(data.as_of)}</span>
-        </div>
+        </Badge>
       </div>
 
       {/* Summary */}
-      <section className="cv-card p-5 sm:p-6 space-y-4">
+      <Card as="section" className="p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2 min-w-0">
             {pct ? (
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="text-[30px] sm:text-[34px] font-semibold tracking-tight leading-none text-[var(--cv-ink)]">
+                <span className="text-3xl sm:text-3xl font-semibold tracking-tight leading-none text-ink">
                   {pct}
                 </span>
-                <span className="text-[15px] sm:text-[17px] font-serif-lead text-[var(--cv-ink-muted)]">
+                <span className="text-lg sm:text-lg font-serif-lead text-ink-muted">
                   of your net worth has complete data
                 </span>
               </div>
             ) : (
-              <div className="font-serif-lead text-[18px] sm:text-[20px] text-[var(--cv-ink)]">
+              <div className="font-serif-lead text-xl sm:text-xl text-ink">
                 No priced holdings yet — there is no completeness percentage.
               </div>
             )}
-            <p className="text-[12.5px] text-[var(--cv-ink-muted)]">
+            <p className="text-base text-ink-muted">
               {unpricedHoldingsLabel(data.summary.unpriced_count)}
             </p>
             {data.summary.priced_value !== null && data.summary.complete_value !== null && (
-              <p className="text-[12.5px] text-[var(--cv-ink-muted)]">
+              <p className="text-base text-ink-muted">
                 Complete value <Money value={data.summary.complete_value} privacy={privacy} /> of{" "}
                 <Money value={data.summary.priced_value} privacy={privacy} /> across{" "}
                 {data.summary.priced_holdings_count} priced holding
@@ -609,50 +599,45 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
             )}
           </div>
           {data.summary.attention_count > 0 ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] font-semibold">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <Badge tone="warning">
+              <AlertTriangle />
               <span>{attentionCountLabel(data.summary.attention_count)}</span>
-            </span>
+            </Badge>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-gain)]/50 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[12px] font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <Badge tone="gain">
+              <CheckCircle2 />
               <span>Everything checked is in order</span>
-            </span>
+            </Badge>
           )}
         </div>
 
         {data.summary.all_clear && (
-          <div className="rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)]/60 p-3.5 text-[12.5px] text-[var(--cv-ink)] leading-relaxed">
-            <div className="font-semibold text-[var(--cv-gain)] mb-0.5">
-              Everything checked is fine.
-            </div>
-            <div>
-              Checked {checked.holdings} holding{sWord(checked.holdings)} against prices, costs,
-              purchase dates, tax readings and returns, {checked.reconcile_rows} statement balance
-              {sWord(checked.reconcile_rows)}, {checked.sources} statement source
-              {sWord(checked.sources)}, {checked.feeds} feed{sWord(checked.feeds)} and the last
-              backup — no problems found.
-            </div>
-          </div>
+          <Callout tone="success" title="Everything checked is fine.">
+            Checked {checked.holdings} holding{sWord(checked.holdings)} against prices, costs,
+            purchase dates, tax readings and returns, {checked.reconcile_rows} statement balance
+            {sWord(checked.reconcile_rows)}, {checked.sources} statement source
+            {sWord(checked.sources)}, {checked.feeds} feed{sWord(checked.feeds)} and the last
+            backup — no problems found.
+          </Callout>
         )}
 
         {data.summary.all_clear && (
-          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--cv-ink-muted)]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--cv-gain)]" />
+          <div className="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
+            <ShieldCheck className="w-3.5 h-3.5 text-gain" />
             <span>
               Nothing needs attention. Keep importing statements and syncing feeds as they fall
               due.
             </span>
           </div>
         )}
-      </section>
+      </Card>
 
       {/* To-do list */}
       {typedGroups.length > 0 && (
         <section className="space-y-3" aria-label="What to fix first">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-[var(--cv-ink)]">What to fix first</h2>
-            <span className="text-[11.5px] text-[var(--cv-ink-muted)]">
+            <h2 className="text-lg font-semibold text-ink">What to fix first</h2>
+            <span className="text-sm text-ink-muted">
               Ordered by affected value; unknown values last
             </span>
           </div>
@@ -663,23 +648,23 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
               const visible = long && !isOpen ? group.items.slice(0, PREVIEW_ITEMS) : group.items;
               const hiddenCount = group.items.length - visible.length;
               return (
-                <div key={group.key} className="cv-card overflow-hidden">
-                  <div className="p-4 border-b border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]/60 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                <Card key={group.key} className="overflow-hidden">
+                  <div className="p-4 border-b border-rule bg-surface-sunken/60 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-[13.5px] font-semibold text-[var(--cv-ink)]">
+                        <h3 className="text-md font-semibold text-ink">
                           {group.label}
                         </h3>
-                        <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[10.5px] font-semibold text-[var(--cv-ink-muted)]">
+                        <Badge>
                           {group.items.length} item{group.items.length === 1 ? "" : "s"}
-                        </span>
+                        </Badge>
                       </div>
-                      <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed max-w-3xl">
+                      <p className="text-sm text-ink-muted leading-relaxed max-w-3xl">
                         {maskText(group.explanation, privacy)}
                       </p>
                     </div>
                   </div>
-                  <ul className="divide-y divide-[var(--cv-rule)]">
+                  <ul className="divide-y divide-rule">
                     {visible.map((item) => (
                       <ItemRow
                         key={item.key}
@@ -696,32 +681,27 @@ export const DataHealthPage: React.FC<DataHealthPageProps> = ({
                     ))}
                   </ul>
                   {long && (
-                    <div className="p-2.5 sm:px-4 border-t border-[var(--cv-rule)]">
-                      <button
-                        type="button"
+                    <div className="p-2.5 sm:px-4 border-t border-rule">
+                      <Button
+                        variant="link"
+                        size="sm"
                         onClick={() =>
                           setExpanded((cur) => ({ ...cur, [group.key]: !cur[group.key] }))
                         }
-                        className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--cv-accent)] hover:underline"
                         aria-expanded={isOpen}
+                        icon={isOpen ? <ChevronUp /> : <ChevronDown />}
                       >
                         {isOpen ? (
-                          <>
-                            <ChevronUp className="w-3.5 h-3.5" />
-                            <span>Show fewer</span>
-                          </>
+                          <span>Show fewer</span>
                         ) : (
-                          <>
-                            <ChevronDown className="w-3.5 h-3.5" />
-                            <span>
-                              Show {hiddenCount} more {group.label.toLowerCase()}
-                            </span>
-                          </>
+                          <span>
+                            Show {hiddenCount} more {group.label.toLowerCase()}
+                          </span>
                         )}
-                      </button>
+                      </Button>
                     </div>
                   )}
-                </div>
+                </Card>
               );
             })}
           </div>

@@ -1,11 +1,13 @@
-import { Database, Lock, Network, Puzzle, Users } from "lucide-react";
+import { Database, Lock, Network, Puzzle, Users } from "../components/ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../api/schema";
+import { ResultMessage } from "../components/common/ResultMessage";
 import { SettingsExtensionsTab } from "../components/settings/SettingsExtensionsTab";
 import { SettingsFamilyTab } from "../components/settings/SettingsFamilyTab";
 import { SettingsMcpTab, type McpPreset } from "../components/settings/SettingsMcpTab";
 import { SettingsSecurityTab } from "../components/settings/SettingsSecurityTab";
 import { SettingsSystemTab } from "../components/settings/SettingsSystemTab";
+import { Callout, Tabs } from "../components/ui";
 
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
 type McpTokenDto = components["schemas"]["McpTokenDto"];
@@ -73,7 +75,11 @@ export interface SettingsPageProps {
   onSaveSecret: (name: string, value: string) => Promise<void>;
   onDeleteSecret: (name: string) => Promise<void>;
   onUpdateSchedule: (jobName: string, enabled: boolean, cron: string) => Promise<void>;
-  onRunJob: (jobName: string) => Promise<void>;
+  onRunJob: (jobName: string) => Promise<{
+    job_name: string;
+    status: string;
+    summary: Record<string, unknown>;
+  } | void>;
   onRestoreIgnoredInstrument: (instrumentId: number) => Promise<void>;
   onRunBackup: () => Promise<void>;
   onResetNotes: () => Promise<void>;
@@ -158,6 +164,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [copyFailedKey, setCopyFailedKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  // Both stick in the same place, so an error replaces the last success.
+  useEffect(() => {
+    if (errMsg) setStatusMsg(null);
+  }, [errMsg]);
 
   // Confirmations
   const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
@@ -304,92 +314,75 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     2
   );
 
+  const [stdioProgram = "uv", ...stdioArgs] = summary?.mcp_stdio_argv ?? [];
   const stdioConfigSnippet = JSON.stringify(
-    {
-      mcpServers: {
-        chavanni: {
-          command: "uv",
-          args: [
-            "run",
-            "--directory",
-            summary?.mcp_stdio_command.split("--directory ")[1]?.split(" chavanni")[0] ||
-              "/path/to/chavanni",
-            "chavanni",
-            "mcp",
-          ],
-        },
-      },
-    },
+    { mcpServers: { chavanni: { command: stdioProgram, args: stdioArgs } } },
     null,
     2
   );
-
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[20px] font-semibold tracking-tight">Settings</h1>
-          <p className="text-[13px] text-[var(--cv-ink-muted)]">
+          <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
+          <p className="text-base text-ink-muted">
             Manage family PANs, automated sync schedules, passkeys, encrypted CAS passwords, and
             AI MCP access.
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
-          {(
-            [
-              ["family", "Family & PANs", Users],
-              ["system", "Sync & Backups", Database],
-              ["extensions", "Extensions", Puzzle],
-              ["security", "Security & Secrets", Lock],
-              ["mcp", "Connected apps & AI", Network],
-            ] as const
-          ).map(([id, lbl, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setSubTab(id);
-                onChangeSubTab?.(id);
-                setErrMsg(null);
-                setStatusMsg(null);
-                setConfirmRevokeId(null);
-                setConfirmPasskeyId(null);
-                setConfirmSecretName(null);
-                setCopiedKey(null);
-                setCopyFailedKey(null);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
-                subTab === id
-                  ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                  : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{lbl}</span>
-            </button>
-          ))}
-        </div>
       </div>
 
+      <Tabs
+        label="Settings sections"
+        value={subTab}
+        onValueChange={(id) => {
+          setSubTab(id);
+          onChangeSubTab?.(id);
+          setErrMsg(null);
+          setStatusMsg(null);
+          setConfirmRevokeId(null);
+          setConfirmPasskeyId(null);
+          setConfirmSecretName(null);
+          setCopiedKey(null);
+          setCopyFailedKey(null);
+        }}
+        items={(
+          [
+            ["family", "Family & PANs", Users],
+            ["system", "Sync & Backups", Database],
+            ["extensions", "Extensions", Puzzle],
+            ["security", "Security & Secrets", Lock],
+            ["mcp", "Connected apps & AI", Network],
+          ] as const
+        ).map(([id, lbl, Icon]) => ({
+          value: id,
+          label: (
+            <>
+              <Icon className="size-3.5" />
+              <span>{lbl}</span>
+            </>
+          ),
+        }))}
+      />
+
       {dataMode === "sample" && (
-        <div className="rounded-[2px] border border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] px-3 py-2 text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+        <Callout tone="info">
           You are viewing sample data settings. Family members, preferences, secrets and backups on
           this page belong only to the disposable sample database. Sign-in, passkeys, sessions,
           recovery keys and MCP always use your real installation and are unchanged.
-        </div>
+        </Callout>
       )}
 
       {statusMsg && (
-        <div className="p-2.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold">
+        <ResultMessage tone="success" onDismiss={() => setStatusMsg(null)}>
           {statusMsg}
-        </div>
+        </ResultMessage>
       )}
       {errMsg && (
-        <div className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]">
+        <ResultMessage tone="error" onDismiss={() => setErrMsg(null)}>
           {errMsg}
-        </div>
+        </ResultMessage>
       )}
 
       {subTab === "family" && (
@@ -427,6 +420,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           onRunJob={onRunJob}
           onRestoreIgnoredInstrument={onRestoreIgnoredInstrument}
           onRunBackup={onRunBackup}
+          onRefresh={onRefresh}
           onResetNotes={onResetNotes}
           onRestored={onRestored}
           setErrMsg={setErrMsg}
@@ -438,12 +432,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <SettingsExtensionsTab
           summary={summary}
           sampleMode={dataMode === "sample"}
+          privacy={privacy}
           onUpdatePreferences={onUpdatePreferences}
           onRunJob={onRunJob}
           onOpenMcpTab={() => {
             setSubTab("mcp");
             onChangeSubTab?.("mcp");
           }}
+          onRefresh={onRefresh}
           setErrMsg={setErrMsg}
           setStatusMsg={setStatusMsg}
         />

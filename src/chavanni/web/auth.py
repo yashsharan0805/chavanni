@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -115,25 +116,47 @@ def issue_start_signin_code(
     return raw
 
 
+# Browsers installed as snaps can't open files in hidden folders, and the data folder usually is
+# in one. With snaps around, the sign-in file goes straight into the home folder, under this name.
+SNAP_APPS_DIR = Path("/var/lib/snapd/desktop/applications")
+_HOME_HANDOFF_PREFIX = "Chavanni-sign-in-"
+_HOME_HANDOFF_GLOB = f"{_HOME_HANDOFF_PREFIX}{'[0-9a-f]' * 24}.html"
+
+
+def new_handoff_path(locks_dir: Path) -> Path:
+    """Where the next one-time sign-in file goes: private, short-lived, readable by the browser."""
+    token = secrets.token_hex(12)
+    if SNAP_APPS_DIR.is_dir():
+        return Path.home() / f"{_HOME_HANDOFF_PREFIX}{token}.html"
+    return locks_dir / f"signin-{token}.html"
+
+
+def _existing_handoff_files(locks_dir: Path) -> list[Path]:
+    found: list[Path] = []
+    with contextlib.suppress(OSError):
+        found.extend(locks_dir.glob("signin-*.html"))
+        if SNAP_APPS_DIR.is_dir():
+            found.extend(Path.home().glob(_HOME_HANDOFF_GLOB))
+    return found
+
+
 def sweep_handoff_files(
     locks_dir: Path,
     *,
     max_age_seconds: float = 90.0,
     remove_all: bool = False,
 ) -> None:
-    """Safely remove stale (or all) `signin-*.html` handoff files in `locks_dir`."""
-    if not locks_dir.is_dir():
-        return
+    """Safely remove stale sign-in handoff files, or all those in `locks_dir`.
+
+    A fresh one in the home folder can belong to a Chavanni with another data folder.
+    """
     now = time.time()
-    try:
-        entries = list(locks_dir.glob("signin-*.html"))
-    except OSError:
-        return
-    for entry in entries:
+    for entry in _existing_handoff_files(locks_dir):
         try:
             if entry.is_symlink() or not entry.is_file():
                 continue
-            if not remove_all and (now - entry.stat().st_mtime) < max_age_seconds:
+            any_age = remove_all and entry.parent == locks_dir
+            if not any_age and (now - entry.stat().st_mtime) < max_age_seconds:
                 continue
             entry.unlink(missing_ok=True)
         except OSError:
@@ -181,11 +204,10 @@ def redeem_start_signin_code(
         sess = create_session(conn, scope="full", user_agent=user_agent)
 
     if locks_dir is not None:
-        if handoff_file:
-            try:
-                (locks_dir / Path(handoff_file).name).unlink(missing_ok=True)
-            except OSError:
-                pass
+        for path in _existing_handoff_files(locks_dir):
+            if path.name == handoff_file:
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
         sweep_handoff_files(locks_dir)
     return sess
 

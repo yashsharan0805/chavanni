@@ -2,6 +2,7 @@ import type { ECharts, EChartsOption } from "echarts";
 import React, { useEffect, useRef, useState } from "react";
 import { loadECharts } from "./echartsLoader";
 import { readChartTokens } from "./theme";
+import { Button, Card } from "../components/ui";
 
 export interface LedgerChartProps {
   title: string;
@@ -55,7 +56,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
         chartRef.current = chart;
 
         const tokens = readChartTokens();
-        chart.setOption(buildOptionRef.current(tokens), true);
+        chart.setOption({ textStyle: { fontFamily: tokens.font }, ...buildOptionRef.current(tokens) }, true);
 
         ro = new ResizeObserver(() => {
           chart?.resize();
@@ -77,32 +78,31 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
   useEffect(() => {
     if (showTable || isEmptyState || !chartRef.current) return;
     const tokens = readChartTokens();
-    chartRef.current.setOption(buildOption(tokens), true);
+    chartRef.current.setOption({ textStyle: { fontFamily: tokens.font }, ...buildOption(tokens) }, true);
   }, [showTable, isEmptyState, themeKey, buildOption]);
 
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   return (
-    <section className="cv-card p-4 min-w-0">
+    <Card as="section" className="p-4 min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
-          <Heading className="text-[13px] font-semibold tracking-tight text-[var(--cv-ink)]">
+          <Heading className="text-base font-semibold tracking-tight text-ink">
             {title}
           </Heading>
           {subtitle && (
-            <p className="text-[11px] text-[var(--cv-ink-muted)] mt-0.5">{subtitle}</p>
+            <p className="text-xs text-ink-muted mt-0.5">{subtitle}</p>
           )}
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           {headerExtra}
-          <button
-            type="button"
+          <Button
+            size="sm"
             aria-pressed={showTable}
             onClick={() => setShowTable((v) => !v)}
-            className="text-[11px] font-semibold px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
           >
             {showTable ? `Chart (${tableRows.length})` : "Show as table"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -111,7 +111,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
           key="chart-table"
           tabIndex={0}
           aria-label={`${title} data table`}
-          className="overflow-auto max-h-[300px] border border-[var(--cv-rule)] rounded-[2px]"
+          className="overflow-auto max-h-[300px] border border-rule rounded-box"
         >
           <table className="cv-ledger-table cv-ledger-table-compact">
             <thead>
@@ -128,7 +128,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
                 <tr>
                   <td
                     colSpan={tableHeaders.length}
-                    className="text-center py-6 text-[var(--cv-ink-muted)]"
+                    className="text-center py-6 text-ink-muted"
                   >
                     No data points available for this period yet.
                   </td>
@@ -151,7 +151,7 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
         <div
           key="chart-empty"
           style={{ minHeight: `${height}px` }}
-          className="flex items-center justify-center text-center px-4 text-[12px] text-[var(--cv-ink-muted)]"
+          className="flex items-center justify-center text-center px-4 text-sm text-ink-muted"
         >
           {emptyMessage}
         </div>
@@ -160,16 +160,12 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
           key="chart-error"
           role="alert"
           style={{ minHeight: `${height}px` }}
-          className="flex flex-col items-center justify-center gap-2 text-center px-4 text-[12px] text-[var(--cv-ink-muted)]"
+          className="flex flex-col items-center justify-center gap-2 text-center px-4 text-sm text-ink-muted"
         >
           <span>This chart could not be loaded.</span>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="px-3 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-ink)]"
-          >
+          <Button size="sm" onClick={() => window.location.reload()}>
             Reload page
-          </button>
+          </Button>
         </div>
       ) : (
         <div
@@ -180,6 +176,6 @@ export const LedgerChart: React.FC<LedgerChartProps> = ({
           style={{ width: "100%", height: `${height}px` }}
         />
       )}
-    </section>
+    </Card>
   );
 };

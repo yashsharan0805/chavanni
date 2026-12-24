@@ -1,4 +1,3 @@
-import { AlertTriangle } from "lucide-react";
 import React, { useState } from "react";
 import { maskPan, maskPanText } from "../../lib/pan";
 import { maskInrText } from "../../lib/privacy";
@@ -7,6 +6,8 @@ import type { InboxImportState } from "../../hooks/useInboxImport";
 import type { BatchItem, DiffFilter } from "../../lib/inbox";
 import { UnknownFileGuidance } from "./UnknownFileGuidance";
 import { ColumnMappingPanel } from "./ColumnMappingPanel";
+import { Badge, Button, Callout, SegmentedControl, Select } from "../ui";
+import type { Tone } from "../ui";
 
 function recipeStatusLabel(status: string): string {
   if (status === "confirmed") return "Confirmed";
@@ -14,14 +15,10 @@ function recipeStatusLabel(status: string): string {
   return "Unverified";
 }
 
-function recipeStatusBadgeClass(status: string): string {
-  if (status === "confirmed") {
-    return "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]";
-  }
-  if (status === "unverified") {
-    return "border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]";
-  }
-  return "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)]";
+function recipeStatusTone(status: string): Tone {
+  if (status === "confirmed") return "gain";
+  if (status === "unverified") return "warning";
+  return "neutral";
 }
 
 export const InboxPreviewItem: React.FC<{
@@ -33,6 +30,7 @@ export const InboxPreviewItem: React.FC<{
   previewWithMapping?: InboxImportState["previewWithMapping"];
   previewWithRecipe?: InboxImportState["previewWithRecipe"];
   previewBusy?: boolean;
+  commitBusy?: boolean;
 }> = ({
   item,
   privacy,
@@ -42,6 +40,7 @@ export const InboxPreviewItem: React.FC<{
   previewWithMapping,
   previewWithRecipe,
   previewBusy,
+  commitBusy = false,
 }) => {
   const [mappingOpen, setMappingOpen] = useState(false);
   const prev = item.preview;
@@ -61,47 +60,31 @@ export const InboxPreviewItem: React.FC<{
                       })
                     : [];
   return (
-                        <div className="p-3.5 pt-3 border-t border-[var(--cv-rule)] space-y-3 bg-[var(--cv-surface-raised)]">
+                        <div className="p-3.5 pt-3 border-t border-rule space-y-3 bg-surface-raised">
                           {item.recipeAmbiguous ? (
-                            <div
-                              role="alert"
-                              className="p-3 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2.5"
-                            >
-                              <div className="font-semibold text-[var(--cv-warning)]">
-                                {item.recipeAmbiguous.message}
-                              </div>
-                              <div className="flex flex-wrap gap-2">
-                                {item.recipeAmbiguous.recipes.map((r) => (
-                                  <button
-                                    key={r.id}
-                                    type="button"
-                                    disabled={previewBusy || !previewWithRecipe}
-                                    onClick={() => {
-                                      void previewWithRecipe?.(item.id, r.id)?.catch(() => {});
-                                    }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
-                                  >
-                                    <span>Use {r.name}</span>
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded-[2px] border text-[10px] font-semibold ${recipeStatusBadgeClass(
-                                        r.status
-                                      )}`}
+                            <div role="alert">
+                              <Callout tone="warning" title={item.recipeAmbiguous.message}>
+                                <div className="flex flex-wrap gap-2">
+                                  {item.recipeAmbiguous.recipes.map((r) => (
+                                    <Button
+                                      key={r.id}
+                                      disabled={previewBusy || !previewWithRecipe}
+                                      onClick={() => {
+                                        void previewWithRecipe?.(item.id, r.id)?.catch(() => {});
+                                      }}
                                     >
-                                      {recipeStatusLabel(r.status)}
-                                    </span>
-                                  </button>
-                                ))}
-                                {previewWithMapping &&
-                                  item.recipeAmbiguous.can_match_columns !== false && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setMappingOpen((v) => !v)}
-                                      className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold"
-                                    >
-                                      Match the columns yourself
-                                    </button>
-                                  )}
-                              </div>
+                                      <span>Use {r.name}</span>
+                                      <Badge tone={recipeStatusTone(r.status)}>{recipeStatusLabel(r.status)}</Badge>
+                                    </Button>
+                                  ))}
+                                  {previewWithMapping &&
+                                    item.recipeAmbiguous.can_match_columns !== false && (
+                                      <Button onClick={() => setMappingOpen((v) => !v)}>
+                                        Match the columns yourself
+                                      </Button>
+                                    )}
+                                </div>
+                              </Callout>
                             </div>
                           ) : item.unknownFile ? (
                             <UnknownFileGuidance
@@ -113,32 +96,29 @@ export const InboxPreviewItem: React.FC<{
                               }
                             />
                           ) : item.mappingOffer ? (
-                            <div
-                              role="alert"
-                              className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px] space-y-2"
-                            >
+                            <Callout tone="error">
+                              <div className="space-y-2">
                               <div>{item.error ?? item.mappingOffer.message}</div>
                               {previewWithMapping && item.mappingOffer.can_match_columns !== false && (
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
                                   onClick={() => setMappingOpen((v) => !v)}
-                                  className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold"
                                 >
                                   Match the columns yourself
-                                </button>
+                                </Button>
                               )}
-                            </div>
+                              </div>
+                            </Callout>
                           ) : (
                             item.error && (
-                              <div className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
-                                {item.error}
-                              </div>
+                              <Callout tone="error">{item.error}</Callout>
                             )
                           )}
                           {prev?.transcribed_by_agent && (
                             <div
                               role="status"
-                              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)] font-semibold"
+                              className="p-2.5 rounded-box border border-warning/60 bg-warning-soft text-sm text-warning font-semibold"
                             >
                               Transcribed by an agent — check every row, date, and amount before
                               adding to your ledger.
@@ -147,43 +127,38 @@ export const InboxPreviewItem: React.FC<{
                           {prev?.recipe && (
                             <div
                               role="status"
-                              className={`p-2.5 rounded-[2px] border text-[12px] flex flex-wrap items-center justify-between gap-2 ${
+                              className={`p-2.5 rounded-box border text-sm flex flex-wrap items-center justify-between gap-2 ${
                                 prev.recipe.status === "unverified"
-                                  ? "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)]"
-                                  : "border-[var(--cv-rule)] bg-[var(--cv-surface)]"
+                                  ? "border-warning bg-warning-soft"
+                                  : "border-rule bg-surface"
                               }`}
                             >
                               <div className="space-y-0.5">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span>
                                     Matched recipe:{" "}
-                                    <strong className="text-[var(--cv-ink)]">
+                                    <strong className="text-ink">
                                       {prev.recipe.name}
                                     </strong>
                                   </span>
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded-[2px] border text-[11px] font-semibold ${recipeStatusBadgeClass(
-                                      prev.recipe.status
-                                    )}`}
-                                  >
+                                  <Badge tone={recipeStatusTone(prev.recipe.status)}>
                                     {recipeStatusLabel(prev.recipe.status)}
-                                  </span>
+                                  </Badge>
                                 </div>
                                 {prev.recipe.status === "unverified" && (
-                                  <div className="text-[11px] text-[var(--cv-warning)]">
+                                  <div className="text-xs text-warning">
                                     This user-loaded recipe is unverified. Check every row, date,
                                     and total below before adding to your ledger.
                                   </div>
                                 )}
                               </div>
                               {previewWithMapping && !mappingOpen && (
-                                <button
-                                  type="button"
+                                <Button
+                                  size="sm"
                                   onClick={() => setMappingOpen(true)}
-                                  className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
                                 >
                                   Match the columns yourself
-                                </button>
+                                </Button>
                               )}
                             </div>
                           )}
@@ -192,13 +167,9 @@ export const InboxPreviewItem: React.FC<{
                             previewWithMapping &&
                             !mappingOpen && (
                               <div>
-                                <button
-                                  type="button"
-                                  onClick={() => setMappingOpen(true)}
-                                  className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-                                >
+                                <Button variant="secondary" size="sm" onClick={() => setMappingOpen(true)}>
                                   Change the column matching
-                                </button>
+                                </Button>
                               </div>
                             )}
                           {mappingOpen && previewWithMapping && (
@@ -227,67 +198,54 @@ export const InboxPreviewItem: React.FC<{
                             />
                           )}
                           {item.previewNotice && (
-                            <div
-                              role="status"
-                              className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px]"
-                            >
-                              {item.previewNotice}
+                            <div role="status">
+                              <Callout>{item.previewNotice}</Callout>
                             </div>
                           )}
                           {item.answerNotice && (
-                            <div
-                              role="status"
-                              className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px]"
-                            >
-                              {item.answerNotice}
+                            <div role="status">
+                              <Callout tone="warning">{item.answerNotice}</Callout>
                             </div>
                           )}
                           {item.commitError && (
-                            <div className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]">
-                              {item.commitError}
-                            </div>
+                            <Callout tone="error">{item.commitError}</Callout>
                           )}
                           {prev && prev.warnings.length > 0 && (
-                            <div className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[12px] space-y-1">
-                              <div className="font-semibold flex items-center gap-1.5">
-                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                                <span>
-                                  Parser &amp; reconciliation notices ({prev.warnings.length})
-                                </span>
-                              </div>
-                              <ul className="list-disc pl-5 space-y-0.5">
+                            <Callout
+                              tone="warning"
+                              title={<>Parser &amp; reconciliation notices ({prev.warnings.length})</>}
+                            >
+                              <ul className="list-disc pl-5 space-y-0.5 text-sm">
                                 {prev.warnings.map((w, wi) => (
                                   <li key={wi}>{w}</li>
                                 ))}
                               </ul>
-                            </div>
+                            </Callout>
                           )}
 
                           {prev?.already_imported && (
-                            <div
-                              role="note"
-                              className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1"
-                            >
-                              <div className="font-semibold">This file is already imported.</div>
-                              <p className="text-[var(--cv-ink-muted)] leading-snug">
+                            <div role="note">
+                              <Callout title="This file is already imported.">
+                              <p className="leading-snug">
                                 Importing it again does not bring back rows removed with Remove
                                 holding. To bring them back, undo every import that holds those rows
                                 in Inbox → Import history and import the files again, or enter the
                                 transactions by hand. A holding entered by hand has no import to undo.
                               </p>
+                              </Callout>
                             </div>
                           )}
                           {prev?.reread && (
-                            <div className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-2">
+                            <div className="p-2.5 rounded-box border border-rule bg-surface text-sm space-y-2">
                               <div className="font-semibold">
                                 Read this file again: undo this import, then import the saved file.
                               </div>
                               {prev.reread.unanswered ? (
-                                <div className="text-[var(--cv-warning)]">
+                                <div className="text-warning">
                                   Answer the questions below to see how the units change.
                                 </div>
                               ) : prev.reread.nothing_changes ? (
-                                <div className="font-semibold text-[var(--cv-gain)]">
+                                <div className="font-semibold text-gain">
                                   Nothing changes in your holdings.
                                 </div>
                               ) : prev.reread.holding_changes.length > 0 ? (
@@ -305,7 +263,7 @@ export const InboxPreviewItem: React.FC<{
                                         <tr key={`${c.person}-${c.account}-${c.name}-${idx}`}>
                                           <td className="whitespace-normal">
                                             <div className="font-semibold">{c.name}</div>
-                                            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                                            <div className="text-xs text-ink-muted">
                                               {c.person} · {c.account}
                                             </div>
                                           </td>
@@ -317,11 +275,11 @@ export const InboxPreviewItem: React.FC<{
                                   </table>
                                 </div>
                               ) : (
-                                <div className="text-[var(--cv-ink-muted)]">
+                                <div className="text-ink-muted">
                                   Units before and after are the same for every holding; rows or statement balances change.
                                 </div>
                               )}
-                              <p className="text-[var(--cv-ink-muted)]">
+                              <p className="text-ink-muted">
                                 The notices and the list of rows compare the file with your data
                                 without this import, so rows you already have can show as new.
                               </p>
@@ -334,84 +292,70 @@ export const InboxPreviewItem: React.FC<{
                                     {prev.reread.undo_decisions.map((d, idx) => (
                                       <li key={`${d.import_file_id}-${idx}`}>
                                         {maskPanText(d.what_was_done)}{" "}
-                                        <span className="text-[var(--cv-ink-muted)]">{maskPanText(d.if_wrong)}</span>
+                                        <span className="text-ink-muted">{maskPanText(d.if_wrong)}</span>
                                       </li>
                                     ))}
                                   </ul>
                                 </div>
                               )}
                               {prev.reread.lost_edits.length > 0 && (
-                                <div className="p-2 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] space-y-1">
-                                  <div className="font-semibold">
-                                    These changes you made by hand will be lost:
-                                  </div>
+                                <Callout tone="warning" title="These changes you made by hand will be lost:">
                                   <ul className="list-disc pl-5 space-y-0.5">
                                     {prev.reread.lost_edits.map((edit, idx) => (
                                       <li key={idx}>{edit.message}</li>
                                     ))}
                                   </ul>
-                                </div>
+                                </Callout>
                               )}
                             </div>
                           )}
 
                           {prev && (
                             <div className="space-y-2">
-                              <div className="flex max-w-full flex-wrap items-center gap-0.5 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface)] p-0.5 text-[11px]">
-                                {(
-                                  [
-                                    ["all", `All (${prev.diff_events.length})`],
-                                    ["new", `+ New (${prev.new_count})`],
-                                    ...(prev.settles_count > 0
-                                      ? ([["settles", `≈ Settles (${prev.settles_count})`]] as const)
-                                      : []),
-                                    ...(prev.question_count > 0
-                                      ? ([["question", `? Questions (${prev.question_count})`]] as const)
-                                      : []),
-                                    ...((prev.skipped_before_count ?? 0) > 0
-                                      ? ([
-                                          [
-                                            "skipped_before",
-                                            `↺ Skipped before (${prev.skipped_before_count ?? 0})`,
-                                          ],
-                                        ] as const)
-                                      : []),
-                                    ["conflict", `! Conflicts (${prev.conflict_count})`],
-                                    ["duplicate", `= Duplicates (${prev.duplicate_count})`],
-                                  ] as const
-                                ).map(([fid, flbl]) => (
-                                  <button
-                                    key={fid}
-                                    type="button"
-                                    onClick={() =>
-                                      setDiffFilter((p) => ({ ...p, [item.id]: fid }))
-                                    }
-                                    className={`inline-flex items-center justify-center whitespace-nowrap min-h-6 px-2 py-0.5 rounded-[2px] ${
-                                      activeDiffFilter === fid
-                                        ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                                        : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-                                    }`}
-                                  >
-                                    {flbl}
-                                  </button>
-                                ))}
-                              </div>
+                              <SegmentedControl<DiffFilter>
+                                label="Show rows"
+                                size="sm"
+                                value={activeDiffFilter}
+                                onValueChange={(fid) =>
+                                  setDiffFilter((p) => ({ ...p, [item.id]: fid }))
+                                }
+                                items={[
+                                  { value: "all", label: `All (${prev.diff_events.length})` },
+                                  { value: "new", label: `+ New (${prev.new_count})` },
+                                  ...(prev.settles_count > 0
+                                    ? [{ value: "settles" as const, label: `≈ Settles (${prev.settles_count})` }]
+                                    : []),
+                                  ...(prev.question_count > 0
+                                    ? [{ value: "question" as const, label: `? Questions (${prev.question_count})` }]
+                                    : []),
+                                  ...((prev.skipped_before_count ?? 0) > 0
+                                    ? [
+                                        {
+                                          value: "skipped_before" as const,
+                                          label: `↺ Skipped before (${prev.skipped_before_count ?? 0})`,
+                                        },
+                                      ]
+                                    : []),
+                                  { value: "conflict", label: `! Conflicts (${prev.conflict_count})` },
+                                  { value: "duplicate", label: `= Duplicates (${prev.duplicate_count})` },
+                                ]}
+                              />
 
                               {(prev.depository_groups ?? []).map((g) => (
                                 <div
                                   key={g.group_key}
-                                  className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] space-y-1.5"
+                                  className="p-2.5 rounded-box border border-rule bg-surface text-sm space-y-1.5"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
                                       <span className="font-semibold">{g.instrument_name}</span>
                                       {g.pan && (
-                                        <span className="ml-1.5 font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                                        <span className="ml-1.5 font-mono-code text-xs text-ink-muted">
                                           {maskPan(g.pan)}
                                         </span>
                                       )}
                                     </div>
-                                    <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                                    <div className="text-xs text-ink-muted">
                                       Add: {Number(g.add_units) > 0 ? "+" : ""}
                                       {g.add_units} units · Skip: {Number(g.skip_units) > 0 ? "+" : ""}
                                       {g.skip_units} units
@@ -419,38 +363,47 @@ export const InboxPreviewItem: React.FC<{
                                   </div>
                                   {g.needs_answer ? (
                                     <>
-                                      <div className="text-[var(--cv-warning)]">{g.reason}</div>
-                                      <select
-                                        aria-label={`Depository answer for ${g.instrument_name} ${g.pan ? maskPan(g.pan) : ""}`}
+                                      <div className="text-warning">{g.reason}</div>
+                                      <Select
+                                        label={`Depository answer for ${g.instrument_name} ${g.pan ? maskPan(g.pan) : ""}`}
+                                        size="sm"
+                                        disabled={commitBusy}
                                         value={item.depositoryAnswers[g.group_key] || ""}
-                                        onChange={(e) =>
+                                        onValueChange={(value) =>
                                           setAnswers(item.id, {
-                                            depositoryAnswers: { [g.group_key]: e.target.value },
+                                            depositoryAnswers: { [g.group_key]: value },
                                           })
                                         }
-                                        className="min-h-6 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-surface-raised)] text-[11px] text-[var(--cv-ink)]"
-                                      >
-                                        <option value="">Choose…</option>
-                                        <option value="add">
-                                          {g.question_kind === "bonus"
-                                            ? "Add as bonus (cost ₹0)"
-                                            : g.question_kind === "credit"
-                                            ? "Add as transfer in (cost unknown)"
-                                            : g.question_kind === "market_sale"
-                                            ? "Add as a sale (price unknown)"
-                                            : "Add as transfer out"}
-                                          {g.suggested_answer === "add" ? " (suggested)" : ""}
-                                        </option>
-                                        <option value="skip">
-                                          {g.question_kind === "credit" || g.question_kind === "bonus"
-                                            ? "Skip (already counted)"
-                                            : "Skip (leave the units)"}
-                                          {g.suggested_answer === "skip" ? " (suggested)" : ""}
-                                        </option>
-                                      </select>
+                                        className="max-w-80"
+                                        options={[
+                                          { value: "", label: "Choose…" },
+                                          {
+                                            value: "add",
+                                            label: `${
+                                              g.question_kind === "bonus"
+                                                ? "Add as bonus (cost ₹0)"
+                                                : g.question_kind === "credit"
+                                                ? g.add_keeps_cost
+                                                  ? "Add as transfer in (keeps its recorded cost)"
+                                                  : "Add as transfer in (cost unknown)"
+                                                : g.question_kind === "market_sale"
+                                                ? "Add as a sale (price unknown)"
+                                                : "Add as transfer out"
+                                            }${g.suggested_answer === "add" ? " (suggested)" : ""}`,
+                                          },
+                                          {
+                                            value: "skip",
+                                            label: `${
+                                              g.question_kind === "credit" || g.question_kind === "bonus"
+                                                ? "Skip (already counted)"
+                                                : "Skip (leave the units)"
+                                            }${g.suggested_answer === "skip" ? " (suggested)" : ""}`,
+                                          },
+                                        ]}
+                                      />
                                     </>
                                   ) : (
-                                    <div className="text-[var(--cv-ink-muted)]">
+                                    <div className="text-ink-muted">
                                       {g.reason
                                         ? g.reason
                                         : g.has_broker_trades
@@ -462,13 +415,16 @@ export const InboxPreviewItem: React.FC<{
                               ))}
 
                               {(prev.settled_depository ?? []).length > 0 && (
-                                <div className="p-2.5 rounded-[2px] border border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[12px] space-y-1">
-                                  <div className="font-semibold text-[var(--cv-accent)]">
-                                    Settles {(prev.settled_depository ?? []).length} depository row
-                                    {(prev.settled_depository ?? []).length === 1 ? "" : "s"} already in your
-                                    ledger
-                                  </div>
-                                  <p className="text-[var(--cv-ink-muted)]">
+                                <Callout
+                                  title={
+                                    <>
+                                      Settles {(prev.settled_depository ?? []).length} depository row
+                                      {(prev.settled_depository ?? []).length === 1 ? "" : "s"} already in your
+                                      ledger
+                                    </>
+                                  }
+                                >
+                                  <p>
                                     These trades are the shares your depository statement credited or
                                     debited. The units stay counted once, with the cost and date from
                                     these trades. Undoing this import brings the depository rows back.
@@ -486,10 +442,10 @@ export const InboxPreviewItem: React.FC<{
                                       </li>
                                     ))}
                                   </ul>
-                                </div>
+                                </Callout>
                               )}
 
-                              <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto max-h-[340px]" tabIndex={0}>
+                              <div className="border border-rule rounded-box overflow-x-auto max-h-85" tabIndex={0}>
                                 <table className="cv-ledger-table">
                                   <thead>
                                     <tr>
@@ -513,22 +469,22 @@ export const InboxPreviewItem: React.FC<{
                                       return (
                                         <tr key={rowIdx}>
                                           <td>
-                                            <span
-                                              className={`px-1.5 py-0.5 text-[11px] rounded-[2px] border font-semibold whitespace-nowrap ${
+                                            <Badge
+                                              tone={
                                                 alreadyCounted
-                                                  ? "border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
+                                                  ? "neutral"
                                                   : d.status === "new"
-                                                  ? "border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
+                                                  ? "gain"
                                                   : d.status === "settles"
-                                                  ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)]"
+                                                  ? "accent"
                                                   : d.status === "conflict" ||
                                                       d.status === "question" ||
                                                       d.status === "problem"
                                                   ? d.skipped_before
-                                                    ? "border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-[var(--cv-ink)]"
-                                                    : "border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
-                                                  : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
-                                              }`}
+                                                    ? "neutral"
+                                                    : "warning"
+                                                  : "neutral"
+                                              }
                                             >
                                               {alreadyCounted
                                                 ? "Already counted"
@@ -545,55 +501,63 @@ export const InboxPreviewItem: React.FC<{
                                                   ? "Skipped before"
                                                   : "! Conflict"
                                                 : "= Duplicate"}
-                                            </span>
+                                            </Badge>
                                           </td>
-                                          <td className="font-mono-code text-[12px] whitespace-nowrap">
+                                          <td className="font-mono-figure text-sm whitespace-nowrap">
                                             {d.trade_date}
                                           </td>
                                           <td>{d.event_type}</td>
                                           <td className="font-semibold">
                                             {d.instrument_name}
                                             {d.fd_reference_masked && !privacy && (
-                                              <div className="text-[var(--cv-ink-muted)]">FD {d.fd_reference_masked}</div>
+                                              <div className="text-ink-muted">FD {d.fd_reference_masked}</div>
                                             )}
                                           </td>
-                                          <td className="text-[12px] text-[var(--cv-ink-muted)]">
+                                          <td className="text-sm text-ink-muted">
                                             {d.account_label}
                                           </td>
                                           <td className="num">{Number(d.quantity).toFixed(4)}</td>
                                           <td className="num">
                                             {alreadyCounted ? (
-                                              <span className="text-[var(--cv-ink-muted)]">—</span>
+                                              <span className="text-ink-muted">—</span>
                                             ) : (
                                               <Money value={d.amount} privacy={privacy} decimals={2} />
                                             )}
                                           </td>
-                                          <td className="text-[12px] text-[var(--cv-ink-muted)]">
+                                          <td className="text-sm text-ink-muted">
                                             <div>{privacy ? maskInrText(d.reason) : d.reason}</div>
                                             {d.status === "conflict" && (
-                                              <select
-                                                aria-label={`Conflict resolution for row ${rowIdx}`}
-                                                value={item.conflictResolutions[rowIdx] || "skip"}
-                                                onChange={(e) =>
-                                                  setAnswers(item.id, {
-                                                    conflictResolutions: { [rowIdx]: e.target.value },
-                                                  })
-                                                }
-                                                className="mt-1 min-h-6 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-surface)] text-[11px] text-[var(--cv-ink)]"
-                                              >
-                                                <option value="skip">
-                                                  {d.skipped_before
-                                                    ? "Skip again (keep existing)"
-                                                    : "Skip (keep existing)"}
-                                                </option>
-                                                <option value="keep_both">Keep both</option>
-                                                {d.conflicting_event_id !== null &&
-                                                  d.conflicting_event_id !== undefined && (
-                                                    <option value="replace_existing">
-                                                      Replace existing (#{d.conflicting_event_id})
-                                                    </option>
-                                                  )}
-                                              </select>
+                                              <div className="mt-1">
+                                                <Select
+                                                  label={`Conflict resolution for row ${rowIdx}`}
+                                                  size="sm"
+                                                  disabled={commitBusy}
+                                                  value={item.conflictResolutions[rowIdx] || "skip"}
+                                                  onValueChange={(value) =>
+                                                    setAnswers(item.id, {
+                                                      conflictResolutions: { [rowIdx]: value },
+                                                    })
+                                                  }
+                                                  options={[
+                                                    {
+                                                      value: "skip",
+                                                      label: d.skipped_before
+                                                        ? "Skip again (keep existing)"
+                                                        : "Skip (keep existing)",
+                                                    },
+                                                    { value: "keep_both", label: "Keep both" },
+                                                    ...(d.conflicting_event_id !== null &&
+                                                    d.conflicting_event_id !== undefined
+                                                      ? [
+                                                          {
+                                                            value: "replace_existing",
+                                                            label: `Replace existing (#${d.conflicting_event_id})`,
+                                                          },
+                                                        ]
+                                                      : []),
+                                                  ]}
+                                                />
+                                              </div>
                                             )}
 
                                           </td>

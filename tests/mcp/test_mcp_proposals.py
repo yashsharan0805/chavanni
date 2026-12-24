@@ -23,6 +23,7 @@ from chavanni.core.settings import (
     list_mcp_tokens,
     pause_mcp_token,
     resume_mcp_token,
+    revoke_mcp_token,
 )
 from chavanni.mcp import server as mcp_server_mod
 from chavanni.mcp.server import build_standalone_http_app, create_mcp_server
@@ -273,7 +274,7 @@ def test_5mib_statement_over_mounted_and_standalone_http_including_chunked(tmp_p
         assert _rpc_tool_payload(resp2)["deduplicated"] is True
 
 
-def test_restore_auto_pauses_write_tokens_only_and_sample_mode_refuses_token_writes(
+def test_restore_pauses_every_token_and_sample_mode_refuses_token_writes(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     cfg = _setup_world(tmp_path)
@@ -284,21 +285,23 @@ def test_restore_auto_pauses_write_tokens_only_and_sample_mode_refuses_token_wri
         ai_id, _, raw_ai = create_mcp_token(conn, "AI", preset="ai_agent")
         backup_db = tmp_path / "backup.db"
         write_checked_backup(conn, backup_db)
+        # Revoked after the backup, so the backup still has it as active.
+        assert revoke_mcp_token(conn, ro_id)
     finally:
         conn.close()
 
-    # 1) Plain SQLite restore_database auto-pauses submit/propose tokens, keeps read-only active
+    # 1) Plain SQLite restore_database
     restore_database(cfg, backup_db)
     conn2 = connect_rw(cfg.db_path)
     try:
         by_id = {t["id"]: t for t in list_mcp_tokens(conn2)}
-        assert by_id[ro_id]["paused_at"] is None
+        assert by_id[ro_id]["paused_at"] is not None
         assert by_id[sub_id]["paused_at"] is not None
         assert by_id[ai_id]["paused_at"] is not None
     finally:
         conn2.close()
 
-    # 2) Atomic bundle restore_bundle_atomically also auto-pauses submit/propose tokens
+    # 2) Atomic bundle restore_bundle_atomically
     bundle_dir = tmp_path / "bundle"
     bundle_dir.mkdir()
     (bundle_dir / "chavanni.db").write_bytes(backup_db.read_bytes())
@@ -310,7 +313,7 @@ def test_restore_auto_pauses_write_tokens_only_and_sample_mode_refuses_token_wri
     conn3 = connect_rw(cfg.db_path)
     try:
         by_id2 = {t["id"]: t for t in list_mcp_tokens(conn3)}
-        assert by_id2[ro_id]["paused_at"] is None
+        assert by_id2[ro_id]["paused_at"] is not None
         assert by_id2[sub_id]["paused_at"] is not None
         assert by_id2[ai_id]["paused_at"] is not None
     finally:

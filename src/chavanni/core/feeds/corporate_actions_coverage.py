@@ -30,7 +30,7 @@ def corporate_action_coverage(
     from chavanni.core.settings import get_app_settings
 
     settings = get_app_settings(conn)
-    sync_enabled = settings.get("sched_sync_corporate_actions_enabled", "false") == "true"
+    sync_enabled = settings.get("sched_sync_corporate_actions_enabled", "true") == "true"
     proposer_enabled = settings.get("builtin_ca_proposer_enabled", "true") == "true"
 
     nse_official_count = 0

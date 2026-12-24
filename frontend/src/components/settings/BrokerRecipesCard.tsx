@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Trash2, Upload } from "lucide-react";
+import { Trash2, Upload } from "../ui/icons";
 import { apiJson } from "../../lib/api";
 import type { BrokerRecipeDto } from "../../lib/inbox";
 import { ToggleSwitch } from "../common/ToggleSwitch";
+import { Badge, Button, Card } from "../ui";
+import type { Tone } from "../ui";
 
 function statusLabel(status: string): string {
   if (status === "confirmed") return "Confirmed";
@@ -10,14 +12,10 @@ function statusLabel(status: string): string {
   return "Unverified";
 }
 
-function statusBadgeClass(status: string): string {
-  if (status === "confirmed") {
-    return "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]";
-  }
-  if (status === "unverified") {
-    return "border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]";
-  }
-  return "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)]";
+function statusTone(status: string): Tone {
+  if (status === "confirmed") return "gain";
+  if (status === "unverified") return "warning";
+  return "neutral";
 }
 
 /** Bundled and user-loaded broker recipes (issue #211). */
@@ -113,15 +111,23 @@ export const BrokerRecipesCard: React.FC<{ onMessage?: (message: string) => void
   };
 
   return (
-    <div className="cv-card p-5 space-y-3">
+    <Card className="p-5 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-semibold">Broker Recipes</h2>
-          <p className="text-[12px] text-[var(--cv-ink-muted)] mt-0.5">
+          <h2 className="text-md font-semibold">Broker Recipes</h2>
+          <p className="text-sm text-ink-muted mt-0.5">
             Exact-column recipes let supported broker CSV and Excel exports import directly in
             the Inbox. Your own saved column mappings always take priority. User-loaded{" "}
             <span className="font-mono-code">.toml</span> recipes are marked{" "}
-            <strong>Unverified</strong> — always check the preview carefully.
+            <strong>Unverified</strong> — always check the preview carefully.{" "}
+            <a
+              href="https://github.com/shantanugoel/chavanni/blob/main/docs/extending/recipes.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline text-accent"
+            >
+              How to build a recipe
+            </a>
           </p>
         </div>
         <div>
@@ -138,25 +144,23 @@ export const BrokerRecipesCard: React.FC<{ onMessage?: (message: string) => void
               e.target.value = "";
             }}
           />
-          <button
-            type="button"
+          <Button
+            icon={<Upload />}
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50"
           >
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{uploading ? "Loading…" : "Load .toml recipe"}</span>
-          </button>
+            {uploading ? "Loading…" : "Load .toml recipe"}
+          </Button>
         </div>
       </div>
 
       {error && (
-        <div role="alert" className="text-[12px] text-[var(--cv-error)]">
+        <div role="alert" className="text-sm text-error">
           {error}
         </div>
       )}
 
-      <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto">
+      <div className="border border-rule rounded-box overflow-x-auto">
         <table className="cv-ledger-table">
           <thead>
             <tr>
@@ -170,13 +174,13 @@ export const BrokerRecipesCard: React.FC<{ onMessage?: (message: string) => void
           <tbody>
             {!loaded ? (
               <tr>
-                <td colSpan={5} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                <td colSpan={5} className="text-center py-4 text-ink-muted">
                   Loading broker recipes…
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={5} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                <td colSpan={5} className="text-center py-4 text-ink-muted">
                   No broker recipes available.
                 </td>
               </tr>
@@ -184,26 +188,22 @@ export const BrokerRecipesCard: React.FC<{ onMessage?: (message: string) => void
               items.map((recipe) => (
                 <tr key={recipe.id}>
                   <td className="whitespace-normal">
-                    <div className="font-semibold text-[13px]">{recipe.name}</div>
+                    <div className="font-semibold text-base">{recipe.name}</div>
                     {recipe.download_hint && (
-                      <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                      <div className="text-xs text-ink-muted">
                         {recipe.download_hint}
                       </div>
                     )}
-                    <div className="text-[11px] font-mono-code text-[var(--cv-ink-muted)] mt-0.5">
+                    <div className="text-xs font-mono-code text-ink-muted mt-0.5">
                       {recipe.id} · {recipe.source === "bundled" ? "Bundled" : "User-loaded"}
                     </div>
                   </td>
                   <td>
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded-[2px] border text-[11px] font-semibold ${statusBadgeClass(
-                        recipe.status
-                      )}`}
-                    >
+                    <Badge tone={statusTone(recipe.status)}>
                       {statusLabel(recipe.status)}
-                    </span>
+                    </Badge>
                   </td>
-                  <td className="text-[12px]">
+                  <td className="text-sm">
                     {recipe.file_kind.toUpperCase()} ·{" "}
                     {recipe.kind === "mutual_fund" ? "Mutual funds" : "Shares / ETFs"}
                   </td>
@@ -217,18 +217,18 @@ export const BrokerRecipesCard: React.FC<{ onMessage?: (message: string) => void
                   </td>
                   <td>
                     {recipe.source === "user" ? (
-                      <button
-                        type="button"
+                      <Button
+                        variant="danger-quiet"
+                        size="sm"
+                        icon={<Trash2 />}
                         disabled={busyIds.has(recipe.id)}
                         onClick={() => void removeRecipe(recipe)}
                         aria-label={`Remove ${recipe.name}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-error)] disabled:opacity-50"
                       >
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                        <span>{busyIds.has(recipe.id) ? "Removing…" : "Remove"}</span>
-                      </button>
+                        {busyIds.has(recipe.id) ? "Removing…" : "Remove"}
+                      </Button>
                     ) : (
-                      <span className="text-[11px] text-[var(--cv-ink-muted)]">Bundled</span>
+                      <span className="text-xs text-ink-muted">Bundled</span>
                     )}
                   </td>
                 </tr>
@@ -237,6 +237,6 @@ export const BrokerRecipesCard: React.FC<{ onMessage?: (message: string) => void
           </tbody>
         </table>
       </div>
-    </div>
+    </Card>
   );
 };

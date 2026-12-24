@@ -204,23 +204,31 @@ def seed_demo_data(conn: sqlite3.Connection) -> dict[str, int]:
         mf_keys = {"PPFAS", "HDFC_MID", "UTI_NIFTY", "ICICI_BAL", "MIRAE_LARGE", "KOTAK_ELSS", "AXIS_SMALL", "HDFC_LIQ"}
         nps_keys = {"NPS_E1", "NPS_C1", "NPS_E2"}
 
-        for m_idx in range(38):
-            d = start_month + timedelta(days=m_idx * 30)
-            if d > today:
-                d = today
-            progress = Decimal(min(m_idx, 37)) / Decimal(37)
-            for key, cur_px in latest_px.items():
+        def monthly_price(key: str, m_idx: int) -> Decimal:
+            if m_idx == 37:
+                return latest_px[key]
+            progress = Decimal(m_idx) / Decimal(37)
+            start_fac_s, phase = curve_profile.get(key, ("0.72", 0))
+            start_fac = Decimal(start_fac_s)
+            if key == "HDFC_LIQ":
+                wave = Decimal("1")
+            else:
+                wave = Decimal("1") + Decimal(str((((m_idx + phase) % 6) - 2.5) * 0.011))
+            return (latest_px[key] * (start_fac + (Decimal("1") - start_fac) * progress) * wave).quantize(
+                Decimal("0.01")
+            )
+
+        # A price every 10 days, on a straight line between the monthly ones, so
+        # time-weighted returns never have to use one that is weeks old.
+        for step in range(37 * 3 + 1):
+            m_idx, third = divmod(step, 3)
+            d = min(start_month + timedelta(days=step * 10), today)
+            for key in latest_px:
                 if key in ("EPF", "PPF"):
                     continue
-                start_fac_s, phase = curve_profile.get(key, ("0.72", 0))
-                start_fac = Decimal(start_fac_s)
-                if key == "HDFC_LIQ":
-                    wave = Decimal("1")
-                else:
-                    wave = Decimal("1") + Decimal(str((((m_idx + phase) % 6) - 2.5) * 0.011))
-                px = (cur_px * (start_fac + (Decimal("1") - start_fac) * progress) * wave).quantize(Decimal("0.01"))
-                if m_idx == 37:
-                    px = cur_px
+                px = monthly_price(key, m_idx)
+                if third:
+                    px += ((monthly_price(key, m_idx + 1) - px) * third / 3).quantize(Decimal("0.01"))
                 prev = (px * Decimal("0.994")).quantize(Decimal("0.01"))
                 src = (
                     "protean_nps_nav"

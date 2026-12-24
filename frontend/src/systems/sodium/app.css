@@ -1,0 +1,141 @@
+/*
+ * Sodium on the parts of the app that aren't components: our colour roles, page titles, the ledger
+ * tables, the navigation. Every value is one of Sodium's own tokens or recipes.
+ */
+:is(html, div).sodium[data-look] {
+  --cv-surface: var(--page);
+  --cv-rail: var(--panel);
+  --cv-surface-raised: var(--page);
+  --cv-surface-sunken: var(--panel);
+  --cv-surface-hover: var(--hover);
+  --cv-surface-track: var(--well);
+  --cv-ink: var(--text-1);
+  --cv-ink-muted: var(--text-2);
+  --cv-rule: var(--line-faint);
+  --cv-rule-strong: var(--line);
+  --cv-rule-control: var(--line-control);
+  --cv-rule-button: var(--line);
+  --cv-accent: var(--accent-text);
+  --cv-accent-hover: var(--accent-text);
+  --cv-accent-ink: var(--page);
+  --cv-accent-soft: var(--selected);
+  --cv-indicator: var(--accent-edge);
+  --cv-focus: var(--focus);
+  --cv-highlight: var(--accent-text);
+  --cv-highlight-soft: var(--selected);
+  --cv-gain: var(--ok-text);
+  --cv-gain-soft: var(--ok-tint);
+  --cv-loss: var(--fail-text);
+  --cv-loss-soft: var(--fail-tint);
+  --cv-warning: var(--warn-text);
+  --cv-warning-soft: var(--warn-tint);
+  --cv-error: var(--fail-text);
+  --cv-error-soft: var(--fail-tint);
+  --cv-scrim: var(--scrim);
+  --cv-font-text: var(--font-sans);
+  --cv-font-display: var(--font-sans);
+  --cv-font-label: var(--font-sans);
+  --cv-font-control: var(--font-sans);
+  --cv-font-code: var(--font-mono);
+  --cv-weight-strong: 400;
+  --cv-weight-display: 400;
+  --cv-tracking-display: var(--tracking-heading);
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-text-2xs: 12px;
+  --cv-text-xs: 13px;
+  --cv-text-sm: 14px;
+  --cv-text-base: 14px;
+  --radius-full: 0px;
+  --cv-radius-card: 0px;
+  --cv-radius-box: 0px;
+  --cv-radius-popup: 0px;
+  --cv-radius-item: 0px;
+  --cv-radius-badge: 0px;
+  --cv-radius-control: 0px;
+  --cv-radius-field: 0px;
+  --cv-radius-track: 0px;
+  --cv-shadow-card: none;
+  --cv-shadow-raised: none;
+}
+
+.sodium {
+  /* Mono is for what a person copies; figures are the text face with even-width digits. */
+  .font-mono-figure { font-family: inherit; }
+  .font-mono-code { font-size: max(11px, 1em * var(--mono-scale)); }
+  .font-mono-code.text-2xs { font-size: max(11px, var(--cv-text-2xs) * var(--mono-scale)); }
+  .font-mono-code.text-xs { font-size: max(11px, var(--cv-text-xs) * var(--mono-scale)); }
+  .font-mono-code.text-sm { font-size: max(11px, var(--cv-text-sm) * var(--mono-scale)); }
+  .font-mono-code.text-base { font-size: max(11px, var(--cv-text-base) * var(--mono-scale)); }
+
+  /* Inter at its display cut, which is what the system's face is. */
+  font-variation-settings: "opsz" 32;
+
+  main h1 { font: var(--type-title); letter-spacing: var(--tracking-title); }
+  main h2 { font: var(--type-heading-sm); letter-spacing: var(--tracking-heading); }
+  main h3 { font: var(--type-body-sm); letter-spacing: 0; }
+  main [data-card] :is(h2, h3) { font: var(--type-code); letter-spacing: 0; }
+  .cv-eyebrow, .font-label { font: var(--type-caption); letter-spacing: 0; text-transform: none; }
+  .cv-stats .font-label { font: var(--type-micro); letter-spacing: var(--tracking-label-sm); text-transform: uppercase; }
+
+  .cv-kbd {
+    @apply inline-flex min-h-5 min-w-5 w-fit items-center justify-center border border-line bg-well px-1 type-code-sm text-text-2;
+    height: auto;
+  }
+
+  .cv-ledger-table { @apply w-full border-separate border-spacing-0 text-start type-body-sm text-text-1; }
+  .cv-ledger-table :is(th, td) { border-width: 0; }
+  .cv-ledger-table thead th { @apply h-(--row-sm) border-b border-line bg-page ps-3 first:ps-inset pe-0 last:pe-inset py-0 text-start align-middle type-label-sm whitespace-nowrap text-text-3; }
+  .cv-ledger-table td { @apply h-(--row) ps-3 first:ps-inset pe-0 last:pe-inset py-1 align-middle text-text-1; }
+  .cv-ledger-table td.text-ink-muted { color: var(--cv-ink-muted); }
+  .cv-ledger-table td.text-gain { color: var(--cv-gain); }
+  .cv-ledger-table td.text-loss { color: var(--cv-loss); }
+  .cv-ledger-table tbody tr:not(:last-child) > td { @apply border-b border-line-faint; }
+  .cv-ledger-table tfoot td { @apply border-t border-line bg-panel; }
+  .cv-ledger-table :is(th, td).num { text-align: end; }
+  .cv-ledger-table td.num { @apply type-code; }
+  /* A sentence in a number column is words, not a figure. */
+  .cv-ledger-table td.num .text-warning { font-family: var(--font-sans); letter-spacing: 0; }
+  /* A phone has room for three columns only when their gutters are small. */
+  @media (max-width: 639px) {
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td) { padding-inline: 4px; }
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td):first-child { padding-inline-start: 6px; }
+    .cv-ledger-table.cv-ledger-table-compact :is(th, td):last-child { padding-inline-end: 6px; }
+    .cv-ledger-table.cv-ledger-table-compact [data-slot="tag"] { padding-inline: 3px; gap: 3px; }
+    /* Even-width sans figures: the mono ones are too wide for three columns here. */
+    .cv-ledger-table.cv-ledger-table-compact td.num { font-family: var(--font-sans); font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  }
+  .cv-ledger-table tbody tr:hover, .cv-ledger-table tbody tr:hover .cv-sticky-col { @apply bg-hover; }
+  .cv-ledger-table tbody tr[data-selected="true"], .cv-ledger-table tbody tr[data-selected="true"] .cv-sticky-col { @apply bg-selected; }
+  .cv-ledger-table tbody tr[data-selected="true"] td:first-child, .cv-sticky-col { box-shadow: none; }
+
+  /* Several figures: one box with ruled cells, never a row of equal cards. */
+  .cv-stats { @apply frame gap-px bg-line; overflow: clip; border: 1px solid var(--line); }
+  .cv-stats { --frame-color: var(--line); }
+  .cv-stats > * { @apply rounded-none border-0 bg-page p-inset; display: block; }
+  .cv-stats > [data-card] > div { @apply rounded-none border-0 p-0; }
+  .cv-stats > [data-card]::before { content: none; }
+
+  .cv-hero { border: 0; padding-block: 0; }
+  main .cv-hero h1 { font: var(--type-figure); letter-spacing: var(--tracking-title); }
+
+  .cv-topbar { @apply border-b border-line bg-page; }
+  .cv-rail { @apply border-e border-line bg-panel; }
+  .cv-rail > div:first-child { border: 0; }
+  .cv-wordmark { font: var(--type-heading-sm); letter-spacing: var(--tracking-heading); }
+  .cv-tagline, .cv-nav-index { display: none; }
+  .cv-nav-item { @apply h-(--control) px-inset py-0 type-body-sm text-text-2 hover:bg-hover hover:text-text-1; }
+  .cv-nav-item[aria-current] { @apply bg-selected text-text-1 hover:bg-selected-strong; }
+  .cv-nav-item .cv-nav-label { font: inherit; }
+  .cv-nav-item .cv-nav-icon { display: block; }
+  .cv-nav-mark { display: none; }
+
+  /* The passbook's double rules and heavy lines belong to the passbook. */
+  main .border-ink { border-color: var(--line); }
+  .cv-topbar :is(.border-highlight, [class*="border-highlight"]) { border-width: 0; }
+
+  /* Room for the system's larger controls in the sidebar's foot. */
+  @media (min-width: 1280px) {
+    .cv-rail { width: 232px; }
+  }
+}

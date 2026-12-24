@@ -60,8 +60,8 @@ body:
     attributes:
       label: Did Reconcile match your CAS / depository holdings?
       options:
-        - Yes
-        - No
+        - "Yes"
+        - "No"
         - Not checked
     validations:
       required: true

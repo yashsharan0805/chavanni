@@ -1,0 +1,193 @@
+/*
+ * High contrast: for bright rooms, tired eyes and low vision. Black on white or white on black, edges
+ * you can see on every control, larger small text, no capitals, no shadows to read depth from.
+ *
+ * Text is 7:1 or better on the page, on cards and on its own tint (WCAG AAA). Colour never carries
+ * meaning alone. passbook.css explains the roles.
+ */
+[data-look="contrast"] {
+  --cv-font-text: "Inter", system-ui, -apple-system, sans-serif;
+  --cv-font-display: var(--cv-font-text);
+  --cv-font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --cv-font-label: var(--cv-font-text);
+  --cv-font-control: var(--cv-font-text);
+  --cv-weight-strong: 600;
+  --cv-weight-display: 600;
+  --cv-tracking-display: -0.02em;
+
+  --cv-text-2xs: 12px;
+  --cv-text-xs: 12px;
+
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-control-case: none;
+  --cv-control-tracking: 0em;
+
+  --cv-radius-control: 6px;
+  --cv-radius-field: 6px;
+  --cv-radius-card: 8px;
+  --cv-radius-box: 6px;
+  --cv-radius-popup: 8px;
+  --cv-radius-item: 4px;
+  --cv-radius-track: 6px;
+  --cv-radius-badge: 4px;
+
+  --cv-focus-width: 3px;
+  --cv-total-rule: 2px solid;
+}
+
+[data-look="contrast"] {
+  color-scheme: light;
+
+  --cv-surface: #ffffff;
+  --cv-rail: #ffffff;
+  --cv-surface-raised: #ffffff;
+  --cv-surface-sunken: #f0f0f0;
+  --cv-surface-hover: #e4e4e4;
+  --cv-surface-track: #e4e4e4;
+  --cv-scrim: rgba(0, 0, 0, 0.6);
+
+  --cv-ink: #000000;
+  --cv-ink-muted: #393939;
+
+  --cv-rule: #888888;
+  --cv-rule-strong: #595959;
+  --cv-rule-control: #1a1a1a;
+  --cv-rule-button: #1a1a1a;
+
+  --cv-primary: #013db0;
+  --cv-primary-hover: #012a7a;
+  --cv-primary-edge: #013db0;
+  --cv-primary-ink: #ffffff;
+  --cv-primary-finish: none;
+  --cv-primary-finish-hover: none;
+  --cv-button: #ffffff;
+  --cv-button-hover: #e4e4e4;
+
+  --cv-accent: #013db0;
+  --cv-accent-hover: #012a7a;
+  --cv-accent-ink: #ffffff;
+  --cv-accent-soft: #e3ecff;
+  --cv-indicator: #013db0;
+  --cv-focus: #000000;
+  --cv-check: #013db0;
+  --cv-check-edge: #013db0;
+  --cv-check-ink: #ffffff;
+
+  --cv-highlight: #634103;
+  --cv-highlight-soft: #fff3da;
+  --cv-gain: #05532e;
+  --cv-gain-soft: #e2f5ea;
+  --cv-loss: #950107;
+  --cv-loss-soft: #ffeceb;
+  --cv-loss-ink: #ffffff;
+  --cv-warning: #634103;
+  --cv-warning-ink: #ffffff;
+  --cv-warning-soft: #fff3da;
+  --cv-error: #950107;
+  --cv-error-soft: #ffeceb;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: none;
+  --cv-shadow-raised: 0 0 0 1px #000000;
+  --cv-shadow-overlay: 0 0 0 1px #000000;
+
+  --cv-chart-main: #013db0;
+  --cv-chart-compare: #b53e20;
+  --cv-chart-1: #013db0;
+  --cv-chart-2: #b53e20;
+  --cv-chart-3: #047554;
+  --cv-chart-4: #875f02;
+  --cv-chart-5: #b0377b;
+  --cv-chart-6: #7d4dbe;
+  --cv-chart-area-from: rgba(1, 61, 176, 0.14);
+  --cv-chart-area-to: rgba(1, 61, 176, 0);
+
+  --cv-brand: #000000;
+  --cv-brand-ink: #ffffff;
+  --cv-brand-ink-muted: #e0e0e0;
+  --cv-brand-ink-subtle: #c7c7c7;
+  --cv-brand-line: #ffffff;
+  --cv-brand-icon: #ffd84d;
+  --cv-seal: #000000;
+  --cv-seal-ring: #ffd84d;
+  --cv-seal-ink: #ffffff;
+}
+
+[data-look="contrast"][data-theme="dark"] {
+  color-scheme: dark;
+
+  --cv-surface: #000000;
+  --cv-rail: #000000;
+  --cv-surface-raised: #0c0c0c;
+  --cv-surface-sunken: #1c1c1c;
+  --cv-surface-hover: #2b2b2b;
+  --cv-surface-track: #2b2b2b;
+  --cv-scrim: rgba(0, 0, 0, 0.75);
+
+  --cv-ink: #ffffff;
+  --cv-ink-muted: #d0d0d0;
+
+  --cv-rule: #696969;
+  --cv-rule-strong: #9a9a9a;
+  --cv-rule-control: #d0d0d0;
+  --cv-rule-button: #d0d0d0;
+
+  --cv-primary: #a9c7ff;
+  --cv-primary-hover: #d3e2ff;
+  --cv-primary-edge: #a9c7ff;
+  --cv-primary-ink: #000000;
+  --cv-primary-finish: none;
+  --cv-primary-finish-hover: none;
+  --cv-button: #0c0c0c;
+  --cv-button-hover: #2b2b2b;
+
+  --cv-accent: #a9c7ff;
+  --cv-accent-hover: #d3e2ff;
+  --cv-accent-ink: #000000;
+  --cv-accent-soft: #10254f;
+  --cv-indicator: #a9c7ff;
+  --cv-focus: #ffd84d;
+  --cv-check: #a9c7ff;
+  --cv-check-edge: #a9c7ff;
+  --cv-check-ink: #000000;
+
+  --cv-highlight: #ffd27a;
+  --cv-highlight-soft: #33260a;
+  --cv-gain: #7be0a0;
+  --cv-gain-soft: #0c2e1a;
+  --cv-loss: #ffb0a6;
+  --cv-loss-soft: #431210;
+  --cv-loss-ink: #000000;
+  --cv-warning: #ffd27a;
+  --cv-warning-ink: #000000;
+  --cv-warning-soft: #33260a;
+  --cv-error: #ffb0a6;
+  --cv-error-soft: #431210;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: none;
+  --cv-shadow-raised: 0 0 0 1px #ffffff;
+  --cv-shadow-overlay: 0 0 0 1px #ffffff;
+
+  --cv-chart-main: #89b2fe;
+  --cv-chart-compare: #ffa07a;
+  --cv-chart-1: #89b2fe;
+  --cv-chart-2: #ffa07a;
+  --cv-chart-3: #7ac193;
+  --cv-chart-4: #e0bd6a;
+  --cv-chart-5: #f29cc6;
+  --cv-chart-6: #c3a8f5;
+  --cv-chart-area-from: rgba(137, 178, 254, 0.22);
+  --cv-chart-area-to: rgba(137, 178, 254, 0);
+
+  --cv-brand: #000000;
+  --cv-brand-ink: #ffffff;
+  --cv-brand-ink-muted: #e0e0e0;
+  --cv-brand-ink-subtle: #c7c7c7;
+  --cv-brand-line: #ffffff;
+  --cv-brand-icon: #ffd84d;
+  --cv-seal: #000000;
+  --cv-seal-ring: #ffd84d;
+  --cv-seal-ink: #ffffff;
+}

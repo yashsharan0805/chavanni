@@ -29,7 +29,7 @@ test("Inbox -> Alerts runs rules, configures a rule, saves write-only webhook, a
   await signInWithCreateSession(server, page.context());
   await page.goto(`${server.url}/#inbox?tab=alerts`);
 
-  await expect(page.getByRole("button", { name: /^Alerts/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^Alerts/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Run now" })).toBeVisible();
 
   // 1) Run rules now

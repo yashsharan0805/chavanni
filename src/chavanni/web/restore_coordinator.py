@@ -23,6 +23,7 @@ from chavanni.core.data_mode import DataModeController
 from chavanni.core.db.connect import connect_ro
 from chavanni.core.db.restore import DatabaseAccessLock, DatabaseInUseError, RestoreError
 from chavanni.core.feeds import immediate as import_prices
+from chavanni.core.install_kind import other_process_restore_error
 from chavanni.core.jobs import running_jobs
 from chavanni.core.log_redaction import register_known_prans
 from chavanni.core.scheduler import (
@@ -448,12 +449,7 @@ class RestoreCoordinator:
                 result = restore_fn(_post_stage_hook, self._db_lock)
             except DatabaseInUseError as exc:
                 raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "Cannot restore while another Chavanni process (such as a separate "
-                        "Docker scheduler container or CLI command) is using the database. "
-                        "Stop the other process and try again, or use `chavanni restore`."
-                    ),
+                    status_code=409, detail=other_process_restore_error()
                 ) from exc
             except RestoreError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc

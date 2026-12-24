@@ -1,4 +1,4 @@
-import { Download } from "lucide-react";
+import { Download } from "../components/ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../api/schema";
 import { InfoTip } from "../components/common/InfoTip";
@@ -10,6 +10,7 @@ import { TaxHarvestTab } from "../components/tax/TaxHarvestTab";
 import { TaxIncomeView } from "../components/tax/TaxIncomeView";
 import { TaxPanPicker } from "../components/tax/TaxPanPicker";
 import { TaxRealizedTab } from "../components/tax/TaxRealizedTab";
+import { Badge, buttonClass, Callout, Card, Select, Tabs } from "../components/ui";
 import type { EventEditPayload } from "../lib/eventEdit";
 import { maskPanText, panById } from "../lib/pan";
 import { qualityBrief } from "../lib/quality";
@@ -29,12 +30,10 @@ const ExemptionOrderStatus: React.FC<{
   return (
     <div
       data-testid={`exemption-order-${place}`}
-      className="text-[11px] text-[var(--cv-warning)] flex flex-wrap items-center gap-1.5"
+      className="text-xs text-warning flex flex-wrap items-center gap-1.5"
     >
       <span>{label}</span>
-      <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
-        Not verified
-      </span>
+      <Badge tone="warning">Not verified</Badge>
       <InfoTip
         label="Exemption-order reading"
         explanation={gains.exemption_order_note}
@@ -127,10 +126,10 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       : !!gains && gains.rows_filter !== "all";
   const barTone =
     pctUsed >= 100
-      ? "bg-[var(--cv-loss)]"
+      ? "bg-loss"
       : pctUsed >= 80
-      ? "bg-[var(--cv-warning)]"
-      : "bg-[var(--cv-accent)]";
+      ? "bg-warning"
+      : "bg-indicator";
 
   const handleDownloadPack = async (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -184,32 +183,28 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       {/* Unified Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-[20px] font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight">
             {tab === "income" ? "Dividends & Interest Income" : "Tax & Schedule 112A"}
           </h1>
-          <span className="inline-flex items-center gap-1.5 text-[12px] px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]">
+          <span className="inline-flex items-center gap-1.5 text-sm px-2 py-0.5 rounded-box border border-rule bg-surface-raised">
             {scopedPan ? (
               <>
                 <span className="font-semibold">{maskPanText(scopedPan.label)}</span>
-                <span className="text-[var(--cv-ink-muted)]">PAN</span>
+                <span className="text-ink-muted">PAN</span>
                 <PanText pan={scopedPan.pan} privacy={privacy} />
               </>
             ) : (
-              <span className="font-mono-code">Family Scope</span>
+              <span className="font-mono-figure">Family Scope</span>
             )}
           </span>
-          <select
-            aria-label="Financial Year"
-            value={selectedFy}
-            onChange={(e) => onSelectFy(e.target.value)}
-            className="text-[13px] px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
-          >
-            {availableFys.map((fy) => (
-              <option key={fy} value={fy}>
-                FY {fy} (Apr–Mar)
-              </option>
-            ))}
-          </select>
+          <div className="w-52">
+            <Select
+              label="Financial Year"
+              value={selectedFy}
+              onValueChange={onSelectFy}
+              options={availableFys.map((fy) => ({ value: fy, label: `FY ${fy} (Apr–Mar)` }))}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-start gap-2">
@@ -219,20 +214,20 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 href={`/api/tax-pack.zip?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`}
                 onClick={handleDownloadPack}
                 aria-describedby="tax-pack-status"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                className={buttonClass("primary", "md")}
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download />
                 <span>Download tax pack</span>
               </a>
               <span
                 id="tax-pack-status"
                 data-testid="tax-pack-status"
-                className={`text-[11px] leading-tight ${
+                className={`text-xs leading-tight ${
                   gains
                     ? packComplete
-                      ? "text-[var(--cv-gain)]"
-                      : "text-[var(--cv-warning)]"
-                    : "text-[var(--cv-ink-muted)]"
+                      ? "text-gain"
+                      : "text-warning"
+                    : "text-ink-muted"
                 }`}
               >
                 {gains ? packStatusText : ""}
@@ -245,9 +240,9 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 selectedPan ? `&pan_id=${encodeURIComponent(selectedPan)}` : ""
               }`}
               download={`chavanni_${sampleMode ? "sample_" : ""}income_${selectedFy}.csv`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+              className={buttonClass("secondary", "md")}
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download />
               <span>Export Income CSV</span>
             </a>
           ) : (
@@ -255,9 +250,9 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               <a
                 href={`/api/gains/schedule-112a.csv?fy=${encodeURIComponent(selectedFy)}&pan_id=${encodeURIComponent(selectedPan)}`}
                 download={`chavanni_${sampleMode ? "sample_" : ""}schedule_112a_${selectedFy}.csv`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
+                className={buttonClass("secondary", "md")}
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download />
                 <span>Export Schedule 112A CSV</span>
               </a>
             )
@@ -265,83 +260,53 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         </div>
       </div>
 
-      {downloadError && (
-        <div
-          role="alert"
-          className="p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
-        >
-          {downloadError}
-        </div>
-      )}
+      {downloadError && <Callout tone="error">{downloadError}</Callout>}
 
       {taxLabels && taxLabels.status === "not_verified" && (
-        <div
-          role="status"
-          className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed"
-        >
-          <strong>Tax rate labels for FY {selectedFy || "unknown"} are not verified.</strong>{" "}
-          {taxLabels.stcg_111a_note}
+        <div role="status">
+          <Callout
+            tone="warning"
+            title={`Tax rate labels for FY ${selectedFy || "unknown"} are not verified.`}
+          >
+            {taxLabels.stcg_111a_note}
+          </Callout>
         </div>
       )}
 
-      {/* Unified 3-Tab Strip */}
-      <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 w-fit shadow-[var(--cv-shadow-card)]">
-        <button
-          type="button"
-          onClick={() => setTab("realized")}
-          className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
-            tab === "realized"
-              ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-              : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-          }`}
-        >
-          {selectedPan ? `Realized gains (${gains?.rows.length || 0})` : "Realized gains & 112A"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("harvest")}
-          className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
-            tab === "harvest"
-              ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-              : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-          }`}
-        >
-          Tax harvesting
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("income")}
-          className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
-            tab === "income"
-              ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-              : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-          }`}
-        >
-          Dividends &amp; Interest ({income?.events.length || 0})
-        </button>
-      </div>
+      <Tabs
+        label="Tax views"
+        value={tab}
+        onValueChange={setTab}
+        items={[
+          {
+            value: "realized",
+            label: selectedPan ? `Realized gains (${gains?.rows.length || 0})` : "Realized gains & 112A",
+          },
+          { value: "harvest", label: "Tax harvesting" },
+          { value: "income", label: `Dividends & Interest (${income?.events.length || 0})` },
+        ]}
+      />
 
       {selectedPan && tab !== "income" && gains && gains.tax_quality.state !== "exact" && (
-        <div
-          role="status"
-          className="p-3 rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-warning-soft)] text-[12.5px] leading-relaxed text-[var(--cv-ink)]"
-        >
-          {qualityBrief(gains.tax_quality, privacy)}{" "}
-          {gains.tax_quality.state === "estimated"
-            ? "Estimated from unverified inputs."
-            : "Left out of this estimate until fixed."}
+        <div role="status">
+          <Callout tone="warning">
+            {qualityBrief(gains.tax_quality, privacy)}{" "}
+            {gains.tax_quality.state === "estimated"
+              ? "Estimated from unverified inputs."
+              : "Left out of this estimate until fixed."}
+          </Callout>
         </div>
       )}
 
       {/* Exemption Summary Strip (when single PAN & gains/harvest tabs) */}
       {selectedPan && tab !== "income" && gains && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
-          <div className="cv-card p-4 space-y-1.5 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap min-w-0">
+        <div className="cv-stats grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
+          <Card className="p-4 space-y-1.5 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted flex items-center gap-1 flex-wrap min-w-0">
               <span>{taxLabels?.ltcg_112a_label ?? "Equity LTCG"}</span>
               <InfoTip term="SEC_112A" explanation={taxLabels?.ltcg_112a_note} />
             </div>
-            <div className="text-[19px] font-semibold flex flex-wrap items-center gap-1.5">
+            <div className="text-xl font-semibold flex flex-wrap items-center gap-1.5">
               <Money
                 value={figureUnknown("ltcg_112a_gain") ? null : gains.ltcg_112a_gain}
                 privacy={privacy}
@@ -354,14 +319,14 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 compact
               />
             </div>
-            <div className="h-2 rounded-full bg-[var(--cv-surface-sunken)] overflow-hidden">
+            <div className="h-2 rounded-full bg-surface-track overflow-hidden">
               <div
-                className={`h-full transition-all ${barTone}`}
-                style={{ width: `${figureUnknown("ltcg_112a_gain") || figureUnknown("ltcg_112a_exemption_used") ? 0 : pctUsed}%` }}
+                className={`h-full w-full origin-left motion-slide ${barTone}`}
+                style={{ scale: `${figureUnknown("ltcg_112a_gain") || figureUnknown("ltcg_112a_exemption_used") ? 0 : pctUsed / 100} 1` }}
               />
             </div>
             {figureUnknown("ltcg_112a_headroom") ? (
-              <div className="text-[11px] text-[var(--cv-ink-muted)] flex flex-wrap items-center gap-1">
+              <div className="text-xs text-ink-muted flex flex-wrap items-center gap-1">
                 <span>
                   Tax-free room left: <Money value={null} privacy={privacy} />
                 </span>
@@ -384,7 +349,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               </div>
             ) : (
               <>
-                <div className="text-[11px] text-[var(--cv-ink-muted)] flex flex-wrap items-center gap-1">
+                <div className="text-xs text-ink-muted flex flex-wrap items-center gap-1">
                   <span>
                     Tax-free room left:{" "}
                     <Money value={gains.ltcg_112a_headroom} privacy={privacy} />
@@ -395,14 +360,14 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                     compact
                   />
                 </div>
-                <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                <div className="text-xs text-ink-muted">
                   {gainsHeadroomNum > limitNum
                     ? `${limitLabel} exemption plus losses that new gains offset first`
                     : gainsHeadroomNum <= 0
                     ? "New 112A gains would add to the estimated tax"
                     : `Yearly exemption: ${limitLabel}`}
                 </div>
-                <div className="text-[11px] text-[var(--cv-ink-muted)]">
+                <div className="text-xs text-ink-muted">
                   Exemption left:{" "}
                   <Money
                     value={
@@ -420,14 +385,14 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               place="exemption"
               label="Exemption set against 10% gains first"
             />
-          </div>
+          </Card>
 
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap min-w-0">
+          <Card className="p-4 space-y-1 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted flex items-center gap-1 flex-wrap min-w-0">
               <span>{taxLabels?.stcg_111a_label ?? "Equity STCG"}</span>
               <InfoTip term="SEC_111A" explanation={taxLabels?.stcg_111a_note} />
             </div>
-            <div className="text-[19px] font-semibold flex flex-wrap items-center gap-1.5">
+            <div className="text-xl font-semibold flex flex-wrap items-center gap-1.5">
               <Money
                 value={figureUnknown("stcg_111a_gain") ? null : gains.stcg_111a_gain}
                 privacy={privacy}
@@ -440,21 +405,21 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 compact
               />
             </div>
-            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+            <div className="text-xs text-ink-muted">
               Est. tax:{" "}
               <Money
                 value={figureUnknown("estimated_stcg_111a_tax") ? null : gains.estimated_stcg_111a_tax}
                 privacy={privacy}
               />
             </div>
-          </div>
+          </Card>
 
-          <div className="cv-card p-4 space-y-1 min-w-0">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap min-w-0">
+          <Card className="p-4 space-y-1 min-w-0">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted flex items-center gap-1 flex-wrap min-w-0">
               <span>{taxLabels?.debt_50aa_label ?? "Debt / specified funds (Slab)"}</span>
               <InfoTip term="SEC_50AA" explanation={taxLabels?.debt_50aa_note} />
             </div>
-            <div className="text-[19px] font-semibold flex flex-wrap items-center gap-1.5">
+            <div className="text-xl font-semibold flex flex-wrap items-center gap-1.5">
               <Money
                 value={figureUnknown("stcg_slab_gain") ? null : gains.stcg_slab_gain}
                 privacy={privacy}
@@ -467,14 +432,14 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 compact
               />
             </div>
-            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+            <div className="text-xs text-ink-muted">
               {taxLabels?.ltcg_112_label ?? "Other LTCG"}:{" "}
               <Money value={figureUnknown("ltcg_112_gain") ? null : gains.ltcg_112_gain} privacy={privacy} />
             </div>
-          </div>
+          </Card>
 
-          <div data-testid="estimated-tax-card" className="cv-card p-4 space-y-1 min-w-0 flex flex-col">
-            <div className="text-[11px] uppercase tracking-wider font-semibold text-[var(--cv-ink-muted)] flex items-center gap-1 flex-wrap">
+          <Card data-testid="estimated-tax-card" className="p-4 space-y-1 min-w-0 flex flex-col">
+            <div className="text-xs label-case tracking-wider font-semibold text-ink-muted flex items-center gap-1 flex-wrap">
               <span>Est. CG Tax (all capital gains)</span>
               {(gains.estimate_leaves_out ?? []).length > 0 && (
                 <InfoTip
@@ -483,7 +448,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 />
               )}
             </div>
-            <div className="text-[19px] font-semibold flex flex-wrap items-center gap-1.5">
+            <div className="text-xl font-semibold flex flex-wrap items-center gap-1.5">
               <Money
                 value={
                   figureUnknown("estimated_total_tax")
@@ -503,7 +468,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
                 compact
               />
             </div>
-            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+            <div className="text-xs text-ink-muted">
               Taxable 112A:{" "}
               <Money value={figureUnknown("ltcg_112a_taxable") ? null : gains.ltcg_112a_taxable} privacy={privacy} />
             </div>
@@ -512,19 +477,17 @@ export const TaxPage: React.FC<TaxPageProps> = ({
               place="estimated-tax"
               label="Estimated tax uses the exemption on 10% gains first"
             />
-            <div className="text-[11px] text-[var(--cv-ink-muted)] flex flex-wrap items-center gap-1.5">
+            <div className="text-xs text-ink-muted flex flex-wrap items-center gap-1.5">
               <span>Losses set off lowest-taxed first</span>
-              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
-                Not verified
-              </span>
+              <Badge tone="warning">Not verified</Badge>
               <InfoTip label="Loss set-off order" explanation={gains.loss_set_off_note} />
             </div>
-          </div>
+          </Card>
         </div>
       )}
 
       {selectedPan && tab !== "income" && rowsFiltered && (
-        <p className="text-[12px] text-[var(--cv-ink-muted)]">
+        <p className="text-sm text-ink-muted">
           Filters only change the rows below; totals cover all this PAN&apos;s assets.
         </p>
       )}
@@ -540,31 +503,25 @@ export const TaxPage: React.FC<TaxPageProps> = ({
       )}
 
       {tab !== "income" && !selectedPan && pans.length === 0 && (
-        <div className="cv-card p-6 max-w-2xl space-y-3">
-          <h2 className="font-serif-display text-[24px] leading-tight text-[var(--cv-ink)]">
+        <Card className="p-6 max-w-2xl space-y-3">
+          <h2 className="font-serif-display text-2xl leading-tight text-ink">
             No family members yet
           </h2>
-          <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed">
+          <p className="text-base text-ink-muted leading-relaxed">
             This page shows realized gains, tax harvesting options and the Schedule 112A export for
             one person at a time. Import a statement to add your first PAN, or add a PAN in
             Settings → Family &amp; PANs; then the gains, tax estimate and disposals for the
             financial year will appear here.
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
-            <a
-              href="#inbox"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
-            >
+            <a href="#inbox" className={buttonClass("primary", "md")}>
               Import statements
             </a>
-            <a
-              href="#settings?tab=family"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
-            >
+            <a href="#settings?tab=family" className={buttonClass("secondary", "md")}>
               Add a PAN in Settings
             </a>
           </div>
-        </div>
+        </Card>
       )}
 
       {tab !== "income" && !selectedPan && pans.length > 0 && (
@@ -603,7 +560,7 @@ export const TaxPage: React.FC<TaxPageProps> = ({
         />
       )}
 
-      <footer className="text-[12px] text-[var(--cv-ink-muted)] pt-3 border-t border-[var(--cv-rule)]">
+      <footer className="text-sm text-ink-muted pt-3 border-t border-rule">
         {taxLabels?.rules_disclaimer ||
           gains?.rules_disclaimer ||
           income?.rules_disclaimer ||

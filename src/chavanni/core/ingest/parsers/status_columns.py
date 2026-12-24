@@ -172,6 +172,9 @@ def detect_status_columns(
     for index in range(width):
         heading = _cell_text(headings[index]) if index < len(headings) else ""
         label = _heading_label(headings, index)
+        status_heading = looks_like_status_heading(heading)
+        if index in known and not status_heading:
+            continue
         values = [
             (row, _cell_text(row.cells[index]) if index < len(row.cells) else "")
             for row in trade_rows
@@ -179,19 +182,19 @@ def detect_status_columns(
         values = [(row, text) for row, text in values if text]
         if not values:
             continue
-        if looks_like_status_heading(heading):
+        if status_heading:
             columns.append(index)
             for row, text in values:
                 suggestion = status_word_suggestion(text)
                 if suggestion is None:
                     issues.append(StatusIssue("unknown", index, label, row.number, text))
             continue
-        if index in known:
-            continue
-        classified = [
-            (row, text, status_word_suggestion(text), leave_word_next_to_text(text))
-            for row, text in values
-        ]
+        # A column repeats few texts over many rows: each is judged once.
+        judged = {
+            text: (status_word_suggestion(text), leave_word_next_to_text(text))
+            for text in {text for _row, text in values}
+        }
+        classified = [(row, text, *judged[text]) for row, text in values]
         whole_leave = any(suggestion == "leave_out" for _row, _text, suggestion, _adj in classified)
         adjacent = [
             (row, text)

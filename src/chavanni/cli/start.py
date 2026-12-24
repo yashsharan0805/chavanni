@@ -33,13 +33,18 @@ from chavanni import __version__
 from chavanni.core.clock import now_ist
 from chavanni.core.config import Config
 from chavanni.core.db.backup import BackupError, write_checked_backup
-from chavanni.core.db.connect import connect_rw, write_tx
+from chavanni.core.db.connect import SCHEMA_VERSION, connect_rw, write_tx
 from chavanni.core.db.migrate import inspect_database, migrate
 from chavanni.core.db.restore import DatabaseAccessLock
 from chavanni.core.log_redaction import uvicorn_log_config
 from chavanni.core.permissions import PRIVATE_FILE_MODE, ensure_private_dir
 from chavanni.web.app import create_app
-from chavanni.web.auth import LOCAL_START_HOST, issue_start_signin_code, sweep_handoff_files
+from chavanni.web.auth import (
+    LOCAL_START_HOST,
+    issue_start_signin_code,
+    new_handoff_path,
+    sweep_handoff_files,
+)
 from chavanni.web.routes import spa
 from chavanni.web.runtime_state import (
     WEB_LOCK_FILENAME,
@@ -367,21 +372,12 @@ def verify_running_start_instance(
                 conn.close()
 
 
-def write_signin_handoff_file(
-    locks_dir: Path,
-    url: str,
-    code: str,
-    *,
-    filename: str | None = None,
-) -> Path:
+def write_signin_handoff_file(path: Path, url: str, code: str) -> Path:
     """Write a private 0600 HTML file that auto-POSTs the one-time sign-in code.
 
     Using a local 0600 `file://` auto-POST form ensures the one-time code never appears in
     process argv, browser URL bars, browser history, or shell logs.
     """
-    ensure_private_dir(locks_dir)
-    name = filename or f"signin-{secrets.token_hex(12)}.html"
-    path = locks_dir / name
     action = html.escape(f"{url.rstrip('/')}/api/auth/start-signin", quote=True)
     escaped_code = html.escape(code, quote=True)
     payload = (
@@ -482,15 +478,14 @@ class _StartUvicornServer(uvicorn.Server):
 
 
 def _mint_and_open_browser(cfg: Config, *, instance_id: str, url: str) -> bool:
-    handoff_name = f"signin-{secrets.token_hex(12)}.html"
+    ensure_private_dir(cfg.locks_dir)
+    handoff_path = new_handoff_path(cfg.locks_dir)
     conn = connect_rw(cfg.db_path)
     try:
-        code = issue_start_signin_code(conn, instance_id, handoff_file=handoff_name)
+        code = issue_start_signin_code(conn, instance_id, handoff_file=handoff_path.name)
     finally:
         conn.close()
-    handoff_path = write_signin_handoff_file(
-        cfg.locks_dir, url, code, filename=handoff_name
-    )
+    write_signin_handoff_file(handoff_path, url, code)
     if not open_in_browser(handoff_path):
         print(
             f"Warning: could not open your browser automatically. Open {url} or re-run "
@@ -565,6 +560,12 @@ def _run_start_command_inner(
             if record.status == "starting":
                 record = _wait_for_ready_record(cfg, record)
             if verify_running_start_instance(record, cfg=cfg):
+                if inspect_database(cfg.db_path).version < SCHEMA_VERSION:
+                    raise StartError(
+                        "An older version of Chavanni is still running. Choose Quit Chavanni from "
+                        "its icon (or press Ctrl+C in its terminal), then open Chavanni again. "
+                        "If you can't find it, restart your computer."
+                    )
                 url = f"http://{LOCAL_START_HOST}:{record.port}"
                 emitter.emit(
                     {

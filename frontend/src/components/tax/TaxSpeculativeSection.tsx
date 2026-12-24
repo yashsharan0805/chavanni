@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
 import { RuleDetails } from "./RuleDetails";
 import { InfoTip } from "../common/InfoTip";
 import { Money } from "../money/Money";
+import { Badge, Button, Card } from "../ui";
 
 type GainsResponse = components["schemas"]["GainsResponse"];
 
@@ -16,7 +17,7 @@ export const TaxSpeculativeSection: React.FC<{
 }> = ({ gains, privacy, rowsFiltered, expandedSpecKey, setExpandedSpecKey }) => (
         <section className="space-y-2" aria-labelledby="speculative-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="speculative-heading" className="text-[14px] font-semibold flex flex-wrap items-center gap-2">
+            <h3 id="speculative-heading" className="text-md font-semibold flex flex-wrap items-center gap-2">
               <span>
                 Speculative / intraday ({gains.speculative_rows.length}
                 {gains.speculative_rows.length !== gains.speculative_rows_count
@@ -24,17 +25,15 @@ export const TaxSpeculativeSection: React.FC<{
                   : ""}
                 )
               </span>
-              <span className="px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]">
-                Not verified
-              </span>
+              <Badge tone="warning">Not verified</Badge>
               <InfoTip term="INTRADAY_SPECULATIVE" />
             </h3>
-            <div className="text-[12px] text-[var(--cv-ink-muted)]">
+            <div className="text-sm text-ink-muted">
               {rowsFiltered ? "All-assets profit / loss total: " : "Profit / loss total: "}
               <Money value={gains.speculative_gain} privacy={privacy} decimals={2} signed showArrow />
             </div>
           </div>
-          <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+          <p className="text-sm text-ink-muted leading-relaxed">
             Chavanni matches same-day buys and sells of the same share or ETF in the same account
             before FIFO. No Act, Rule or circular prescribes that matching, so this section is{" "}
             <strong>not verified</strong>. See{" "}
@@ -42,7 +41,7 @@ export const TaxSpeculativeSection: React.FC<{
               href="https://github.com/shantanugoel/chavanni/blob/main/docs/tax-rules.md#intraday-speculative"
               target="_blank"
               rel="noreferrer"
-              className="underline text-[var(--cv-accent)]"
+              className="underline text-accent"
             >
               docs/tax-rules.md#intraday-speculative
             </a>
@@ -50,7 +49,7 @@ export const TaxSpeculativeSection: React.FC<{
             estimate above; Chavanni doesn&apos;t know your slab. A speculation loss can be set off
             only against speculation profit, so it never reduces capital gains.
           </p>
-          <div className="cv-card overflow-x-auto" tabIndex={0}>
+          <Card className="overflow-x-auto" tabIndex={0}>
             <table className="cv-ledger-table">
               <thead>
                 <tr>
@@ -70,7 +69,7 @@ export const TaxSpeculativeSection: React.FC<{
               <tbody>
                 {gains.speculative_rows.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                    <td colSpan={11} className="text-center py-4 text-ink-muted">
                       No speculative matches in the selected asset filter.
                     </td>
                   </tr>
@@ -80,9 +79,9 @@ export const TaxSpeculativeSection: React.FC<{
                   return (
                     <React.Fragment key={specKey}>
                       <tr>
-                        <td className="font-mono-code text-[12px] whitespace-nowrap">{r.sell_date}</td>
+                        <td className="font-mono-figure text-sm whitespace-nowrap">{r.sell_date}</td>
                         <td className="font-semibold">{r.instrument_name}</td>
-                        <td className="text-[12px]">{r.account_label}</td>
+                        <td className="text-sm">{r.account_label}</td>
                         <td className="num">{Number(r.units).toFixed(3)}</td>
                         <td className="num">
                           <Money value={r.buy_amount} privacy={privacy} decimals={2} />
@@ -106,18 +105,18 @@ export const TaxSpeculativeSection: React.FC<{
                         <td className="num font-semibold">
                           <Money value={r.gain} privacy={privacy} decimals={2} signed showArrow />
                         </td>
-                        <td className="text-[11.5px] whitespace-nowrap">
-                          <button
-                            type="button"
+                        <td className="text-sm whitespace-nowrap">
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             aria-expanded={open}
                             aria-controls={`spec-details-${specKey}`}
                             aria-label={`${open ? "Hide" : "Show"} tax rules, cost source and assumptions for ${r.instrument_name} on ${r.sell_date}`}
                             onClick={() => setExpandedSpecKey(open ? null : specKey)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] hover:border-[var(--cv-accent)] text-[11px] font-semibold"
+                            icon={open ? <ChevronDown aria-hidden /> : <ChevronRight aria-hidden />}
                           >
-                            {open ? <ChevronDown className="w-3 h-3" aria-hidden /> : <ChevronRight className="w-3 h-3" aria-hidden />}
                             Rules
-                          </button>
+                          </Button>
                         </td>
                       </tr>
                       {open && (
@@ -197,8 +196,8 @@ export const TaxSpeculativeSection: React.FC<{
                 </tfoot>
               )}
             </table>
-          </div>
-          <p className="text-[11.5px] text-[var(--cv-ink-muted)]">
+          </Card>
+          <p className="text-sm text-ink-muted">
             Gain (₹) is before STT; STT is shown separately and is never deducted from this gain
             (same convention as capital-gains rows).
           </p>

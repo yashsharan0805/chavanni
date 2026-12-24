@@ -275,6 +275,33 @@ def test_contribute_refuses_unsafe_headings_and_words() -> None:
             extract_safe_contribution_spec(bad)
 
 
+def test_contribute_never_copies_a_name_from_the_rows() -> None:
+    base = {
+        "file_kind": "csv",
+        "columns": ["Date", "ISIN", "Action", "Qty", "Price", "Order Status"],
+        "fields": ["date", "isin", "type", "quantity", "price", "ignore"],
+        "kind": "shares_etf",
+        "date_order": "dmy",
+        "type_source": "column",
+    }
+    words = {"Bought": "buy", "Kharidi": "buy", "Sold": "sell", "Transfer to Kiran Madeup": "leave_out"}
+    status = {"Order Status": {"Executed": "use", "Cancelled": "leave_out", "Kiran": "leave_out"}}
+    spec = extract_safe_contribution_spec({**base, "words": words, "status_words": status})
+    made = generate_contribution(spec, broker="Example Broking", report_name="Trades")
+    for text in (made.recipe_toml, made.sample_preview_text):
+        assert "Kiran" not in text and "Transfer to" not in text
+        assert "Bought" in text and "Cancelled" in text
+    # A gift of shares is a usual broker word, so the recipe keeps it.
+    gift = extract_safe_contribution_spec({**base, "words": {**words, "Gift Transfer Out": "leave_out"}})
+    assert "Gift Transfer Out" in gift.words
+    with pytest.raises(ContributionUnsafeError):
+        extract_safe_contribution_spec({**base, "words": {"Bought for Kiran Madeup": "buy"}})
+    with pytest.raises(ContributionUnsafeError):
+        extract_safe_contribution_spec(
+            {**base, "words": words, "status_words": {"Order Status": {"Kiran": "use"}}}
+        )
+
+
 def test_contribute_refusals_sample_mode_reversed_symlink_hash_and_missing_raw_fallback(
     tmp_path: Path,
 ) -> None:

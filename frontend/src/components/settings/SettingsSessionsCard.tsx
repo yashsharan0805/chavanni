@@ -1,7 +1,8 @@
-import { Lock } from "lucide-react";
+import { Lock } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
 import { formatIst, formatIstDate } from "../../lib/istDate";
+import { Badge, Button, Card } from "../ui";
 
 type SessionDto = components["schemas"]["SessionDto"];
 
@@ -22,17 +23,18 @@ export const SettingsSessionsCard: React.FC<{
   setErrMsg,
   setStatusMsg,
 }) => (
-          <div className="cv-card p-5 space-y-3 lg:col-span-2">
+          <Card className="p-5 space-y-3 lg:col-span-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[15px] font-semibold flex items-center gap-1.5">
-                <Lock className="w-4 h-4 text-[var(--cv-accent)]" />
+              <h2 className="text-lg font-semibold flex items-center gap-1.5">
+                <Lock className="w-4 h-4 text-accent" />
                 <span>Signed-in sessions</span>
               </h2>
               {confirmSignOutOthers ? (
-                <span className="inline-flex items-center gap-1.5 text-[12px]">
-                  <span className="text-[var(--cv-ink-muted)]">Sign out every other device?</span>
-                  <button
-                    type="button"
+                <span className="inline-flex items-center gap-1.5 text-sm">
+                  <span className="text-ink-muted">Sign out every other device?</span>
+                  <Button
+                    variant="danger"
+                    size="sm"
                     onClick={async () => {
                       setErrMsg(null);
                       try {
@@ -47,34 +49,29 @@ export const SettingsSessionsCard: React.FC<{
                         setErrMsg(err instanceof Error ? err.message : "Failed to sign out");
                       }
                     }}
-                    className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold"
                   >
                     Sign out others
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmSignOutOthers(false)}
-                    className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
-                  >
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setConfirmSignOutOthers(false)}>
                     Cancel
-                  </button>
+                  </Button>
                 </span>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   disabled={sessions.filter((x) => !x.current).length === 0}
                   onClick={() => setConfirmSignOutOthers(true)}
-                  className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)] disabled:opacity-50 disabled:hover:border-[var(--cv-rule-strong)]"
                 >
                   Sign out all other sessions
-                </button>
+                </Button>
               )}
             </div>
-            <p className="text-[12px] text-[var(--cv-ink-muted)]">
+            <p className="text-sm text-ink-muted">
               Every browser that is signed in to this workbench. Sessions last 7 days. If you do
               not recognise one, sign it out, then create a new recovery key below.
             </p>
-            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-rule rounded-box overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -88,7 +85,7 @@ export const SettingsSessionsCard: React.FC<{
                 <tbody>
                   {sessions.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                      <td colSpan={5} className="text-center py-4 text-ink-muted">
                         No active sessions.
                       </td>
                     </tr>
@@ -99,26 +96,25 @@ export const SettingsSessionsCard: React.FC<{
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span>{x.user_agent}</span>
                             {x.current && (
-                              <span className="inline-block whitespace-nowrap px-1.5 py-0.5 text-[11px] rounded-[2px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
-                                This device
-                              </span>
+                              <Badge tone="gain">This device</Badge>
                             )}
                             {x.scope !== "full" && (
-                              <span className="text-[11px] font-normal text-[var(--cv-ink-muted)]">
+                              <span className="text-xs font-normal text-ink-muted">
                                 recovery sign-in
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="font-mono-code text-[12px]">{formatIst(x.created_at)}</td>
-                        <td className="font-mono-code text-[12px]">{formatIst(x.last_seen_at)}</td>
-                        <td className="font-mono-code text-[12px]">{formatIstDate(x.expires_at)}</td>
+                        <td className="font-mono-figure text-sm">{formatIst(x.created_at)}</td>
+                        <td className="font-mono-figure text-sm">{formatIst(x.last_seen_at)}</td>
+                        <td className="font-mono-figure text-sm">{formatIstDate(x.expires_at)}</td>
                         <td>
                           {x.current ? (
-                            <span className="text-[12px] text-[var(--cv-ink-muted)]">—</span>
+                            <span className="text-sm text-ink-muted">—</span>
                           ) : (
-                            <button
-                              type="button"
+                            <Button
+                              variant="danger-quiet"
+                              size="sm"
                               aria-label={`Sign out session: ${x.user_agent}, signed in ${formatIst(x.created_at, { seconds: true })}`}
                               onClick={async () => {
                                 setErrMsg(null);
@@ -131,10 +127,9 @@ export const SettingsSessionsCard: React.FC<{
                                   );
                                 }
                               }}
-                              className="text-[12px] text-[var(--cv-loss)] hover:underline"
                             >
                               Sign out
-                            </button>
+                            </Button>
                           )}
                         </td>
                       </tr>
@@ -143,5 +138,5 @@ export const SettingsSessionsCard: React.FC<{
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
   );

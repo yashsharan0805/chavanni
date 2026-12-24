@@ -466,6 +466,15 @@ def _fetch_bse_day(client: httpx.Client, d: date) -> httpx.Response:
     return client.get(url, headers=BSE_HEADERS)
 
 
+def _is_bse_html_response(resp: httpx.Response) -> bool:
+    """Detect BSE's HTTP 200 HTML soft-404 / SPA fallback page for missing bhavcopy files."""
+    content_type = (resp.headers.get("content-type") or "").lower()
+    if "text/html" in content_type or "application/xhtml" in content_type:
+        return True
+    head = resp.content[:512].decode("utf-8-sig", errors="replace").lstrip().lower()
+    return head.startswith("<!doctype html") or head.startswith("<html")
+
+
 def sync_bse_bhavcopy(
     conn: sqlite3.Connection,
     http: httpx.Client | None = None,
@@ -515,6 +524,10 @@ def sync_bse_bhavcopy(
                 raise RuntimeError(
                     f"BSE bhavcopy download failed for {d.isoformat()} (HTTP {resp.status_code})."
                 )
+            if _is_bse_html_response(resp):
+                # BSE serves an HTTP 200 HTML SPA page instead of 404 when a day's bhavcopy
+                # is not yet published or the market was closed.
+                continue
             if len(resp.content) > MAX_BSE_CSV_BYTES:
                 raise ValueError(
                     f"BSE bhavcopy for {d.isoformat()} exceeds {MAX_BSE_CSV_BYTES // (1024 * 1024)} MB cap."
@@ -574,6 +587,10 @@ def sync_bse_bhavcopy(
                 continue
             if resp.status_code != 200:
                 gap_errors.append(f"{key}: HTTP {resp.status_code}")
+                continue
+            if _is_bse_html_response(resp):
+                # Do not permanently cache ambiguous HTTP 200 HTML in `no_data` so transient
+                # outages or challenge pages never suppress future gap-fill retries.
                 continue
             if len(resp.content) > MAX_BSE_CSV_BYTES:
                 gap_errors.append(f"{key}: exceeds size limit")

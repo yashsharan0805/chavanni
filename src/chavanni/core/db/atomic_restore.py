@@ -103,7 +103,7 @@ def validate_db_bytes(db_bytes: bytes, label: str) -> tuple[int, int]:
     try:
         conn = sqlite3.connect(":memory:")
         try:
-            memory_bytes = db_bytes
+            memory_bytes: bytes | bytearray = db_bytes
             if (
                 len(db_bytes) >= 20
                 and db_bytes.startswith(b"SQLite format 3\x00")
@@ -111,11 +111,11 @@ def validate_db_bytes(db_bytes: bytes, label: str) -> tuple[int, int]:
             ):
                 # A memory copy of a WAL database keeps the WAL header flags; deserialize needs
                 # rollback-journal flags when there is no -wal beside the memory database.
-                patched = bytearray(db_bytes)
-                patched[18] = 1
-                patched[19] = 1
-                memory_bytes = bytes(patched)
+                memory_bytes = bytearray(db_bytes)
+                memory_bytes[18] = 1
+                memory_bytes[19] = 1
             conn.deserialize(memory_bytes)
+            del memory_bytes
             problems = integrity_problems(conn)
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             tables = {

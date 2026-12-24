@@ -36,9 +36,9 @@ export interface QualityBadgeProps {
 
 function badgeTone(state: string): string {
   if (state === "estimated") {
-    return "text-[var(--cv-gold)] decoration-[var(--cv-gold)]";
+    return "text-highlight decoration-highlight";
   }
-  return "text-[var(--cv-accent)] decoration-[var(--cv-accent)]";
+  return "text-accent decoration-accent";
 }
 
 export const QualityBadge: React.FC<QualityBadgeProps> = ({
@@ -65,7 +65,7 @@ export const QualityBadge: React.FC<QualityBadgeProps> = ({
         onNavigate={linkPath && (ui.navigate || ui.fix) ? handleNavigate : undefined}
       >
         <span
-          className={`cv-quality-badge-label ${compact ? "text-[9px]" : "text-[9.5px]"} font-mono-code font-semibold uppercase tracking-[0.05em] underline decoration-dotted underline-offset-2 whitespace-nowrap ${badgeTone(
+          className={`cv-quality-badge-label ${compact ? "text-2xs" : "text-2xs"} font-label font-semibold label-case tracking-wider underline decoration-dotted underline-offset-2 ${badgeTone(
             quality.state
           )}`}
         >

@@ -7,6 +7,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
+import { choose } from "./uiChecks";
 
 let server: AppServer;
 
@@ -133,8 +134,8 @@ test("typing and choosing in the matching form keeps text and focus", async ({ p
   const planResponse = page.waitForResponse(
     (res) => res.url().includes("/api/imports/mapping/plan") && res.request().method() === "POST"
   );
-  await page.keyboard.press("ArrowDown");
-  await expect(kind).toHaveValue("shares_etf");
+  await page.keyboard.type("Shares");
+  await expect(kind).toHaveText("Shares or ETFs");
   await planResponse;
   await expect(kind).toBeFocused();
 });
@@ -221,13 +222,13 @@ test("preview controls are locked while a two-file answer is pending, and a fail
   await expect(page.getByRole("heading", { name: "Batch diff preview: 2 files" })).toBeVisible();
 
   // Map the first file so it has a preview and a "Change the column matching" button.
-  const mappedCard = page.locator("div.border.rounded-\\[2px\\].overflow-hidden").filter({ hasText: "b1-mapped.csv" }).first();
+  const mappedCard = page.locator("div.border.rounded-box.overflow-hidden").filter({ hasText: "b1-mapped.csv" }).first();
   await mappedCard.getByRole("button", { name: "Match the columns yourself" }).click();
   const panel = page.getByRole("region", { name: "Match the columns yourself" });
   await expect(panel).toBeVisible();
   await panel.getByLabel("Account name").fill("B1-Mapped-Account");
-  await panel.getByLabel("What kind of holdings are in this file?").selectOption("shares_etf");
-  await panel.getByLabel("Date order").selectOption("dmy");
+  await choose(panel.getByLabel("What kind of holdings are in this file?"), "Shares or ETFs");
+  await choose(panel.getByLabel("How are dates written in this file?"), /^Day/);
   await panel.getByRole("button", { name: "Continue to preview" }).click();
   await expect(page.getByRole("button", { name: "Change the column matching" })).toBeVisible();
 
@@ -241,16 +242,16 @@ test("preview controls are locked while a two-file answer is pending, and a fail
   // Change the PAN on the second file, and make its re-preview slow.
   const panInput = page.getByLabel(/PAN for .*B1-ACC/);
   await expect(panInput).toBeVisible();
-  await panInput.fill("ZZZZZ9999Z");
   delayNext = true;
   const slowRequest = page.waitForRequest(
     (req) => req.url().includes("/api/imports/preview") && req.method() === "POST"
   );
-  await panInput.blur();
+  await panInput.fill("ZZZZZ9999Z");
   await slowRequest;
+  await panInput.blur();
   // While the slow answer runs, Continue and Commit are locked / say there is nothing to commit.
   await expect(continueButton).toBeDisabled();
-  const blockedCommit = page.getByRole("button", { name: "Nothing to commit yet" });
+  const blockedCommit = page.getByRole("button", { name: "Waiting for preview…" });
   await expect(blockedCommit).toBeVisible();
   await expect(blockedCommit).toBeDisabled();
   // The slow answer finishes and both previews now carry the same state number.
@@ -262,9 +263,10 @@ test("preview controls are locked while a two-file answer is pending, and a fail
   failNext = true;
   await continueButton.click();
   await expect(reopened.getByRole("alert")).toContainText("Request failed (test)");
-  const failedCommit = page.getByRole("button", { name: "Nothing to commit yet" });
+  const failedCommit = page.getByRole("button", { name: "Fix 1 missing point first" });
   await expect(failedCommit).toBeVisible();
   await expect(failedCommit).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Preview again" })).toBeVisible();
   await page.unroute("**/api/imports/preview");
 });
 
@@ -289,16 +291,12 @@ test("closing unchanged matching keeps Commit, and good files commit beside an u
   await page.getByRole("button", { name: "Match the columns yourself" }).click();
   const panel = page.getByRole("region", { name: "Match the columns yourself" });
   await panel.getByLabel("Account name").fill("N1 Closed Account");
-  await panel.getByLabel("What kind of holdings are in this file?").selectOption("shares_etf");
-  await panel.getByLabel("Date order").selectOption("dmy");
+  await choose(panel.getByLabel("What kind of holdings are in this file?"), "Shares or ETFs");
+  await choose(panel.getByLabel("How are dates written in this file?"), /^Day/);
   await panel.getByRole("button", { name: "Continue to preview" }).click();
   const panSelect = page.getByLabel(/PAN for .*N1 Closed Account/);
-  await expect(panSelect.locator('option:not([value=""])').first()).toBeAttached();
-  const panValue = await panSelect.locator("option").evaluateAll((opts) => {
-    const found = opts.find((o) => (o as HTMLOptionElement).value !== "");
-    return found ? (found as HTMLOptionElement).value : "";
-  });
-  await panSelect.selectOption(panValue);
+  // The first choice is "Select PAN…"; the people follow it.
+  await choose(panSelect, 1);
   const commit = page.getByRole("button", { name: /^Commit 1 transaction/ });
   await expect(commit).toBeEnabled();
   await page.getByRole("button", { name: "Change the column matching" }).click();

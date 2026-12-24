@@ -1,11 +1,5 @@
 import React from "react";
+import { Callout } from "../ui";
 
 export const InboxErrorBanner: React.FC<{ error: string | null }> = ({ error }) =>
-  error ? (
-    <div
-      role="alert"
-      className="p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
-    >
-      {error}
-    </div>
-  ) : null;
+  error ? <Callout tone="error">{error}</Callout> : null;

@@ -1,4 +1,4 @@
-import { RotateCcw } from "lucide-react";
+import { RotateCcw } from "../ui/icons";
 import React, { useState } from "react";
 import { formatIst } from "../../lib/istDate";
 import { ApiError } from "../../lib/api";
@@ -7,6 +7,7 @@ import type { InboxImportState } from "../../hooks/useInboxImport";
 import { InboxErrorBanner } from "./InboxErrorBanner";
 import { sourceKindLabel } from "../../lib/sourceLabels";
 import { maskPanText } from "../../lib/pan";
+import { Badge, Button, Callout, Card, Input } from "../ui";
 
 function isPasswordRequired(err: unknown): boolean {
   return (
@@ -58,16 +59,15 @@ export const InboxHistoryTab: React.FC<{
     <div className="space-y-3">
       <InboxErrorBanner error={error} />
       {undoResult && (
-        <div
-          role="status"
-          className="p-3 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[13px] space-y-2"
-        >
+        <div role="status">
+          <Callout tone="warning">
+          <div className="space-y-2">
           <p className="font-semibold">
             The import was undone: {undoResult.reversed_events} event
             {undoResult.reversed_events === 1 ? "" : "s"} reversed, {undoResult.restored_events} event
             {undoResult.restored_events === 1 ? "" : "s"} restored.
           </p>
-          <p className="text-[var(--cv-ink-muted)]">
+          <p className="text-ink-muted">
             Undo reverses only the import's ledger rows. People, accounts and instruments created
             by the import stay.
           </p>
@@ -82,30 +82,28 @@ export const InboxHistoryTab: React.FC<{
                 {undoResult.decisions.map((d, i) => (
                   <li key={`${d.import_file_id}-${i}`} className="break-words">
                     <span>{maskPanText(d.what_was_done)}</span>{" "}
-                    <span className="text-[var(--cv-ink-muted)]">{maskPanText(d.if_wrong)}</span>
+                    <span className="text-ink-muted">{maskPanText(d.if_wrong)}</span>
                   </li>
                 ))}
               </ul>
             </>
           ) : (
-            <p className="text-[var(--cv-ink-muted)]">No other decisions were needed.</p>
+            <p className="text-ink-muted">No other decisions were needed.</p>
           )}
-          <button
-            type="button"
-            onClick={() => setUndoResult(null)}
-            className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px]"
-          >
+          <Button variant="secondary" size="sm" onClick={() => setUndoResult(null)}>
             Dismiss
-          </button>
+          </Button>
+          </div>
+          </Callout>
         </div>
       )}
       {imports.length === 0 ? (
-        <div className="cv-card p-5 text-center text-[12.5px] text-[var(--cv-ink-muted)] leading-relaxed">
+        <Card className="p-5 text-center text-base text-ink-muted leading-relaxed">
           No statements imported yet. Import a CAS PDF or broker tradebook above and it will be
           listed here with what it added and an option to reverse it.
-        </div>
+        </Card>
       ) : (
-        <div className="cv-card overflow-x-auto" tabIndex={0}>
+        <Card className="overflow-x-auto" tabIndex={0}>
           <table className="cv-ledger-table">
             <thead>
               <tr>
@@ -121,46 +119,37 @@ export const InboxHistoryTab: React.FC<{
             <tbody>
               {imports.map((imp) => (
                 <tr key={imp.id}>
-                  <td className="font-mono-code">#{imp.id}</td>
+                  <td className="font-mono-figure">#{imp.id}</td>
                   <td className="font-semibold">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span>{maskPanText(imp.filename)}</span>
                       {imp.auto_applied && (
-                        <span className="px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] font-semibold">
+                        <Badge tone="gain">
                           Auto-applied{imp.producer_label ? ` · ${imp.producer_label}` : ""}
-                        </span>
+                        </Badge>
                       )}
-                      {imp.transcribed_by_agent && (
-                        <span className="px-1.5 py-0.5 text-[10px] rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] font-semibold">
-                          Transcribed by an agent
-                        </span>
-                      )}
+                      {imp.transcribed_by_agent && <Badge tone="warning">Transcribed by an agent</Badge>}
                     </div>
                   </td>
                   <td>{sourceKindLabel(imp.source_kind)}</td>
-                  <td className="font-mono-code text-[12px]">
+                  <td className="font-mono-figure text-sm">
                     {formatIst(imp.imported_at)}
                   </td>
                   <td className="num">{imp.event_count}</td>
                   <td>
-                    <span
-                      className={`px-1.5 py-0.5 text-[11px] rounded-[2px] border font-semibold ${
-                        imp.status === "committed"
-                          ? "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
-                          : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
-                      }`}
-                    >
+                    <Badge tone={imp.status === "committed" ? "gain" : "neutral"}>
                       {imp.status}
-                    </span>
+                    </Badge>
                   </td>
                   <td>
                     <div className="space-y-1.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {imp.status === "committed" &&
                           (confirmReverseId === imp.id ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px]">
-                              <button
-                                type="button"
+                            <span className="inline-flex items-center gap-1.5 text-xs">
+                              <Button
+                                variant="danger"
+                                size="sm"
                                 onClick={async () => {
                                   setError(null);
                                   setUndoResult(null);
@@ -174,66 +163,67 @@ export const InboxHistoryTab: React.FC<{
                                     setConfirmReverseId(null);
                                   }
                                 }}
-                                className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-loss)] text-[var(--cv-loss-ink)] font-semibold"
                               >
                                 Reverse import
-                              </button>
-                              <button
-                                type="button"
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
                                 onClick={() => setConfirmReverseId(null)}
-                                className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                               >
                                 Cancel
-                              </button>
+                              </Button>
                             </span>
                           ) : (
-                            <button
-                              type="button"
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              icon={<RotateCcw />}
                               onClick={() => setConfirmReverseId(imp.id)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-loss)] hover:text-[var(--cv-loss)]"
                             >
-                              <RotateCcw className="w-3 h-3" />
-                              <span>Reverse</span>
-                            </button>
+                              Reverse
+                            </Button>
                           ))}
-                        <button
-                          type="button"
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           disabled={rereadBusy}
                           onClick={() => void doReread(imp.id)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)] text-[12px] hover:border-[var(--cv-accent)] hover:text-[var(--cv-accent)] disabled:opacity-50"
                         >
                           Read this file again
-                        </button>
+                        </Button>
                       </div>
                       {rereadPromptId === imp.id && (
-                        <div className="p-2 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[11px] space-y-1">
+                        <div className="p-2 rounded-box border border-warning bg-warning-soft text-xs space-y-1">
                           <div>This PDF is locked. Enter its password to read it again.</div>
                           <div className="flex items-center gap-1.5">
-                            <input
-                              type="password"
-                              aria-label={`PDF password for ${maskPanText(imp.filename)}`}
-                              value={rereadPassword}
-                              onChange={(e) => setRereadPassword(e.target.value)}
-                              className="w-36 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
-                            />
-                            <button
-                              type="button"
+                            <div className="w-36 shrink-0">
+                              <Input
+                                type="password"
+                                size="sm"
+                                aria-label={`PDF password for ${maskPanText(imp.filename)}`}
+                                value={rereadPassword}
+                                onChange={(e) => setRereadPassword(e.target.value)}
+                              />
+                            </div>
+                            <Button
+                              variant="primary"
+                              size="sm"
                               disabled={rereadBusy}
                               onClick={() => void doReread(imp.id, rereadPassword)}
-                              className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
                             >
                               Read with password
-                            </button>
-                            <button
-                              type="button"
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
                               onClick={() => {
                                 setRereadPromptId(null);
                                 setRereadPassword("");
                               }}
-                              className="px-2 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
                             >
                               Cancel
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       )}
@@ -243,7 +233,7 @@ export const InboxHistoryTab: React.FC<{
               ))}
             </tbody>
           </table>
-        </div>
+        </Card>
       )}
     </div>
   );

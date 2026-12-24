@@ -401,7 +401,7 @@ def _event_quality(ledger: Ledger, ev: LedgerEvent) -> dict[str, object]:
     detail = ev.detail if isinstance(ev.detail, dict) else {}
     is_nps_change = bool(detail.get("nps_scheme_change"))
     return {
-        "instrument_kind": inst.kind if inst is not None else None,
+        "instrument_kind": inst.effective_kind if inst is not None else None,
         "employee_amount": _event_amount_detail(ev, "employee_amount"),
         "employer_amount": _event_amount_detail(ev, "employer_amount"),
         "voluntary_amount": _event_amount_detail(ev, "voluntary_amount"),
@@ -892,6 +892,8 @@ def overview_response(data, ledger: Ledger) -> OverviewResponse:
             BreakdownSliceDto(label=s.label, value=s.value, pct=s.pct)
             for s in data.market_cap_mix
         ],
+        market_cap_eligible_count=data.market_cap_eligible_count,
+        market_cap_unpriced_count=data.market_cap_unpriced_count,
         sector_mix=[
             BreakdownSliceDto(label=s.label, value=s.value, pct=s.pct)
             for s in data.sector_mix

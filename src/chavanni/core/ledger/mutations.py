@@ -16,7 +16,12 @@ from typing import Any
 from chavanni.core.account_labels import account_label as format_account_label
 from chavanni.core.clock import today_ist
 from chavanni.core.db.connect import write_tx
-from chavanni.core.ledger.cash import BANK_LEDGER_KINDS, validate_bank_event
+from chavanni.core.ledger.cash import (
+    BANK_LEDGER_KINDS,
+    CASH_LEDGER_KINDS,
+    FIXED_DEPOSIT_KIND,
+    validate_bank_event,
+)
 from chavanni.core.ledger.engine import ACQUISITION_EVENTS as ACQUISITION_EVENT_TYPES
 from chavanni.core.ledger.engine import DISPOSAL_EVENTS as DISPOSAL_EVENT_TYPES
 from chavanni.core.ledger.engine import (
@@ -28,7 +33,7 @@ from chavanni.core.ledger.engine import (
     replay_lots,
 )
 from chavanni.core.ledger.isin_history import instrument_group_ids
-from chavanni.core.ledger.models import ZERO
+from chavanni.core.ledger.models import ZERO, Ledger, effective_instrument_kind
 from chavanni.core.ledger.quality import (
     ACQUIRED_KNOWN_KEY,
     ACQUIRED_ON_KEY,
@@ -73,6 +78,55 @@ ALLOWED_EDIT_EVENT_TYPES = frozenset(
         "VALUATION",
     }
 )
+ALLOWED_EDIT_EVENT_TYPES_BY_KIND: dict[str, frozenset[str]] = {
+    "equity": frozenset(
+        {"BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT", "RSU_VEST"}
+    ),
+    "etf": frozenset(
+        {"BUY", "SELL", "OPENING_LOT", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT"}
+    ),
+    "mutual_fund": frozenset(
+        {
+            "BUY",
+            "SELL",
+            "OPENING_LOT",
+            "DIVIDEND",
+            "TRANSFER_IN",
+            "TRANSFER_OUT",
+            "SWITCH_IN",
+            "SWITCH_IN_MERGER",
+            "SWITCH_OUT",
+            "REDEMPTION",
+            "DIVIDEND_REINVEST",
+            "SEGREGATION",
+        }
+    ),
+    "sgb": frozenset(
+        {
+            "SGB_ISSUE",
+            "BUY",
+            "SELL",
+            "OPENING_LOT",
+            "INTEREST",
+            "TRANSFER_IN",
+            "TRANSFER_OUT",
+            "REDEMPTION",
+        }
+    ),
+    "epf": frozenset(
+        {"CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"}
+    ),
+    "ppf": frozenset(
+        {"CONTRIBUTION", "INTEREST", "VALUATION", "OPENING_LOT", "WITHDRAWAL"}
+    ),
+    "fixed_deposit": frozenset(
+        {"CONTRIBUTION", "INTEREST", "WITHDRAWAL"}
+    ),
+    "custom": frozenset(
+        {"BUY", "SELL", "OPENING_LOT", "DIVIDEND", "VALUATION", "TRANSFER_IN", "TRANSFER_OUT"}
+    ),
+    "nps": frozenset({"BUY"}),
+}
 
 
 def _append_user_reversal(
@@ -938,6 +992,18 @@ def check_new_shortfalls(
     for ud in rep.unmatched_disposals:
         key = (ud.account_id, ud.instrument_id, ud.date)
         after[key] = after.get(key, ZERO) + ud.units
+    raise_new_shortfalls(ledger, before, after, verb=verb, confirm_word=confirm_word)
+
+
+def raise_new_shortfalls(
+    ledger: Ledger,
+    before: Mapping[tuple[int, int, date], Decimal],
+    after: Mapping[tuple[int, int, date], Decimal],
+    *,
+    verb: str,
+    confirm_word: str,
+) -> None:
+    """Raise ShortfallRequiredError for the sales with more unmatched units in `after`."""
     shortfalls: list[Shortfall] = []
     for (account_id, inst_id, trade_date), units in after.items():
         if units <= before.get((account_id, inst_id, trade_date), ZERO):
@@ -1020,6 +1086,27 @@ def _parse_strict_date(value: object, field: str) -> date:
     return parsed
 
 
+def _effective_row_kind(row: sqlite3.Row) -> str:
+    keys = row.keys()
+    stored = str(row["instrument_kind"] or "").lower() if "instrument_kind" in keys else ""
+    if not stored:
+        return ""
+    raw_meta = row["instrument_metadata"] if "instrument_metadata" in keys else None
+    try:
+        meta = json.loads(raw_meta) if raw_meta else {}
+    except (json.JSONDecodeError, TypeError):
+        meta = {}
+    return effective_instrument_kind(
+        kind=stored,
+        isin=str(row["instrument_isin"]) if "instrument_isin" in keys and row["instrument_isin"] else None,
+        ticker=str(row["instrument_ticker"]) if "instrument_ticker" in keys and row["instrument_ticker"] else None,
+        name=str(row["instrument_name"]) if "instrument_name" in keys and row["instrument_name"] else None,
+        category=str(row["instrument_category"]) if "instrument_category" in keys and row["instrument_category"] else None,
+        sub_category=str(row["instrument_sub_category"]) if "instrument_sub_category" in keys and row["instrument_sub_category"] else None,
+        metadata=meta if isinstance(meta, dict) else {},
+    ).lower()
+
+
 def _event_result(
     row: sqlite3.Row,
     *,
@@ -1051,7 +1138,7 @@ def _event_result(
         "event_type": ev_type,
         "instrument_id": int(row["instrument_id"]),
         "instrument_name": str(row["instrument_name"]),
-        "instrument_kind": str(row["instrument_kind"]) if "instrument_kind" in row.keys() else None,
+        "instrument_kind": _effective_row_kind(row) or None,
         "account_label": format_account_label(row["institution"], row["external_id"], row["kind"]),
         "owner_pan": str(row["owner_pan"]) if row["owner_pan"] else None,
         "quantity": format_event_decimal(qty_d, 4),
@@ -1150,7 +1237,10 @@ def edit_event(
     row = conn.execute(
         """
         SELECT le.*, a.institution, a.external_id, a.kind, a.owner_pan,
-               i.name AS instrument_name, i.kind AS instrument_kind
+               i.name AS instrument_name, i.kind AS instrument_kind,
+               i.isin AS instrument_isin, i.ticker AS instrument_ticker,
+               i.category AS instrument_category, i.sub_category AS instrument_sub_category,
+               i.metadata AS instrument_metadata
         FROM ledger_events le
         JOIN accounts a ON a.id = le.account_id
         JOIN instruments i ON i.id = le.instrument_id
@@ -1221,22 +1311,65 @@ def edit_event(
 
     stored_event_type = str(row["event_type"])
     ev_type = (event_type if event_type is not None else stored_event_type).strip().upper()
-    if ev_type not in ALLOWED_EDIT_EVENT_TYPES:
-        raise ValueError(f"Unsupported event_type '{event_type}'.")
-    edit_instrument_kind = str(row["instrument_kind"] or "").lower()
-    if ev_type == "VALUATION" and edit_instrument_kind not in ("epf", "ppf", "custom"):
-        raise ValueError("VALUATION is only for EPF, PPF and custom assets.")
-    if edit_instrument_kind in ("epf", "ppf") and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
-        raise ValueError(
-            "EPF and PPF accounts don't support transfers. Enter a WITHDRAWAL or an "
-            "OPENING_LOT balance instead."
-        )
-    if edit_instrument_kind in ("epf", "ppf") and ev_type in ("DIVIDEND", "DIVIDEND_REINVEST"):
-        raise ValueError(
-            "EPF and PPF accounts don't support dividends. Enter INTEREST or a "
-            "CONTRIBUTION instead."
-        )
+    edit_instrument_kind = _effective_row_kind(row)
     type_changed = ev_type != stored_event_type
+    if type_changed and ev_type not in ALLOWED_EDIT_EVENT_TYPES:
+        raise ValueError(f"Unsupported event_type '{event_type}'.")
+
+    try:
+        old_detail = json.loads(row["detail"] or "{}")
+        if not isinstance(old_detail, dict):
+            old_detail = {}
+    except json.JSONDecodeError:
+        old_detail = {}
+
+    is_statement_opening = stored_event_type == "OPENING_LOT" and is_opening_balance(old_detail)
+    if is_statement_opening and type_changed:
+        # The row holds the statement's whole balance and adds only the units no other record
+        # explains. Any other type would count the whole balance on top of them (issue #201).
+        raise ValueError(
+            "This is a balance from a statement, so its type can't be changed. Enter the cost and "
+            "purchase date here, or delete it and add the purchase yourself."
+        )
+
+    if type_changed:
+        if edit_instrument_kind == "nps" and old_detail.get("nps_charge") and ev_type != "TRANSFER_OUT":
+            raise ValueError("An NPS charge must remain a TRANSFER_OUT.")
+        if edit_instrument_kind == "nps" and ev_type in (
+            "DIVIDEND",
+            "DIVIDEND_REINVEST",
+            "INTEREST",
+        ):
+            raise ValueError(
+                f"{ev_type} is not supported for NPS; NPS tax isn't supported yet."
+            )
+        if ev_type == "VALUATION" and edit_instrument_kind not in ("epf", "ppf", "custom"):
+            raise ValueError("VALUATION is only for EPF, PPF and custom assets.")
+        if edit_instrument_kind in ("epf", "ppf") and ev_type in ("TRANSFER_IN", "TRANSFER_OUT"):
+            raise ValueError(
+                "EPF and PPF accounts don't support transfers. Enter a WITHDRAWAL or an "
+                "OPENING_LOT balance instead."
+            )
+        if edit_instrument_kind in ("epf", "ppf") and ev_type in ("DIVIDEND", "DIVIDEND_REINVEST"):
+            raise ValueError(
+                "EPF and PPF accounts don't support dividends. Enter INTEREST or a "
+                "CONTRIBUTION instead."
+            )
+        if edit_instrument_kind == "custom" and ev_type in ("CONTRIBUTION", "WITHDRAWAL"):
+            validate_custom_event(
+                event_type=ev_type, instrument_kind=edit_instrument_kind, quantity=ZERO, amount=ZERO
+            )
+        allowed_for_kind = ALLOWED_EDIT_EVENT_TYPES_BY_KIND.get(edit_instrument_kind)
+        if allowed_for_kind is not None and ev_type not in allowed_for_kind:
+            if edit_instrument_kind == FIXED_DEPOSIT_KIND:
+                raise ValueError(
+                    "Fixed deposits support CONTRIBUTION, INTEREST credited to the deposit, "
+                    "and WITHDRAWAL."
+                )
+            raise ValueError(
+                f"{ev_type} is not supported for {edit_instrument_kind} holdings. "
+                f"Choose one of: {', '.join(sorted(allowed_for_kind))}."
+            )
 
     if trade_date is not None:
         trade_d = parse_event_date(trade_date)
@@ -1264,14 +1397,7 @@ def edit_event(
             return stored, False
         return parsed, True
 
-    try:
-        old_detail = json.loads(row["detail"] or "{}")
-        if not isinstance(old_detail, dict):
-            old_detail = {}
-    except json.JSONDecodeError:
-        old_detail = {}
-
-    instrument_kind = str(row["instrument_kind"] or "").lower()
+    instrument_kind = edit_instrument_kind
     if instrument_kind == "custom":
         validate_custom_amount_present(
             event_type=ev_type,
@@ -1282,9 +1408,14 @@ def edit_event(
     amt_d, amt_changed = _effective("amount", amount, stored_amt_d)
     fees_d, fees_changed = _effective("fees", fees, stored_fees_d)
     px_d, px_changed = _effective("price", price, stored_px_d)
+    is_amount_only_event = (
+        instrument_kind in CASH_LEDGER_KINDS
+        or ev_type == "DIVIDEND"
+        or (instrument_kind == "sgb" and ev_type == "INTEREST")
+    )
+    is_custom_valuation = instrument_kind == "custom" and ev_type == "VALUATION"
     if (
-        instrument_kind == "custom"
-        and ev_type == "VALUATION"
+        is_custom_valuation
         and px_changed
         and not amt_changed
         and not qty_changed
@@ -1294,16 +1425,25 @@ def edit_event(
             "A stated value's price comes from its amount and units. Change the amount or the units."
         )
 
+    # Changing into an amount-only or custom-valuation type normalizes hidden fields from the old
+    # type to match create conventions instead of carrying stale units, prices or fees over (even
+    # if a client resends the stored values from the previous type).
+    if type_changed and is_amount_only_event:
+        if quantity is None or not qty_changed:
+            qty_d = Decimal("1")
+        if fees is None or not fees_changed:
+            fees_d = ZERO
+        if price is None or not px_changed:
+            px_d = (
+                amt_d
+                if instrument_kind in ("epf", "ppf") and ev_type == "OPENING_LOT"
+                else Decimal("1")
+            )
+    elif type_changed and is_custom_valuation and (fees is None or not fees_changed):
+        fees_d = ZERO
+
     _require_positive_quantity(ev_type, qty_d)
 
-    is_statement_opening = stored_event_type == "OPENING_LOT" and is_opening_balance(old_detail)
-    if is_statement_opening and type_changed:
-        # The row holds the statement's whole balance and adds only the units no other record
-        # explains. Any other type would count the whole balance on top of them (issue #201).
-        raise ValueError(
-            "This is a balance from a statement, so its type can't be changed. Enter the cost and "
-            "purchase date here, or delete it and add the purchase yourself."
-        )
     display_added: Decimal | None = None
     if is_statement_opening:
         shown_ledger = load_ledger(conn, instrument_ids=[int(row["instrument_id"])])
@@ -1337,8 +1477,17 @@ def edit_event(
     amt_changed = amt_d != stored_amt_d
     fees_changed = fees_d != stored_fees_d
     px_changed = px_d != stored_px_d
-    if instrument_kind == "custom" and (
-        type_changed or date_changed or qty_changed or amt_changed or fees_changed or px_changed
+    is_legacy_custom_cash = (
+        instrument_kind == "custom"
+        and not type_changed
+        and ev_type in ("CONTRIBUTION", "WITHDRAWAL")
+    )
+    if (
+        instrument_kind == "custom"
+        and not is_legacy_custom_cash
+        and (
+            type_changed or date_changed or qty_changed or amt_changed or fees_changed or px_changed
+        )
     ):
         validate_custom_event(
             event_type=ev_type, instrument_kind=instrument_kind, quantity=qty_d, amount=amt_d
@@ -1346,11 +1495,31 @@ def edit_event(
 
     price_derived = False
     amount_derived = False
+    is_legacy_fd_type = (
+        instrument_kind == FIXED_DEPOSIT_KIND
+        and not type_changed
+        and ev_type not in ("CONTRIBUTION", "INTEREST", "WITHDRAWAL")
+    )
     try:
-        if instrument_kind in BANK_LEDGER_KINDS:
+        if is_legacy_fd_type:
+            if amt_d <= ZERO:
+                raise ValueError("Enter a fixed-deposit amount greater than zero.")
+        elif instrument_kind in BANK_LEDGER_KINDS:
             validate_bank_event(
                 ev_type, amount=amt_d, fees=fees_d, quantity=qty_d, price=px_d, kind=instrument_kind,
             )
+        elif instrument_kind in ("epf", "ppf") and ev_type == "OPENING_LOT":
+            # EPF/PPF opening balances store price = amount (matching manual creation).
+            if not px_changed and amt_changed:
+                px_d = amt_d
+                px_changed = px_d != stored_px_d
+        elif is_amount_only_event:
+            # Balance assets and cash-only income events store placeholder quantity/price;
+            # editing the amount must not overwrite price with a synthetic amount / quantity.
+            pass
+        elif is_custom_valuation:
+            # Stated value's price is computed directly from amount and units below.
+            pass
         elif ev_type in _BUY_SELL_EVENT_TYPES:
             if px_changed and amt_changed:
                 # Both final values are supplied: the invariant check below decides consistency.
@@ -1421,7 +1590,11 @@ def edit_event(
 
     values_changed = qty_changed or px_changed or amt_changed
     # Sending back the stored values is a no-op, even for a stored row that breaks these rules.
-    if values_changed or fees_changed or date_changed or type_changed:
+    # Amount-only edits that keep a legacy/balance event_type skip unit-based pricing checks.
+    if (
+        (values_changed or fees_changed or date_changed or type_changed)
+        and not (is_amount_only_event and not type_changed)
+    ):
         validate_event_values(
             ev_type,
             calc_qty if calc_qty > ZERO else qty_d,
@@ -1432,6 +1605,7 @@ def edit_event(
             type_changed=type_changed and not values_changed,
             check_other_pricing=(
                 (values_changed or type_changed)
+                and not is_amount_only_event
                 and not (instrument_kind == "custom" and is_statement_opening)
             ),
             check_priced_cash_value=(values_changed or type_changed),

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
+import { Badge, Button, Callout, Field, Input } from "../ui";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
@@ -30,31 +31,25 @@ export const SgbDetailsPanel: React.FC<{
   if (!details) return null;
   const canEdit = details.can_edit;
   const row = (label: string, value: React.ReactNode) => (
-    <div className="flex items-baseline justify-between gap-3 py-1 border-b border-[var(--cv-rule)] last:border-b-0">
-      <span className="text-[11.5px] text-[var(--cv-ink-muted)]">{label}</span>
-      <span className="font-mono-code text-[12px] text-right">{value}</span>
+    <div className="flex items-baseline justify-between gap-3 py-1 border-b border-rule last:border-b-0">
+      <span className="text-sm text-ink-muted">{label}</span>
+      <span className="font-mono-figure text-sm text-right">{value}</span>
     </div>
   );
   return (
-    <div className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] space-y-2 text-[12px]">
+    <div className="p-2.5 rounded-box border border-rule bg-surface space-y-2 text-sm">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="font-semibold text-[13px]">SGB details</h4>
-        <span
-          className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-semibold border ${
-            details.from_builtin_table
-              ? "border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)]"
-              : "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-ink-muted)]"
-          }`}
-        >
+        <h4 className="font-semibold text-base">SGB details</h4>
+        <Badge tone={details.from_builtin_table ? "neutral" : "warning"}>
           {details.from_builtin_table
             ? "From built-in table"
             : details.has_user_details
               ? "Entered by you"
               : "Details needed"}
-        </span>
+        </Badge>
       </div>
       {details.series_name && (
-        <div className="text-[11.5px] text-[var(--cv-ink-muted)]">
+        <div className="text-sm text-ink-muted">
           {details.series_name}
           {details.nse_symbol ? ` · ${details.nse_symbol}` : ""}
         </div>
@@ -72,7 +67,7 @@ export const SgbDetailsPanel: React.FC<{
               : "—"
           )}
           {row("Coupon", details.coupon_pct ? `${details.coupon_pct}% p.a.` : "—")}
-          <p className="mt-1.5 text-[11px] text-[var(--cv-ink-muted)] leading-snug">
+          <p className="mt-1.5 text-xs text-ink-muted leading-snug">
             The issue price is the nominal price before the online discount, and is only the coupon
             base — it is never your purchase cost.
           </p>
@@ -81,7 +76,7 @@ export const SgbDetailsPanel: React.FC<{
               href={details.source_issue}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 inline-block text-[11px] text-[var(--cv-accent)] underline break-all"
+              className="mt-1 inline-block text-xs text-accent underline break-all"
             >
               Source: {details.source_issue}
             </a>
@@ -109,67 +104,52 @@ export const SgbDetailsPanel: React.FC<{
           }}
           className="space-y-2"
         >
-          <p className="text-[11px] text-[var(--cv-ink-muted)] leading-snug">
+          <p className="text-xs text-ink-muted leading-snug">
             This ISIN is not in the built-in tranche table. Enter its details; they are used for
             clean pricing, and the nominal issue price is never your purchase cost.
           </p>
           <div className="grid grid-cols-2 gap-1.5">
-            <label className="space-y-0.5">
-              <span className="block text-[11px] text-[var(--cv-ink-muted)]">Issue date</span>
-              <input
+            <Field label="Issue date">
+              <Input
+                size="sm"
                 type="date"
                 value={issueDate}
                 onChange={(e) => setIssueDate(e.target.value)}
-                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
-            </label>
-            <label className="space-y-0.5">
-              <span className="block text-[11px] text-[var(--cv-ink-muted)]">Maturity date</span>
-              <input
+            </Field>
+            <Field label="Maturity date">
+              <Input
+                size="sm"
                 type="date"
                 value={maturityDate}
                 onChange={(e) => setMaturityDate(e.target.value)}
-                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
-            </label>
-            <label className="space-y-0.5">
-              <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                Nominal issue price / g (₹)
-              </span>
-              <input
+            </Field>
+            <Field label="Nominal issue price / g (₹)">
+              <Input
+                size="sm"
                 type="text"
                 inputMode="decimal"
                 value={faceValue}
                 onChange={(e) => setFaceValue(e.target.value)}
-                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
-            </label>
-            <label className="space-y-0.5">
-              <span className="block text-[11px] text-[var(--cv-ink-muted)]">Coupon (% p.a., 0–20)</span>
-              <input
+            </Field>
+            <Field label="Coupon (% p.a., 0–20)">
+              <Input
+                size="sm"
                 type="text"
                 inputMode="decimal"
                 value={couponPct}
                 onChange={(e) => setCouponPct(e.target.value)}
-                className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
               />
-            </label>
+            </Field>
           </div>
           {err && (
-            <div
-              role="alert"
-              className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)]"
-            >
-              {err}
-            </div>
+            <Callout tone="error">{err}</Callout>
           )}
-          <button
-            type="submit"
-            disabled={busy}
-            className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
-          >
+          <Button type="submit" variant="primary" size="sm" disabled={busy}>
             {busy ? "Saving…" : "Save SGB details"}
-          </button>
+          </Button>
         </form>
       )}
     </div>

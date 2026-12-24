@@ -110,6 +110,10 @@ class AuthStatusResponse(BaseModel):
         description="Why passkey registration and sign-in are unavailable on this host, if they are.",
     )
     launch_mode: Literal["start", "web"] = "web"
+    is_desktop_app: bool = Field(
+        default=False,
+        description="True for the Mac or Linux app, which has no `chavanni` command.",
+    )
     has_legacy_passkeys: bool = False
 
 
@@ -258,6 +262,10 @@ class MetaResponse(BaseModel):
         default="",
         description="Content version of Inbox alerts, deliveries, and webhook config.",
     )
+    plugins_version: str = Field(
+        default="",
+        description="Content version of WASM plugin state, cached Overview cards, and global kill switch.",
+    )
 
 
 class DataModeResponse(BaseModel):
@@ -286,6 +294,13 @@ class DataModeResponse(BaseModel):
             "Content version of the active ledger; changes when a ledger input changes, so an "
             "open tab can revalidate its in-memory cache."
         )
+    )
+    plugins_version: str = Field(
+        default="",
+        description=(
+            "Content version of WASM plugin state, cached Overview cards, and global kill switch; "
+            "changes when scheduled or manual plugin runs update state."
+        ),
     )
 
 
@@ -514,6 +529,156 @@ class ReturnsLeftOutDto(BaseModel):
     twr: bool = Field(description="Whether TWR leaves those instruments out too.")
 
 
+class PluginCardBadgeDto(BaseModel):
+    label: str
+    tone: Literal["neutral", "info", "positive", "warning", "danger"]
+
+
+class PluginCardMetricDto(BaseModel):
+    label: str
+    value: str
+    subtext: str | None = None
+    tone: Literal["neutral", "info", "positive", "warning", "danger"] | None = None
+
+
+class PluginCardBarDto(BaseModel):
+    label: str
+    current_pct: str
+    target_pct: str | None = None
+    delta_pct: str | None = None
+    value_display: str | None = None
+    tone: Literal["neutral", "info", "positive", "warning", "danger"] | None = None
+
+
+class PluginCardTableDto(BaseModel):
+    columns: list[str]
+    rows: list[list[str]]
+
+
+class PluginCardCalloutDto(BaseModel):
+    title: str
+    body: str
+    tone: Literal["neutral", "info", "warning"]
+
+
+class PluginCardContentDto(BaseModel):
+    key: str
+    title: str
+    subtitle: str | None = None
+    badge: PluginCardBadgeDto | None = None
+    disclaimer: str | None = None
+    metrics: list[PluginCardMetricDto] = Field(default_factory=list)
+    bars: list[PluginCardBarDto] = Field(default_factory=list)
+    table: PluginCardTableDto | None = None
+    callouts: list[PluginCardCalloutDto] = Field(default_factory=list)
+    footer: str | None = None
+
+
+class OverviewPluginCardDto(BaseModel):
+    plugin_id: str
+    plugin_name: str
+    plugin_source: Literal["bundled", "unverified"]
+    card_key: str
+    run_date: str
+    generated_at: str
+    stale_refresh: bool = False
+    stale_error: str | None = None
+    card: PluginCardContentDto
+
+
+class PluginSettingSpecDto(BaseModel):
+    key: str
+    label: str
+    type: Literal["decimal", "integer", "boolean", "string", "select"]
+    default: str | int | bool
+    min: str | int | None = None
+    max: str | int | None = None
+    help: str | None = None
+    options: list[str] = Field(default_factory=list)
+    max_length: int | None = None
+
+
+class PluginDto(BaseModel):
+    id: str
+    name: str
+    version: str
+    description: str
+    author: str
+    source: Literal["bundled", "unverified"]
+    enabled: bool
+    status: Literal["off", "active", "paused"]
+    permissions_summary: list[str]
+    views: list[str]
+    outputs: list[str]
+    settings_schema: list[PluginSettingSpecDto]
+    settings_values: dict[str, str | int | bool]
+    last_run_at: str | None = None
+    last_run_status: str | None = None
+    last_run_duration_ms: int | None = None
+    last_run_fuel: int | None = None
+    consecutive_failures: int = 0
+    paused_at: str | None = None
+    pause_reason: str | None = None
+    last_error: str | None = None
+    last_logs: list[str] = Field(default_factory=list)
+
+
+class PluginsListResponse(BaseModel):
+    plugins_enabled: bool
+    plugins: list[PluginDto]
+
+
+class PluginGlobalToggleRequest(BaseModel):
+    enabled: bool
+
+
+class PluginGlobalToggleResponse(BaseModel):
+    plugins_enabled: bool
+
+
+class PluginToggleRequest(BaseModel):
+    enabled: bool
+
+
+class PluginSettingsRequest(BaseModel):
+    settings: dict[str, Any]
+
+
+class PluginPreviewRequest(BaseModel):
+    settings: dict[str, Any] | None = None
+
+
+class PluginPreviewResponse(BaseModel):
+    plugin_id: str
+    run_date: str
+    permissions_summary: list[str]
+    cards: list[PluginCardContentDto]
+    alerts: list[dict[str, Any]]
+    proposals: list[dict[str, Any]]
+    logs: list[str]
+    duration_ms: int
+    fuel_consumed: int
+
+
+class PluginRunOutcomeDto(BaseModel):
+    plugin_id: str
+    ok: bool
+    skipped: bool = False
+    skip_reason: str | None = None
+    cards_count: int = 0
+    alerts_count: int = 0
+    proposals_count: int = 0
+    duration_ms: int = 0
+    fuel_consumed: int = 0
+    error: str | None = None
+    paused: bool = False
+
+
+class PluginActionResponse(BaseModel):
+    plugin: PluginDto
+    run: PluginRunOutcomeDto | None = None
+
+
 class OverviewResponse(BaseModel):
     as_of: str
     scope_label: str
@@ -579,6 +744,21 @@ class OverviewResponse(BaseModel):
     holdings_count: int = 0
     asset_mix: list[BreakdownSliceDto] = Field(default_factory=list)
     market_cap_mix: list[BreakdownSliceDto] = Field(default_factory=list)
+    market_cap_eligible_count: int = Field(
+        default=0,
+        description=(
+            "Holdings eligible for equity market-cap look-through (direct company shares and "
+            "look-through-eligible ETFs/mutual funds, excluding gold, debt, unknown funds, "
+            "REITs/InvITs and bonds)."
+        ),
+    )
+    market_cap_unpriced_count: int = Field(
+        default=0,
+        description=(
+            "Subset of market_cap_eligible_count with no current price, so they cannot be "
+            "valued for equity market-cap mix yet."
+        ),
+    )
     sector_mix: list[BreakdownSliceDto] = Field(default_factory=list)
     top_holdings: list[OverviewHoldingDto] = Field(default_factory=list)
     top_gainers: list[OverviewHoldingDto] = Field(default_factory=list)
@@ -639,6 +819,10 @@ class OverviewResponse(BaseModel):
     pending_bonus_note: str | None = Field(
         default=None,
         description="Holdings with bonus shares due, for example 'Includes 100 bonus shares due on 15 Dec 2026.'",
+    )
+    plugin_cards: list[OverviewPluginCardDto] = Field(
+        default_factory=list,
+        description="Cached Overview cards emitted by enabled, unpaused sandboxed WASM plugins (household scope only).",
     )
 
 
@@ -1128,6 +1312,11 @@ class ReconcileRowDto(BaseModel):
     note: str = Field(default="", description="Why a row can't be compared, or how mixed dates were compared.")
     transcribed_by_agent: bool = False
     corporate_action_hint: str | None = None
+    outside_broker_hint: str | None = Field(
+        default=None,
+        description="Set when a broker marked as settling outside Chavanni may hold the same units "
+        "as this statement of the person's only demat, so they may be counted twice.",
+    )
     quality: QualityDto
 
 
@@ -1250,6 +1439,14 @@ class SecondBackupFolderDto(BaseModel):
     last_attempt_at: str | None = None
     last_attempt_status: str | None = None
     same_device: bool | None = None
+    encrypted: bool = Field(default=False, description="New copies are encrypted with a passphrase.")
+    encryption_error: str | None = Field(
+        default=None, description="Why no encrypted copy can be made until the passphrase is entered."
+    )
+    latest_encrypted: bool = False
+    plain_copies: bool = Field(
+        default=False, description="Unencrypted copies made by this installation are in the folder."
+    )
 
 
 class DataHealthBackupDto(BaseModel):
@@ -2070,6 +2267,10 @@ class DepositoryGroupDto(BaseModel):
     suggested_answer: str | None = Field(
         default=None,
         description="Answer that fits when the units are already held there or at a linked broker (skip), never preselected.",
+    )
+    add_keeps_cost: bool = Field(
+        default=False,
+        description="Add carries over the cost recorded with the transfer out of the person's other demat.",
     )
 
 
@@ -3110,9 +3311,9 @@ class ReviewGainsImpactDto(BaseModel):
 
 class ReviewOverallImpactDto(BaseModel):
     holdings_affected: int = 0
-    before_cost: str = "0.00"
-    after_cost: str = "0.00"
-    delta_cost: str = "0.00"
+    before_cost: str | None = "0.00"
+    after_cost: str | None = "0.00"
+    delta_cost: str | None = "0.00"
     before_realized_gain: str = "0.00"
     after_realized_gain: str = "0.00"
     delta_realized_gain: str = "0.00"
@@ -3157,8 +3358,8 @@ class ReviewAccountImpactDto(BaseModel):
     before_units: str
     after_units: str
     delta_units: str
-    before_cost: str
-    after_cost: str
+    before_cost: str | None
+    after_cost: str | None
     before_value: str | None = None
     after_value: str | None = None
     delta_value: str | None = None
@@ -3639,6 +3840,9 @@ class SettingsSummaryResponse(BaseModel):
     mcp_http_enabled: bool
     mcp_http_url: str
     mcp_stdio_command: str
+    mcp_stdio_argv: list[str] = Field(
+        description="The same command as separate parts, for an AI app's config file.",
+    )
     preferences: dict[str, str]
     dismissed_notes_count: int
     backups: list[BackupFileDto]
@@ -3647,8 +3851,19 @@ class SettingsSummaryResponse(BaseModel):
     imports_path: str = ""
     raw_statements_count: int = 0
     raw_statements_size_bytes: int = 0
+    resolved_inbox_files_count: int = Field(
+        default=0, description="Files of approved or rejected Inbox items still in the database."
+    )
     second_backup: SecondBackupFolderDto | None = None
     corporate_action_coverage: CorporateActionCoverageDto | None = None
+
+
+class DeletedFilesResponse(BaseModel):
+    deleted: int
+    kept: int = Field(
+        default=0,
+        description="Files of the same kind still there: not Chavanni's, in use, or not deletable.",
+    )
 
 
 class PreferencesUpdateRequest(BaseModel):

@@ -55,6 +55,28 @@ def test_parse_nse_ca_date_formats_and_errors() -> None:
         parse_nse_ca_date("2026/99/99")
 
 
+@pytest.mark.parametrize(
+    ("purpose", "kept"),
+    [
+        # As NSE wrote them in November and December 2026.
+        ("INTDIV - RS 3 PER SH", False),
+        ("INT DIV - RE 1 PER SH", False),
+        ("SPLDIV-1.50/INTDIV-1.50", False),
+        ("DIV - RS 5/- PER SH", False),
+        ("INTDIV - RS 3 PER SH/BONUS 1:1", True),
+        ("INTDIV - RS 3 PER SH & CNSLDATNRE1 TO RS10", True),
+        ("INTDIV - RS 3 PER SH CNSLDATNRE1 TO RS10", True),
+        ("CNSLDATNRE1 TO RS10", True),
+    ],
+)
+def test_dividends_are_not_actions_to_review(purpose: str, kept: bool) -> None:
+    csv_text = (
+        "SERIES,SYMBOL,SECURITY,RECORD_DT,BC_STRT_DT,BC_END_DT,EX_DT,ND_STRT_DT,ND_END_DT,PURPOSE\n"
+        f"EQ,ALPHA,Alpha Ltd,23/12/2026,,,23/12/2026,,,{purpose}\n"
+    )
+    assert bool(parse_nse_bc_csv(csv_text, trade_date=date(2026, 12, 23))) is kept
+
+
 def test_parse_nse_bc_csv_filters_routine_keeps_compound_and_validates_headers() -> None:
     csv_text = "\n".join(
         [

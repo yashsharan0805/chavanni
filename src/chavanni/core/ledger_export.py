@@ -68,10 +68,15 @@ from chavanni.core.ledger.user_actions import (
     content_checksum,
     record_checksum,
 )
-from chavanni.core.settings import ALLOWED_SETTING_KEYS, normalize_setting_value
+from chavanni.core.settings import (
+    ALLOWED_SETTING_KEYS,
+    LOCAL_SETTING_KEYS,
+    UNEXPORTED_SETTING_KEYS,
+    normalize_setting_value,
+)
 
 MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
-COMPATIBLE_ARCHIVE_SCHEMA_VERSIONS: frozenset[int] = frozenset({1, 2, 3, 4, 5, 6, 7, SCHEMA_VERSION})
+COMPATIBLE_ARCHIVE_SCHEMA_VERSIONS: frozenset[int] = frozenset({1, 2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION})
 EXPORT_MARKER_PREFIX = "imported_ledger_export:"
 _ARCHIVE_EVENT_TYPES = ALLOWED_EVENT_TYPES | {"REVERSAL"}
 _ARCHIVE_INSTRUMENT_KINDS = ALLOWED_KINDS | {"benchmark"}
@@ -324,7 +329,7 @@ def export_ledger_archive(conn: sqlite3.Connection) -> bytes:
     files["ledger_events.csv"] = _csv_text(EVENT_COLUMNS, event_rows)
     for table, (filename, columns) in _TABLES.items():
         if table == "app_settings":
-            allowed = sorted(ALLOWED_SETTING_KEYS)
+            allowed = sorted(ALLOWED_SETTING_KEYS - UNEXPORTED_SETTING_KEYS)
             placeholders = ",".join("?" for _ in allowed)
             rows = conn.execute(
                 f"SELECT {', '.join(columns)} FROM app_settings "
@@ -2121,6 +2126,13 @@ def commit_ledger_export(
                     "user-entered or imported data (feed-only instruments, prices, job runs and "
                     "changed settings do not count). Nothing was saved."
                 )
+            # Preserve local choices: an archive import must not activate plugins against a newly
+            # imported portfolio, or start keeping statements the user chose not to keep.
+            marks = ",".join("?" for _ in LOCAL_SETTING_KEYS)
+            local_settings = conn.execute(
+                f"SELECT key, value, updated_at FROM app_settings WHERE key IN ({marks})",
+                sorted(LOCAL_SETTING_KEYS),
+            ).fetchall()
             # Settings from the archive win, and feed-only rows are cleared so the archive's ids fit.
             conn.execute("DELETE FROM prices")
             conn.execute("DELETE FROM nav_2018_01_31")
@@ -2138,6 +2150,9 @@ def commit_ledger_export(
             conn.execute("DELETE FROM review_submissions")
             conn.execute("DELETE FROM review_item_files")
             conn.execute("DELETE FROM review_items")
+            conn.execute("DELETE FROM plugin_cards")
+            conn.execute("DELETE FROM plugin_state")
+            conn.execute("DELETE FROM user_plugins")
             _insert_rows(conn, "pans", TABLE_COLUMNS["pans.csv"], tables["pans"])
             accounts = [dict(r) for r in tables["accounts"]]
             for row in accounts:
@@ -2232,7 +2247,10 @@ def commit_ledger_export(
                 TABLE_COLUMNS["dismissed_notes.csv"],
                 tables["dismissed_notes"],
             )
-            for row in tables["app_settings"]:
+            archive_settings = [
+                row for row in tables["app_settings"] if row["key"] not in LOCAL_SETTING_KEYS
+            ]
+            for row in (*archive_settings, *local_settings):
                 conn.execute(
                     """
                     INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)

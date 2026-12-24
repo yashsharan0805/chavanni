@@ -1,0 +1,196 @@
+/*
+ * Sodium: sharp corners, monospace labels and one yellow, on white or near-black. One weight: size and
+ * capitals carry the order.
+ *
+ * Ported from Sodium by Arlan Marat, https://design.how/systems/sodium (MIT, THIRD_PARTY_NOTICES.md).
+ * These are its own token values, written out so a preview can be drawn before the system loads; once
+ * it has, src/systems/sodium/app.css points the same roles at the live tokens. Changed for a ledger:
+ * chart lines use a deeper yellow, because #ffd400 on white is 1.4:1, and the mix colours are widened
+ * to six that can be told apart. passbook.css explains the roles.
+ */
+[data-look="sodium"] {
+  --cv-font-text: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cv-font-display: var(--cv-font-text);
+  --cv-font-code: "Commit Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --cv-font-label: var(--cv-font-code);
+  --cv-font-control: var(--cv-font-code);
+  --cv-weight-strong: 400;
+  --cv-weight-display: 400;
+  --cv-tracking-display: -0.035em;
+
+  --cv-text-2xs: 11px;
+  --cv-text-xs: 12px;
+
+  --cv-label-case: uppercase;
+  --cv-label-spread: 0.6;
+  --cv-control-case: uppercase;
+  --cv-control-tracking: 0.05em;
+
+  --cv-radius-control: 0px;
+  --cv-radius-field: 0px;
+  --cv-radius-card: 0px;
+  --cv-radius-box: 0px;
+  --cv-radius-popup: 0px;
+  --cv-radius-item: 0px;
+  --cv-radius-track: 0px;
+  --cv-radius-badge: 0px;
+
+  --cv-focus-width: 2px;
+  --cv-total-rule: 1px solid;
+}
+
+[data-look="sodium"] {
+  color-scheme: light;
+
+  --cv-surface: #ffffff;
+  --cv-rail: #fafaf7;
+  --cv-surface-raised: #ffffff;
+  --cv-surface-sunken: #fafaf7;
+  --cv-surface-hover: rgba(26, 26, 26, 0.04);
+  --cv-surface-track: #f4f3ee;
+  --cv-scrim: rgba(22, 22, 19, 0.32);
+
+  --cv-ink: #161512;
+  --cv-ink-muted: #55524a;
+
+  --cv-rule: #efede6;
+  --cv-rule-strong: #e2dfd5;
+  --cv-rule-control: #8a8478;
+  --cv-rule-button: #e2dfd5;
+
+  --cv-primary: #ffd400;
+  --cv-primary-hover: #ffdf3d;
+  --cv-primary-edge: #d9b400;
+  --cv-primary-ink: #161512;
+  --cv-primary-finish: radial-gradient(95% 140% at 50% 150%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 68%), linear-gradient(rgba(255, 255, 255, 0.25), rgba(255, 255, 255, 0) 40%);
+  --cv-primary-finish-hover: radial-gradient(95% 140% at 50% 150%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 68%), linear-gradient(rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0) 40%);
+  --cv-button: #f8f7f3;
+  --cv-button-hover: #fefefd;
+
+  --cv-accent: #7a5d00;
+  --cv-accent-hover: #7a5d00;
+  --cv-accent-ink: #ffffff;
+  --cv-accent-soft: #fff4bf;
+  --cv-indicator: #c9a700;
+  --cv-focus: #7a5d00;
+  --cv-check: #ffd400;
+  --cv-check-edge: #a88c00;
+  --cv-check-ink: #161512;
+
+  --cv-highlight: #7a5d00;
+  --cv-highlight-soft: #fff4bf;
+  --cv-gain: #2c6a3a;
+  --cv-gain-soft: #e8f2ea;
+  --cv-loss: #b3261e;
+  --cv-loss-soft: #fdecea;
+  --cv-loss-ink: #ffffff;
+  --cv-warning: #a14b00;
+  --cv-warning-ink: #ffffff;
+  --cv-warning-soft: #fdeee0;
+  --cv-error: #b3261e;
+  --cv-error-soft: #fdecea;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: none;
+  --cv-shadow-raised: none;
+  --cv-shadow-overlay: 0 0 0 1px #8a8478;
+
+  --cv-chart-main: #a88c00;
+  --cv-chart-compare: #2e3a4a;
+  --cv-chart-1: #a88c00;
+  --cv-chart-2: #2e3a4a;
+  --cv-chart-3: #8a8478;
+  --cv-chart-4: #5b4a1a;
+  --cv-chart-5: #c25e00;
+  --cv-chart-6: #2c6a3a;
+  --cv-chart-area-from: rgba(255, 211, 0, 0.32);
+  --cv-chart-area-to: rgba(0, 0, 0, 0);
+
+  --cv-brand: #161512;
+  --cv-brand-ink: #f5f3ee;
+  --cv-brand-ink-muted: #c4c0b6;
+  --cv-brand-ink-subtle: #a19c90;
+  --cv-brand-line: #ffd400;
+  --cv-brand-icon: #ffd400;
+  --cv-seal: #ffd400;
+  --cv-seal-ring: #7a5d00;
+  --cv-seal-ink: #161512;
+}
+
+[data-look="sodium"][data-theme="dark"] {
+  color-scheme: dark;
+
+  --cv-surface: #141412;
+  --cv-rail: #1c1b19;
+  --cv-surface-raised: #141412;
+  --cv-surface-sunken: #1c1b19;
+  --cv-surface-hover: rgba(255, 255, 230, 0.04);
+  --cv-surface-track: #22211e;
+  --cv-scrim: rgba(0, 0, 0, 0.64);
+
+  --cv-ink: #f5f3ee;
+  --cv-ink-muted: #c4c0b6;
+
+  --cv-rule: #22211e;
+  --cv-rule-strong: #2c2a25;
+  --cv-rule-control: #736d61;
+  --cv-rule-button: #2c2a25;
+
+  --cv-primary: #3a3107;
+  --cv-primary-hover: #4a3f09;
+  --cv-primary-edge: #ffd400;
+  --cv-primary-ink: #ffd400;
+  --cv-primary-finish: radial-gradient(95% 140% at 50% 150%, rgba(255, 212, 0, 0.22), rgba(255, 212, 0, 0) 68%), linear-gradient(rgba(255, 212, 0, 0.1), rgba(255, 212, 0, 0) 40%);
+  --cv-primary-finish-hover: radial-gradient(95% 140% at 50% 150%, rgba(255, 212, 0, 0.36), rgba(255, 212, 0, 0) 68%), linear-gradient(rgba(255, 212, 0, 0.16), rgba(255, 212, 0, 0) 40%);
+  --cv-button: #181715;
+  --cv-button-hover: #21201e;
+
+  --cv-accent: #ffd400;
+  --cv-accent-hover: #ffd400;
+  --cv-accent-ink: #141412;
+  --cv-accent-soft: #3a3107;
+  --cv-indicator: #ffd400;
+  --cv-focus: #ffd400;
+  --cv-check: #3a3107;
+  --cv-check-edge: #ffd400;
+  --cv-check-ink: #ffd400;
+
+  --cv-highlight: #ffd400;
+  --cv-highlight-soft: #3a3107;
+  --cv-gain: #8cc79a;
+  --cv-gain-soft: #17271b;
+  --cv-loss: #ff6b57;
+  --cv-loss-soft: #3a1915;
+  --cv-loss-ink: #141412;
+  --cv-warning: #ff9a52;
+  --cv-warning-ink: #141412;
+  --cv-warning-soft: #33200f;
+  --cv-error: #ff6b57;
+  --cv-error-soft: #3a1915;
+
+  --cv-shadow-card: none;
+  --cv-shadow-button: none;
+  --cv-shadow-raised: none;
+  --cv-shadow-overlay: 0 0 0 1px #736d61;
+
+  --cv-chart-main: #ffd400;
+  --cv-chart-compare: #7f97b8;
+  --cv-chart-1: #ffd400;
+  --cv-chart-2: #7f97b8;
+  --cv-chart-3: #8f8a76;
+  --cv-chart-4: #ebdc9c;
+  --cv-chart-5: #ff9a52;
+  --cv-chart-6: #8cc79a;
+  --cv-chart-area-from: rgba(255, 211, 0, 0.18);
+  --cv-chart-area-to: rgba(0, 0, 0, 0);
+
+  --cv-brand: #161512;
+  --cv-brand-ink: #f5f3ee;
+  --cv-brand-ink-muted: #c4c0b6;
+  --cv-brand-ink-subtle: #a19c90;
+  --cv-brand-line: #ffd400;
+  --cv-brand-icon: #ffd400;
+  --cv-seal: #ffd400;
+  --cv-seal-ring: #7a5d00;
+  --cv-seal-ink: #161512;
+}

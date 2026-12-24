@@ -542,3 +542,33 @@ def test_ledger_archive_roundtrip_and_v2_backward_compat(tmp_path: Path) -> None
         conn1.close()
         conn2.close()
         conn3.close()
+
+
+def test_recipe_status_words_count_in_a_column_with_any_heading(tmp_path: Path) -> None:
+    """Nothing in "Remarks" or "Void" looks like an order status; the recipe says that it is one."""
+    toml = (
+        _custom_toml("acme_remarks", extra='default_account = "Acme"')
+        .replace(b'"Qty", "Rate"]', b'"Qty", "Rate", "Remarks"]')
+        .replace(b'"quantity", "price"]', b'"quantity", "price", "ignore"]')
+        + b'\n[status_words."Remarks"]\nSettled = "use"\nVoid = "leave_out"\n'
+    )
+    heading = b"Trade Dt,Scrip,ISIN Code,Action,Qty,Rate,Remarks\n"
+    rows = (
+        b"15-04-2025,Sample Alpha Motors Ltd,INE000A01018,BUY,10,250.00,Settled\n"
+        b"16-04-2025,Sample Alpha Motors Ltd,INE000A01018,BUY,500,250.00,Void\n"
+    )
+    cfg, conn = _setup(tmp_path)
+    try:
+        install_user_recipe(conn, toml)
+        preview = preview_import(conn, heading + rows, "acme.csv")
+        assert [d.event.quantity for d in preview.diff_events] == [10]
+        # A word that the recipe doesn't list is a question, not a trade.
+        with pytest.raises(MappingQuestionsError) as asked:
+            preview_import(
+                conn,
+                heading + rows + b"17-04-2025,Sample Alpha Motors Ltd,INE000A01018,BUY,7,250.00,Aborted\n",
+                "acme2.csv",
+            )
+        assert any("Aborted" in text for text in asked.value.missing)
+    finally:
+        conn.close()

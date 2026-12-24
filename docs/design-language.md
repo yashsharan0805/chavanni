@@ -13,7 +13,7 @@ Chavanni is a modern Indian passbook: khadi paper, indigo ink, vermilion and mar
 
 ## Tokens and typography
 
-Tokens live in `frontend/src/styles/theme.css` as `--cv-*` CSS custom properties and are read by ECharts through `frontend/src/charts/theme.ts`. Light ("Khadi Paper & Indigo Ink") and dark ("Night Passbook") themes are tuned independently, with `system` as the default.
+Chavanni has seven built-in themes ([Design system](design-system.md#themes)). This table is the default one, Passbook. Its tokens live in `frontend/src/styles/themes/passbook.css` as `--cv-*` CSS custom properties and are read by ECharts through `frontend/src/charts/theme.ts`. Light ("Khadi Paper & Indigo Ink") and dark ("Night Passbook") are tuned independently, with `system` as the default.
 
 | Role | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -21,11 +21,11 @@ Tokens live in `frontend/src/styles/theme.css` as `--cv-*` CSS custom properties
 | `--cv-surface-raised` / `--cv-surface-sunken` | `#f8f2e4` / `#eadfc8` | `#171c2a` / `#0d1018` | Sheets, table headers, sunken bands |
 | `--cv-ink` / `--cv-ink-muted` | `#1b2748` / `#6a6254` | `#ece6d8` / `#9a9586` | Indigo ink and muted labels |
 | `--cv-rule` / `--cv-rule-strong` | `#d3c3a5` / `#b3a07e` | `#2b3245` / `#3e475c` | Ledger rules and borders |
-| `--cv-accent` / `--cv-gold` | `#a83424` / `#94600c` | `#e0836c` / `#dfa74b` | Actions/focus and second voice |
+| `--cv-accent` / `--cv-highlight` | `#a83424` / `#94600c` | `#e0836c` / `#dfa74b` | Actions/focus and second voice |
 | `--cv-gain` / `--cv-loss` | `#1f5d43` / `#a83424` | `#64c99a` / `#e0836c` | Positive/negative deltas (always with `▲`/`▼`) |
 | `--cv-warning` / `--cv-error` | `#94600c` / `#a83424` | `#e0aa50` / `#f08d7f` | Stale labels, conflicts, validation errors |
 
-- **Chart palette:** `--cv-chart-1` … `--cv-chart-6` and `--cv-chart-area-from`/`--cv-chart-area-to` in `theme.css`, tuned for both surfaces.
+- **Chart palette:** `--cv-chart-1` … `--cv-chart-6` and `--cv-chart-area-from`/`--cv-chart-area-to` in each theme's file, tuned for both surfaces.
 - **Fonts (self-hosted, no CDN):** `@fontsource/inter` (labels/body), `@fontsource/source-serif-4` (figures, headings, `¼` mark), and `@fontsource/ibm-plex-mono` (metadata, ISINs, folios, PANs, keys), weights 400 and 600 only.
 - **Corners and motion:** `.cv-card` uses a 2 px radius, 1 px rule, no shadow. Transitions are 110–200 ms ease-out and disabled under `prefers-reduced-motion`; numbers never animate.
 
@@ -54,10 +54,10 @@ flowchart LR
   rail["Left rail: Portfolio, Operations, Tax & System"] --- main["Top scope bar + ledger area"] --- panel["Slide-over/docked panel: detail or manual entry"]
 ```
 
-- **Left rail (`AppShell.tsx`):** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Imports, Reconcile; **Tax & System** — Tax, Settings. Plain-text counts sit beside Quality, Imports, and Reconcile where relevant. No desktop icons; the ¼ coin seal and serif wordmark head the rail.
+- **Left rail (`AppShell.tsx`):** **Portfolio** — Summary, Holdings, Quality, Look-through; **Operations** — Inbox, Reconcile; **Tax & System** — Tax, Settings. Plain-text counts sit beside Quality, Inbox, and Reconcile where relevant. No desktop icons; the ¼ coin seal and serif wordmark head the rail.
 - **Scope bar:** anchored on Summary, Holdings, Quality, Look-through, Tax, and Reconcile (`Family` or a PAN, plus bucket `All`, `MFs`, `Stocks`, `ETFs`, `NPS`, `Fixed/Gold`), alongside privacy, theme, command palette, shortcuts help, and sign-out.
 - **Detail panel (`RightPanel.tsx`):** from 1500 px it docks beside the table non-modally (focus stays on the page, Esc closes and returns focus). Below 1500 px it is a modal slide-over that traps focus. It is deep-linked by URL hash (`#holdings?instrument=<id>`). Manual saves show a banner naming the account saved to.
-- **Keyboard:** `⌘/Ctrl+K` command palette, `P` privacy, `/` filters the active table, `?` shortcut reference, `Esc` closes drawers/dialogs, and `g` + `o/h/d/t/i/r/l/s` jumps to Summary, Holdings, Quality, Tax, Imports, Reconcile, Look-through, Settings.
+- **Keyboard:** `⌘/Ctrl+K` command palette, `P` privacy, `/` filters the active table, `?` shortcut reference, `Esc` closes drawers/dialogs, and `g` + `o/h/d/t/i/r/l/s` jumps to Summary, Holdings, Quality, Tax, Inbox, Reconcile, Look-through, Settings.
 
 ## Components, states and copy
 

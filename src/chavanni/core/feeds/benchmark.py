@@ -11,13 +11,10 @@ import httpx
 
 from chavanni.core.clock import IST
 from chavanni.core.db.connect import write_tx
+from chavanni.core.feeds.historical_equity import HEADERS
 
 MFAPI_NIFTY50_URL = "https://api.mfapi.in/mf/120716"  # UTI Nifty 50 Index Fund - Direct Growth (TRI proxy)
 NIFTY_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%5ENSEI?range=10y&interval=1d"
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/131.0.0.0 Safari/537.36",
-    "Accept": "application/json,text/plain,*/*",
-}
 
 
 def _parse_benchmark_payload(payload: dict) -> tuple[list[tuple[str, str]], str]:

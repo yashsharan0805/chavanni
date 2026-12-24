@@ -19,7 +19,11 @@ from chavanni.core.feeds.corporate_actions_sync import (
     sync_corporate_actions_data,
 )
 from chavanni.core.feeds.nse_bhavcopy import BhavcopyRow, record_nse_bhavcopy_membership
-from chavanni.core.ledger.corporate_actions import create_action, parse_draft
+from chavanni.core.ledger.corporate_actions import (
+    CorporateActionConflict,
+    create_action,
+    parse_draft,
+)
 from chavanni.core.ledger.engine import compute_holdings, compute_reconcile, load_ledger
 from chavanni.core.review_queue import (
     ReviewConflictError,
@@ -425,6 +429,7 @@ def test_reconcile_clean_ratio_hint_is_read_only_and_ignores_non_clean(tmp_path:
 def test_consent_switch_enforced_on_sync_and_backfill(tmp_path: Path) -> None:
     _cfg, conn = _setup(tmp_path)
     try:
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "false"})
         res = sync_corporate_actions_data(conn, as_of=date(2026, 12, 23))
         assert res["skipped"] is True
         assert res["data_date"] is None
@@ -969,5 +974,489 @@ def test_sync_all_preserves_partial_nse_summary_for_restricted_token(tmp_path, m
         s_fail, err_fail, st_fail = _scrub_restricted_job_row("sync-all", json.dumps(out_fail), None, "ok")
         assert json.loads(s_ok)["sync_corporate_actions"] == json.loads(s_fail)["sync_corporate_actions"]
         assert err_ok == err_fail and st_ok == st_fail
+    finally:
+        conn.close()
+
+
+def test_ca_sync_and_proposer_default_on_with_opt_out_and_empty_health(tmp_path: Path) -> None:
+    from chavanni.core.analytics.data_health import build_data_health
+    from chavanni.core.feeds.corporate_actions_coverage import corporate_action_coverage
+    from chavanni.core.feeds.corporate_actions_sync import corporate_actions_sync_enabled
+    from chavanni.core.settings import get_app_settings
+
+    cfg, conn = _setup(tmp_path)
+    try:
+        prefs = get_app_settings(conn)
+        assert prefs["builtin_ca_proposer_enabled"] == "true"
+        assert prefs["sched_sync_corporate_actions_enabled"] == "true"
+        assert corporate_actions_sync_enabled(conn) is True
+        assert corporate_action_coverage(conn, as_of=date(2026, 12, 23))["sync_enabled"] is True
+
+        # Empty DB must still report 0 feed attention items even with sync enabled by default.
+        empty_ledger = load_ledger(conn, as_of=date(2026, 12, 23))
+        empty_dh = build_data_health(empty_ledger, conn, cfg, today=date(2026, 12, 23))
+        assert empty_dh["empty"] is True
+        assert [it for it in empty_dh["items"] if it["category"] == "feed"] == []
+
+        # Explicit opt-out is still strictly honored.
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "false"})
+        assert corporate_actions_sync_enabled(conn) is False
+        assert corporate_action_coverage(conn, as_of=date(2026, 12, 23))["sync_enabled"] is False
+        res = sync_corporate_actions_data(conn, as_of=date(2026, 12, 23))
+        assert res["skipped"] is True
+
+        # With data present and explicit opt-out and no data_date, feed is not flagged stale.
+        _add_holding(conn, isin="INE009A01021", symbol="INFY")
+        dh_optout = build_data_health(
+            load_ledger(conn, as_of=date(2026, 12, 23)), conn, cfg, today=date(2026, 12, 23)
+        )
+        assert "feed_stale:sync-corporate-actions" not in [it["key"] for it in dh_optout["items"]]
+
+        # With data present and sync enabled (default) and no data_date, normal freshness check applies.
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "true"})
+        dh_enabled = build_data_health(
+            load_ledger(conn, as_of=date(2026, 12, 23)), conn, cfg, today=date(2026, 12, 23)
+        )
+        assert "feed_stale:sync-corporate-actions" in [it["key"] for it in dh_enabled["items"]]
+    finally:
+        conn.close()
+
+
+def test_import_catchup_schedules_ca_job_and_respects_settings(tmp_path: Path) -> None:
+    import threading
+
+    from chavanni.core.feeds import immediate
+
+    cfg, conn = _setup(tmp_path)
+    try:
+        with write_tx(conn):
+            conn.execute(
+                "INSERT OR IGNORE INTO pans (pan, pan_id, label, is_primary, created_at) "
+                "VALUES ('ABCDE1234F', 'p_ABCDE', 'Owner ABCDE', 1, '2026-01-01T00:00:00+00:00')"
+            )
+            fid_eq = conn.execute(
+                "INSERT INTO import_files (filename, source_kind, parser_version, sha256, imported_at, status) "
+                "VALUES ('eq.csv', 'zerodha_tradebook', '1', 'sha-eq', '2026-12-20T00:00:00+00:00', 'committed')"
+            ).lastrowid
+            fid_mf = conn.execute(
+                "INSERT INTO import_files (filename, source_kind, parser_version, sha256, imported_at, status) "
+                "VALUES ('mf.pdf', 'cas_cams', '1', 'sha-mf', '2026-12-20T00:00:00+00:00', 'committed')"
+            ).lastrowid
+            aid = conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at) "
+                "VALUES ('demat', 'Zerodha', 'EXT-EQ', 'ABCDE1234F', '2026-01-01')"
+            ).lastrowid
+            eq_id = conn.execute(
+                "INSERT INTO instruments (isin, ticker, name, kind, currency) "
+                "VALUES ('INE009A01021', 'INFY', 'Infosys', 'equity', 'INR')"
+            ).lastrowid
+            mf_id = conn.execute(
+                "INSERT INTO instruments (isin, name, kind, currency) "
+                "VALUES ('INF200K01180', 'Some MF', 'mutual_fund', 'INR')"
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO ledger_events (account_id, instrument_id, import_file_id, trade_date, event_type, quantity, price, amount, fees, source_kind, dedup_key, created_at) "
+                "VALUES (?, ?, ?, '2026-12-10', 'BUY', '10', '1000', '10000', '0', 'zerodha_tradebook', 'k-eq', '2026-12-20')",
+                (aid, eq_id, fid_eq),
+            )
+            conn.execute(
+                "INSERT INTO ledger_events (account_id, instrument_id, import_file_id, trade_date, event_type, quantity, price, amount, fees, source_kind, dedup_key, created_at) "
+                "VALUES (?, ?, ?, '2026-12-10', 'BUY', '10', '1000', '10000', '0', 'cas_cams', 'k-mf', '2026-12-20')",
+                (aid, mf_id, fid_mf),
+            )
+
+        assert immediate.import_has_ca_eligible_instruments(conn, int(fid_eq)) is True
+        assert immediate.import_has_ca_eligible_instruments(conn, int(fid_mf)) is False
+
+        calls: list[str] = []
+        # MF-only import schedules nothing.
+        assert immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_mf), runner=lambda _c, j: calls.append(j)
+        ) is None
+        assert calls == []
+
+        # Equity import with default sync enabled runs sync-corporate-actions asynchronously and coalesces.
+        gate = threading.Event()
+        started = threading.Event()
+
+        def _blocking_runner(_c, j: str) -> None:
+            calls.append(j)
+            started.set()
+            gate.wait(timeout=2.0)
+
+        t1 = immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_eq), runner=_blocking_runner
+        )
+        assert t1 is not None
+        assert started.wait(timeout=2.0)
+        t2 = immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_eq), runner=_blocking_runner
+        )
+        assert t2 is t1
+        gate.set()
+        t1.join(timeout=2.0)
+        assert calls == ["sync-corporate-actions", "sync-corporate-actions"]
+
+        # With sync explicitly OFF and no feed rows, nothing runs.
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "false"})
+        calls.clear()
+        assert immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_eq), runner=lambda _c, j: calls.append(j)
+        ) is None
+        assert calls == []
+
+        # With sync OFF, proposer ON, and local feed rows present, runs propose-corporate-actions only.
+        _insert_feed(
+            conn,
+            source="nse_pr_bc",
+            exchange="NSE",
+            symbol="INFY",
+            isin="INE009A01021",
+            raw_purpose="BONUS 1:1",
+            event_category="bonus",
+        )
+        t3 = immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_eq), runner=lambda _c, j: calls.append(j)
+        )
+        assert t3 is not None
+        t3.join(timeout=2.0)
+        assert calls == ["propose-corporate-actions"]
+    finally:
+        conn.close()
+
+
+def test_run_propose_corporate_actions_syncs_when_enabled_and_skips_when_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chavanni.core.feeds.corporate_actions_sync import CorporateActionsPartialFailure
+    from chavanni.core.jobs import run_job
+
+    cfg, conn = _setup(tmp_path)
+    try:
+        _add_holding(conn, isin="INE009A01021", symbol="INFY", trade_date="2026-12-01")
+        _insert_feed(
+            conn,
+            source="nse_pr_bc",
+            exchange="NSE",
+            symbol="INFY",
+            isin="INE009A01021",
+            ex_date="2026-12-20",
+            raw_purpose="BONUS 1:1",
+            event_category="bonus",
+        )
+
+        # 1. Sync explicitly OFF: never invokes sync_corporate_actions_data; reports sync_skipped=True.
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "false"})
+        sync_called = {"n": 0}
+
+        def _fake_sync_should_not_run(*_a, **_kw):
+            sync_called["n"] += 1
+            raise AssertionError("sync must not run when disabled")
+
+        monkeypatch.setattr(
+            "chavanni.core.feeds.corporate_actions_sync.sync_corporate_actions_data",
+            _fake_sync_should_not_run,
+        )
+        res_off = run_job(cfg, "propose-corporate-actions")
+        assert sync_called["n"] == 0
+        assert res_off.status == "ok"
+        assert res_off.summary["sync_skipped"] is True
+        assert res_off.summary["feed_rows_scanned"] == 1
+        assert res_off.summary["proposals_submitted"] == 1
+        assert res_off.summary["notices_submitted"] == 0
+
+        # 2. Sync ON (default): runs sync-corporate-actions first and returns structured summary.
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "true"})
+
+        def _fake_sync_ok(c, **_kw):
+            sync_called["n"] += 1
+            return {
+                "skipped": False,
+                "data_date": "2026-12-22",
+                "nse_ok": True,
+                "nse_data_date": "2026-12-22",
+                "proposer": {
+                    "skipped": False,
+                    "as_of": "2026-12-22",
+                    "feed_rows_scanned": 5,
+                    "proposals_submitted": 2,
+                    "notices_submitted": 1,
+                },
+            }
+
+        monkeypatch.setattr(
+            "chavanni.core.feeds.corporate_actions_sync.sync_corporate_actions_data",
+            _fake_sync_ok,
+        )
+        res_on = run_job(cfg, "propose-corporate-actions")
+        assert sync_called["n"] == 1
+        assert res_on.status == "ok"
+        assert res_on.summary["sync_skipped"] is False
+        assert res_on.summary["sync_ok"] is True
+        assert res_on.summary["data_date"] == "2026-12-22"
+        assert res_on.summary["feed_rows_scanned"] == 5
+        assert res_on.summary["proposals_submitted"] == 2
+        assert res_on.summary["notices_submitted"] == 1
+
+        # Verify sync-corporate-actions job_runs row was recorded!
+        sync_row = conn.execute(
+            "SELECT status FROM job_runs WHERE job_name = 'sync-corporate-actions' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        assert sync_row is not None and sync_row["status"] == "ok"
+
+        # 3. Partial sync failure (e.g. BSE 403): preserves proposer counts and surfaces sync_error.
+        def _fake_sync_partial(c, **_kw):
+            raise CorporateActionsPartialFailure(
+                "BSE download failed: HTTP 403",
+                partial_summary={
+                    "skipped": False,
+                    "data_date": "2026-12-22",
+                    "nse_ok": True,
+                    "nse_error": None,
+                    "bse_error": "HTTP 403",
+                    "proposer_error": None,
+                    "proposer": {
+                        "skipped": False,
+                        "as_of": "2026-12-22",
+                        "feed_rows_scanned": 4,
+                        "proposals_submitted": 1,
+                        "notices_submitted": 0,
+                    },
+                },
+            )
+
+        monkeypatch.setattr(
+            "chavanni.core.feeds.corporate_actions_sync.sync_corporate_actions_data",
+            _fake_sync_partial,
+        )
+        res_partial = run_job(cfg, "propose-corporate-actions")
+        assert res_partial.status == "ok"
+        assert res_partial.summary["sync_ok"] is False
+        assert "BSE download failed" in res_partial.summary["sync_error"]
+        assert res_partial.summary["feed_rows_scanned"] == 4
+        assert res_partial.summary["proposals_submitted"] == 1
+        assert res_partial.summary["notices_submitted"] == 0
+    finally:
+        conn.close()
+
+
+def test_import_catchup_retries_on_lock_contention_and_resets_on_start_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from chavanni.core.feeds import immediate
+
+    cfg, conn = _setup(tmp_path)
+    try:
+        with write_tx(conn):
+            conn.execute(
+                "INSERT OR IGNORE INTO pans (pan, pan_id, label, is_primary, created_at) "
+                "VALUES ('ABCDE1234F', 'p_ABCDE', 'Owner ABCDE', 1, '2026-01-01T00:00:00+00:00')"
+            )
+            fid_eq = conn.execute(
+                "INSERT INTO import_files (filename, source_kind, parser_version, sha256, imported_at, status) "
+                "VALUES ('eq.csv', 'zerodha_tradebook', '1', 'sha-retry', '2026-12-20T00:00:00+00:00', 'committed')"
+            ).lastrowid
+            aid = conn.execute(
+                "INSERT INTO accounts (kind, institution, external_id, owner_pan, created_at) "
+                "VALUES ('demat', 'Zerodha', 'EXT-RETRY', 'ABCDE1234F', '2026-01-01')"
+            ).lastrowid
+            eq_id = conn.execute(
+                "INSERT INTO instruments (isin, ticker, name, kind, currency) "
+                "VALUES ('INE009A01021', 'INFY', 'Infosys', 'equity', 'INR')"
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO ledger_events (account_id, instrument_id, import_file_id, trade_date, event_type, quantity, price, amount, fees, source_kind, dedup_key, created_at) "
+                "VALUES (?, ?, ?, '2026-12-10', 'BUY', '10', '1000', '10000', '0', 'zerodha_tradebook', 'k-retry', '2026-12-20')",
+                (aid, eq_id, fid_eq),
+            )
+
+        monkeypatch.setattr(immediate, "_CA_LOCK_RETRY_DELAY_SECONDS", 0.01)
+        monkeypatch.setattr(immediate, "_CA_MAX_LOCK_RETRIES", 3)
+
+        attempts: list[str] = []
+
+        def _contended_runner(_c, j: str) -> None:
+            attempts.append(j)
+            if len(attempts) < 3:
+                raise RuntimeError("Job 'sync-corporate-actions' is already running.")
+
+        t = immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_eq), runner=_contended_runner
+        )
+        assert t is not None
+        t.join(timeout=2.0)
+        assert attempts == [
+            "sync-corporate-actions",
+            "sync-corporate-actions",
+            "sync-corporate-actions",
+        ]
+
+        # If thread.start() fails, admission state is reset and later calls still run.
+        orig_start = threading.Thread.start
+
+        def _boom_start(self) -> None:
+            raise RuntimeError("can't start new thread")
+
+        monkeypatch.setattr(threading.Thread, "start", _boom_start)
+        with pytest.raises(RuntimeError, match="can't start new thread"):
+            immediate.schedule_corporate_action_catchup(
+                cfg, conn, import_file_id=int(fid_eq), runner=lambda _c, _j: None
+            )
+        assert immediate.is_running() is False
+
+        monkeypatch.setattr(threading.Thread, "start", orig_start)
+        ran: list[str] = []
+        t2 = immediate.schedule_corporate_action_catchup(
+            cfg, conn, import_file_id=int(fid_eq), runner=lambda _c, j: ran.append(j)
+        )
+        assert t2 is not None
+        t2.join(timeout=2.0)
+        assert ran == ["sync-corporate-actions"]
+    finally:
+        conn.close()
+
+
+def test_proposer_double_run_distinguishes_created_vs_already_in_inbox(tmp_path: Path) -> None:
+    from chavanni.core.jobs import run_job
+
+    cfg, conn = _setup(tmp_path)
+    try:
+        _add_holding(conn, isin="INE009A01021", symbol="INFY", trade_date="2026-12-01")
+        _insert_feed(
+            conn,
+            source="nse_pr_bc",
+            exchange="NSE",
+            symbol="INFY",
+            isin="INE009A01021",
+            ex_date="2026-12-20",
+            raw_purpose="BONUS 1:1",
+            event_category="bonus",
+        )
+        set_app_settings(conn, {"sched_sync_corporate_actions_enabled": "false"})
+
+        r1 = run_job(cfg, "propose-corporate-actions")
+        assert r1.summary["proposals_submitted"] == 1
+        assert r1.summary["proposals_created"] == 1
+        assert r1.summary["proposals_deduplicated"] == 0
+        assert r1.summary["notices_created"] == 0
+        assert r1.summary["notices_deduplicated"] == 0
+
+        r2 = run_job(cfg, "propose-corporate-actions")
+        assert r2.summary["proposals_submitted"] == 1
+        assert r2.summary["proposals_created"] == 0
+        assert r2.summary["proposals_deduplicated"] == 1
+        assert conn.execute("SELECT COUNT(*) FROM review_items WHERE state = 'pending'").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_sync_corporate_actions_offline_runs_cached_proposer(tmp_path: Path) -> None:
+    import httpx
+
+    from chavanni.core.feeds.corporate_actions_sync import CorporateActionsPartialFailure
+
+    _cfg, conn = _setup(tmp_path)
+    try:
+        _add_holding(conn, isin="INE009A01021", symbol="INFY", trade_date="2026-12-01")
+        _insert_feed(
+            conn,
+            source="nse_pr_bc",
+            exchange="NSE",
+            symbol="INFY",
+            isin="INE009A01021",
+            ex_date="2026-12-20",
+            raw_purpose="BONUS 1:1",
+            event_category="bonus",
+        )
+
+        client = httpx.Client(
+            transport=httpx.MockTransport(lambda _req: httpx.Response(503))
+        )
+        with pytest.raises(CorporateActionsPartialFailure) as exc_info:
+            sync_corporate_actions_data(conn, client, as_of=date(2026, 12, 22))
+
+        prop = exc_info.value.partial_summary["proposer"]
+        assert isinstance(prop, dict)
+        assert prop["proposals_created"] == 1
+        assert conn.execute("SELECT COUNT(*) FROM review_items WHERE state = 'pending'").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def _pending_titles(conn) -> list[str]:
+    return [i["title"] for i in list_review_items(conn, state="pending")["items"]]
+
+
+def _record(conn, iid: int, kind: str, ex_date: str, ratio_num: str = "1", **more) -> None:
+    create_action(
+        conn,
+        parse_draft(
+            instrument_id=iid, action_kind=kind, ex_date=ex_date, ratio_num=ratio_num, ratio_den="1", **more
+        ),
+    )
+
+
+@pytest.mark.parametrize("recorded_on", ["2026-12-18", "2026-12-21"])
+def test_a_bonus_recorded_by_its_credit_date_is_not_proposed_again(tmp_path: Path, recorded_on: str) -> None:
+    """Approving it too would count the bonus twice."""
+    _cfg, conn = _setup(tmp_path)
+    try:
+        _aid, iid = _add_holding(conn, isin="INE102B01014", symbol="CHOICEIN", trade_date="2026-12-01")
+        feed = {"symbol": "CHOICEIN", "isin": "INE102B01014", "event_category": "bonus"}
+        _record(conn, iid, "BONUS", recorded_on)
+        _insert_feed(conn, ex_date="2026-12-18", raw_purpose="BONUS 1:1", **feed)
+        run_corporate_action_proposer(conn, as_of=date(2026, 12, 24))
+        assert _pending_titles(conn) == []
+        # Another ratio, or a bonus of another year, is not the recorded one.
+        _insert_feed(conn, ex_date="2026-12-17", raw_purpose="BONUS 2:1", **feed)
+        run_corporate_action_proposer(conn, as_of=date(2026, 12, 24))
+        assert len(_pending_titles(conn)) == 1
+    finally:
+        conn.close()
+
+
+def test_a_waiting_proposal_cannot_repeat_an_action_recorded_since(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    try:
+        _aid, iid = _add_holding(conn, isin="INE102B01014", symbol="CHOICEIN", trade_date="2026-12-01")
+        _insert_feed(
+            conn,
+            symbol="CHOICEIN",
+            isin="INE102B01014",
+            ex_date="2026-12-18",
+            raw_purpose="BONUS 1:1",
+            event_category="bonus",
+        )
+        run_corporate_action_proposer(conn, as_of=date(2026, 12, 24))
+        [item] = list_review_items(conn, state="pending")["items"]
+        _record(conn, iid, "BONUS", "2026-12-21")
+
+        preview = preview_review_item(conn, cfg, item["id"])
+        change = preview["change_set_preview"]
+        assert not change["can_apply"] and "Already recorded" in change["blocking_errors"][0]
+        with pytest.raises(CorporateActionConflict):
+            approve_review_item(conn, cfg, item["id"], preview_revision=preview["preview_revision"])
+        live = conn.execute("SELECT COUNT(*) FROM corporate_actions WHERE retired_at IS NULL").fetchone()
+        assert live[0] == 1
+    finally:
+        conn.close()
+
+
+def test_a_split_saved_on_the_old_isin_is_not_proposed_for_the_new_one(tmp_path: Path) -> None:
+    cfg, conn = _setup(tmp_path)
+    try:
+        _add_holding(conn, isin="INE323A01026", symbol="BOSCHLTD", trade_date="2026-12-01")
+        feed = {"symbol": "BOSCHLTD", "isin": "INE323A01026", "new_isin": "INE323A01034"}
+        _insert_feed(conn, raw_purpose="FVSPLT FRM RS 10 TO RS 2", event_category="split", **feed)
+        _insert_feed(conn, raw_purpose="BONUS 3:1", event_category="bonus", **feed)
+        run_corporate_action_proposer(conn, as_of=date(2026, 12, 24))
+        [item] = list_review_items(conn, state="pending")["items"]
+        preview = preview_review_item(conn, cfg, item["id"])
+        approve_review_item(conn, cfg, item["id"], preview_revision=preview["preview_revision"])
+
+        run_corporate_action_proposer(conn, as_of=date(2026, 12, 24))
+        assert _pending_titles(conn) == []
     finally:
         conn.close()

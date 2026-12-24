@@ -10,6 +10,7 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | --- | --- |
 | `chavanni migrate [--yes]` | Apply SQLite migrations and enable WAL mode. Existing older databases show versions and backup folder, and ask before upgrading; non-interactive runs need `--yes`. Empty data folders need no prompt. |
 | `chavanni web [--host 127.0.0.1] [--port 8765] [--forwarded-allow-ips ...]` | Serve the SPA, `/api/*`, and Streamable HTTP `/mcp`; prints the local URL. Passkeys require `localhost` or a domain name. |
+| `chavanni start [--port 8765] [--no-browser]` | Run the web app and the scheduler on this computer only, and open your browser signed in. |
 | `chavanni scheduler [--poll-seconds 20]` | Run the database-backed IST scheduler for sync and backup jobs. This is the only scheduler. |
 | `chavanni mcp [--sample] [--read-only] [--http] [--host 127.0.0.1] [--port 8766]` | Run the MCP server over stdio (default: `read`, `submit`, `propose`; pass `--read-only` to restrict to read tools) or standalone Streamable HTTP (`--http`, plain HTTP, loopback by default). |
 | `chavanni mcp-token create [--label ...] [--preset read-only\|submit-only\|ai-agent \| --permission ...] [--expires-in-days N \| --no-expiry] [--pan-id <id> ...]` | Create an MCP / Connected app Bearer token. Default preset is `read-only`; default expiry 365 days / 1 year (range 1–3650); repeat `--pan-id` to limit PANs. |
@@ -18,16 +19,17 @@ Data commands default to real data and print `Data source: real data (...)`; pas
 | `chavanni mcp-token revoke <token_id>` | Permanently revoke a token. |
 | `chavanni pans` | List each PAN's label, opaque `pan_id`, and masked PAN. Read-only. |
 | `chavanni import <file> [--source ...] [--password ...] [--pan ...] [--include-conflicts] [--unmatched-depository add\|skip] [--force-reparse] [--commit]` | Preview (default) or commit a CAS PDF, Zerodha, CDSL Easi file, CSV, `statement-v1` JSON, or Chavanni CSV. `--unmatched-depository` answers all depository questions; `--force-reparse` replaces already imported conflict rows; `--commit` prints the result and runs a foreground price refresh. |
-| `chavanni run <job>` | Run one job: `sync-nav`, `sync-nps-nav`, `sync-bhavcopy`, `sync-corporate-actions`, `propose-corporate-actions`, `sync-historical-nav`, `sync-historical-equity`, `sync-equity-metadata`, `sync-mf-portfolios`, `sync-benchmark`, `sync-all`, or `backup`. |
-| `chavanni backfill-corporate-actions --from YYYY-MM-DD --to YYYY-MM-DD [--delay 0.25]` | Owner-started historical backfill of NSE PR corporate-action archives (requires corporate-action data sync opt-in; refuses `--sample`). |
+| `chavanni run <job>` | Run one job: `sync-nav`, `sync-nps-nav`, `sync-bhavcopy`, `sync-corporate-actions`, `propose-corporate-actions`, `sync-historical-nav`, `sync-historical-equity`, `sync-equity-metadata`, `sync-mf-portfolios`, `sync-benchmark`, `sync-all`, `evaluate-alerts`, `deliver-alerts`, `run-plugins`, or `backup`. |
+| `chavanni backfill-corporate-actions --from YYYY-MM-DD --to YYYY-MM-DD [--delay 0.25]` | Owner-started historical backfill of NSE PR corporate-action archives (requires corporate-action data sync to be enabled; on by default; refuses `--sample`). |
 | `chavanni secret set <name>` / `chavanni secret list` | Store a secret from an interactive prompt (AES-256-GCM encrypted) or list secret names. `list` is read-only. |
 | `chavanni auth bootstrap` / `chavanni auth create-session` | Issue a 15-minute single-use passkey bootstrap token or create a local full session ID. |
+| `chavanni ext test <folder>` | Check a plugin's `manifest.toml` and run it on sample data. |
 | `chavanni export-openapi --output <path>` | Write the FastAPI OpenAPI JSON schema without opening the database. |
 | `chavanni seed-demo` | Seed a made-up two-PAN family portfolio into the **real** ledger unless `--sample` is passed. |
-| `chavanni restore <file> [--yes]` | Replace the database with a checked backup, or restore an encrypted full backup (prompting for passphrase). Current state is saved first, and active MCP tokens with `submit` or `propose` permissions are automatically paused until you resume them. |
+| `chavanni restore <file> [--yes]` | Replace the database with a checked backup, or restore an encrypted full backup (prompting for passphrase). Current state is saved first, and active MCP tokens are paused until you resume them. |
 | `chavanni backup-encrypted <file> [--overwrite]` | Write a complete encrypted backup (database, master key, config, installation id, raw statements). Alias: `backup-full`. |
 
-**Schema upgrades:** only `migrate` and long-running services (`web`, `scheduler`, `mcp`) upgrade the schema on start. Other commands refuse an out-of-date existing database, exit non-zero, and point to `chavanni migrate`. See [Getting Started](getting-started.md#upgrading).
+**Schema upgrades:** only `migrate` and long-running services (`start`, `web`, `scheduler`, `mcp`) upgrade the schema on start. Other commands refuse an out-of-date existing database, exit non-zero, and point to `chavanni migrate`. See [Getting Started](getting-started.md#upgrading).
 
 `pans`, `secret list`, and `mcp-token list` read only an existing current-schema database and create nothing when missing or older. On a writable folder they may create SQLite `-shm`/`-wal` sidecars beside a current WAL database; on a read-only folder they use immutable reads only when no sidecars exist. `restore` is the explicit recovery path for older backups.
 
@@ -47,7 +49,7 @@ Chavanni exposes 14 strictly read-only tools backed by `connect_ro` (`?mode=ro` 
 | `get_lots` | Open FIFO lots with cost and purchase-date quality |
 | `list_events` | Ledger events in scope (includes both rounded display values and exact stored `exact_quantity`, `exact_price`, `exact_amount`, `exact_fees`, `instrument_kind`, `cost_known`, `acquired_known`, `acquired_on`, EPF/NPS detail amounts, and NPS flags) |
 | `get_reconcile_status` | Statement reconciliation comparisons |
-| `get_job_status` | Recent feed/job status (no PAN data; available to any valid token) |
+| `get_job_status` | Recent feed/job status. PAN-limited tokens get each job's status and data date, without counts, tickers or error texts. |
 | `get_realized_gains` | Realized gains for a PAN and financial year |
 | `get_tax_harvesting` | Harvesting candidates and headroom |
 | `get_look_through` | Look-through company exposure and coverage |
@@ -65,12 +67,41 @@ AI agents can never mutate your ledger directly. Write tools only queue items in
 | `propose_corporate_action` | `propose` | Validates and queues one or more corporate actions (`SPLIT`, `BONUS`, `DEMERGER`, `MERGER`, `ISIN_CHANGE`, including multi-op sets like `SPLIT` + `ISIN_CHANGE` and optional `evidence` / `choices`). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
 | `propose_transaction_changes` | `propose` | Validates and queues up to **200** bulk transaction edits (`"transaction_edit"`) or deletions (`"transaction_delete"`). Each entry requires `event_id` and `expected` (`event_type`, `trade_date`, `quantity`, `price`, `amount`, `fees` from `list_events` `exact_*` fields); edits include a non-empty `changes` subset of the 12 editable fields (`""` or `null` clears clearable fields). Returns an opaque `{submission_id, state: "queued", deduplicated}` receipt. |
 
+#### Corporate-action fields
+
+`propose_corporate_action` and `POST /api/ext/propose/corporate-action` take the same body: `operations`, and optional `evidence`, `choices`, `retry_key` and `title`. Each entry in `operations` is one action on one share. Numbers are decimal strings, such as `"5"`.
+
+| Field | For | Meaning |
+| --- | --- | --- |
+| `action_kind` | all | `SPLIT`, `BONUS`, `MERGER`, `DEMERGER` or `ISIN_CHANGE` |
+| `isin` or `instrument_id` | all | The share held before the action |
+| `ex_date` | all | `YYYY-MM-DD`, not in the future. `record_date` is optional. |
+| `ratio_num`, `ratio_den` | `SPLIT` | New units for old units. ₹10 to ₹2 is `"5"` and `"1"`. |
+| | `BONUS` | Free shares for shares held. A 1:2 bonus is `"1"` and `"2"`. |
+| | `MERGER`, `DEMERGER` | New-company shares for shares held |
+| `new_isin` or `new_instrument_id` | `MERGER`, `DEMERGER`, `ISIN_CHANGE` | The new company or ISIN. A demerger without it doesn't add the new holding. |
+| `new_name` | `MERGER`, `DEMERGER` | Name of the new company |
+| `retained_cost_pct` | `DEMERGER` | Percentage of the cost that stays with the old company, from its circular. Or give the rest as `new_cost_pct`. |
+| `allotment_date` | `BONUS` | When the bonus shares were credited, if later |
+
+A split that also changes the ISIN is two entries, `SPLIT` and `ISIN_CHANGE`. `evidence` is one object or a list, each with `source` and optional `url` and `quote`. Use `choices` when the terms are uncertain: up to 10 alternatives for the owner to pick from, each with `label`, `operations` and optional `id` and `evidence`.
+
+```json
+{
+  "operations": [
+    {"action_kind": "SPLIT", "isin": "INE081A01012", "ex_date": "2022-07-28", "ratio_num": "10", "ratio_den": "1"},
+    {"action_kind": "ISIN_CHANGE", "isin": "INE081A01012", "ex_date": "2022-07-28", "new_isin": "INE081A01020"}
+  ],
+  "evidence": {"source": "NSE circular", "quote": "Face value split from Rs 10 to Re 1"}
+}
+```
+
 ### Permission presets & restore safety
 
 - **`read_only`** (`read`): query portfolio data only. Note: any token with `read` can send portfolio figures to whatever external AI provider your client uses.
 - **`submit_only`** (`submit`): can call `get_statement_schema` and `submit_statement`, without being able to read your portfolio.
 - **`ai_agent`** (`read`, `submit`, `propose`): full assistant workflow — reads your portfolio, submits transcribed statements, and proposes corporate actions or bulk transaction edits and deletions. Every write waits in **Inbox → To review**.
-- **Restore auto-pause:** whenever you restore a SQLite or encrypted full backup (via CLI `chavanni restore` or Settings), Chavanni automatically pauses every active MCP token that has `submit` or `propose` permission so agents don't replay stale proposals against a restored database. Read-only tokens remain active. Paused tokens return HTTP `403` until you resume them in **Settings → Connected apps & AI** or via `chavanni mcp-token resume <id>`.
+- **Restore auto-pause:** whenever you restore a SQLite or encrypted full backup (via CLI `chavanni restore` or Settings), Chavanni pauses every active MCP token. The backup can be older than a token you have since revoked, and agents could replay stale proposals against the restored database. Paused tokens return HTTP `403` until you resume them in **Settings → Connected apps & AI** or via `chavanni mcp-token resume <id>`.
 
 ### stdio vs HTTP
 

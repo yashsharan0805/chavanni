@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import type { HoldingsSubTab } from "../lib/holdingsPanel";
 import { HoldingsPage } from "./HoldingsPage";
+import { pickOption } from "../test/select";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
 
@@ -126,10 +127,10 @@ describe("HoldingsPage positions", () => {
       lots: [lot(1, 1, "ABCDE1234F"), lot(2, 2, "QQQQQ1111Q")],
       events: [event(1, "ABCDE1234F"), event(2, "QQQQQ1111Q")],
     });
-    fireEvent.click(screen.getByRole("button", { name: /Open lots/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Open lots/ }));
     expect(screen.getByText("Manual · HOME-1 (••••••234F)")).toBeTruthy();
     expect(screen.getByText("Manual · HOME-1 (••••••111Q)")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Ledger events/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Ledger events/ }));
     expect(screen.getByText("Manual · HOME-1 (••••••234F)")).toBeTruthy();
     expect(screen.getByText("Manual · HOME-1 (••••••111Q)")).toBeTruthy();
   });
@@ -139,8 +140,8 @@ describe("HoldingsPage positions", () => {
     expect(screen.getAllByText("Winner Ltd").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "In loss" }));
     expect(screen.queryAllByText("Winner Ltd")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: /Open lots/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^Positions/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Open lots/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Positions/ }));
     expect(screen.getAllByText("Loser Ltd").length).toBeGreaterThan(0);
     expect(screen.queryAllByText("Winner Ltd")).toHaveLength(0);
   });
@@ -165,7 +166,7 @@ describe("HoldingsPage positions", () => {
   });
 
 
-  it("shows Locked on NPS Tier I cards and shares search, sort and filtered total with the table", () => {
+  it("shows Locked on NPS Tier I cards and shares search, sort and filtered total with the table", async () => {
     const nps = {
       ...holding(3, "SBI NPS Scheme E Tier I", "0"),
       kind: "nps",
@@ -197,7 +198,7 @@ describe("HoldingsPage positions", () => {
 
     fireEvent.change(filter, { target: { value: "" } });
     const sort = screen.getByLabelText("Sort holdings by");
-    fireEvent.change(sort, { target: { value: "market_value:asc" } });
+    await pickOption(sort, "Market value (low to high)");
     const names = Array.from(cards.querySelectorAll("article")).map((el) =>
       el.querySelector(".font-semibold")?.textContent
     );

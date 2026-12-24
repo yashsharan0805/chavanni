@@ -331,7 +331,52 @@ def main(argv: list[str] | None = None) -> None:
         help="Replace the destination file if it already exists",
     )
 
+    p_ext = sub.add_parser("ext", help="Test local WASM plugins offline in the sandbox")
+    ext_sub = p_ext.add_subparsers(dest="ext_command", required=True)
+    p_ext_test = ext_sub.add_parser(
+        "test",
+        help="Validate manifest.toml and run a local plugin against deterministic sample data",
+    )
+    p_ext_test.add_argument("dir", type=Path, help="Plugin directory containing manifest.toml and .wasm")
+    p_ext_test.add_argument(
+        "--settings",
+        default=None,
+        help="Optional JSON object or path to JSON file overriding default plugin settings",
+    )
+    p_ext_test.add_argument(
+        "--input",
+        type=Path,
+        default=None,
+        help="Optional JSON file overriding the deterministic sample view payload",
+    )
+    p_ext_test.add_argument(
+        "--timeout",
+        type=float,
+        default=15.0,
+        help="Wall-clock timeout in seconds (default 15, max 30)",
+    )
+    p_ext_test.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON output",
+    )
+
     args = parser.parse_args((["--sample"] if want_sample else []) + clean_argv)
+
+    # Dispatch `chavanni ext test` IMMEDIATELY after argument parsing (before config loading,
+    # interrupted-restore recovery, or DB locks) so it works with zero existing portfolio DB.
+    if args.command == "ext" and args.ext_command == "test":
+        from chavanni.cli.ext import run_ext_test
+
+        raise SystemExit(
+            run_ext_test(
+                args.dir,
+                settings_arg=args.settings,
+                input_path=args.input,
+                timeout_seconds=args.timeout,
+                json_output=args.json,
+            )
+        )
 
     def _emit_start_error_if_needed(message: str) -> None:
         if args.command == "start" and getattr(args, "status_fd", None) is not None:
@@ -711,6 +756,13 @@ def _run_migrate(args: argparse.Namespace, cfg: Config) -> None:
             print(f"Pre-migration backup: {used_backups[0]}")
 
 
+def _print_paused_connections() -> None:
+    print(
+        "Connected-app tokens, the alert webhook and uploaded plugins stay paused until you "
+        "resume them in Settings."
+    )
+
+
 def _print_saved_state(saved: Path | None, *, verified: bool) -> None:
     """Say what a restore saved of the state before it: one database file, or a whole bundle."""
     if saved is None:
@@ -752,6 +804,7 @@ def _restore(cfg: Config, file: Path) -> None:
     if getattr(res, "master_key_restored", False):
         print("The master key, config and statements were restored with the database.")
     _print_saved_state(res.saved_current, verified=res.saved_current_verified)
+    _print_paused_connections()
 
 
 def _read_passphrase(prompt: str, *, confirm: bool = False) -> str:
@@ -804,6 +857,7 @@ def _restore_full(cfg: Config, file: Path, *, allow_overwrite: bool) -> None:
         print(f"The previous master key was saved to {res.saved_master_key}")
     if res.saved_config:
         print(f"The previous config.toml was saved to {res.saved_config}")
+    _print_paused_connections()
 
 
 def _browser_url(host: str, port: int) -> str:
@@ -1430,13 +1484,10 @@ def _run_command(
         if not secret_name:
             print("Error: The secret name can't be empty.", file=sys.stderr)
             raise SystemExit(1)
-        from chavanni.core.secrets import is_reserved_secret_name
+        from chavanni.core.secrets import RESERVED_SECRET_MESSAGE, is_reserved_secret_name
 
         if is_reserved_secret_name(secret_name):
-            print(
-                "Error: This secret namespace is reserved for alert webhook settings.",
-                file=sys.stderr,
-            )
+            print(f"Error: {RESERVED_SECRET_MESSAGE}", file=sys.stderr)
             raise SystemExit(1)
         _prepare_nonservice_database(cfg, state=db_state)
         try:

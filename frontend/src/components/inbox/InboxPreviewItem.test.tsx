@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { components } from "../../api/schema";
 import type { BatchItem, DiffFilter } from "../../lib/inbox";
@@ -51,6 +52,24 @@ function batchItem(reason: string): BatchItem {
 
 const noop = () => {};
 const setDiffFilter: React.Dispatch<React.SetStateAction<Record<string, DiffFilter>>> = () => {};
+
+describe("InboxPreviewItem commit locking", () => {
+  it("disables conflict resolution while a commit is running", () => {
+    render(
+      <InboxPreviewItem
+        item={batchItem("Equal old row")}
+        privacy={false}
+        setAnswers={noop}
+        setDiffFilter={setDiffFilter}
+        diffFilter={{}}
+        commitBusy
+      />
+    );
+    expect(
+      (screen.getByLabelText("Conflict resolution for row 0") as HTMLSelectElement).disabled
+    ).toBe(true);
+  });
+});
 
 describe("InboxPreviewItem privacy", () => {
   const reason =
@@ -168,7 +187,7 @@ describe("InboxPreviewItem column mapping refusal", () => {
 });
 
 describe("own-demat question and batch re-preview notice", () => {
-  it("marks the suggested answer without preselecting it", () => {
+  it("marks the suggested answer without preselecting it", async () => {
     const item = batchItem("no conflicts");
     const preview = item.preview as unknown as {
       new_count: number;
@@ -210,14 +229,54 @@ describe("own-demat question and batch re-preview notice", () => {
         diffFilter={{}}
       />
     );
-    const select = container.querySelector("select") as HTMLSelectElement;
-    expect(select.value).toBe("");
-    const options = Array.from(select.options).map((o) => [o.value, o.textContent]);
-    const skip = options.find(([value]) => value === "skip")?.[1] ?? "";
-    const add = options.find(([value]) => value === "add")?.[1] ?? "";
+    const select = screen.getByRole("combobox", { name: /^Depository answer for/ });
+    expect(select.textContent).toContain("Choose");
+    await userEvent.click(select);
+    const options = (await screen.findAllByRole("option")).map((o) => o.textContent ?? "");
+    const skip = options.find((text) => text.startsWith("Skip")) ?? "";
+    const add = options.find((text) => text.startsWith("Add")) ?? "";
     expect(skip).toContain("suggested");
     expect(add).not.toContain("suggested");
     expect(container.textContent).toContain("CDSL · IN30123411112222");
+  });
+
+  it.each([
+    [true, "Add as transfer in (keeps its recorded cost)"],
+    [false, "Add as transfer in (cost unknown)"],
+  ])("labels Add by whether the credit keeps its cost (%s)", async (keepsCost, label) => {
+    const item = batchItem("no conflicts");
+    const preview = item.preview as unknown as { diff_events: unknown[]; depository_groups: unknown[] };
+    preview.diff_events = [];
+    preview.depository_groups = [
+      {
+        group_key: "g1",
+        pan: null,
+        instrument_key: "INE040A01034",
+        instrument_name: "HDFC Bank Ltd",
+        isin: "INE040A01034",
+        row_indices: [0],
+        add_units: "4.0000",
+        skip_units: "0.0000",
+        question_kind: "credit",
+        needs_answer: true,
+        reason: "This file adds 4 units.",
+        has_broker_trades: true,
+        question_prompt: "Choose Add or Skip.",
+        suggested_answer: null,
+        add_keeps_cost: keepsCost,
+      },
+    ];
+    render(
+      <InboxPreviewItem
+        item={item}
+        privacy={false}
+        setAnswers={noop}
+        setDiffFilter={setDiffFilter}
+        diffFilter={{}}
+      />
+    );
+    await userEvent.click(screen.getByRole("combobox"));
+    expect(await screen.findByRole("option", { name: label })).toBeTruthy();
   });
 
   it("shows the batch re-preview notice as plain status text", () => {

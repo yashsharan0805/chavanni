@@ -81,8 +81,10 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
     let msg = `Request failed (${res.status})`;
     let body: unknown = null;
     let detail: unknown = null;
+    let parsedJson = false;
     try {
       body = await res.json();
+      parsedJson = true;
       const b = body as { detail?: unknown } | null;
       detail = b?.detail ?? null;
       if (detail && typeof detail === "object") {
@@ -93,6 +95,10 @@ export async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
       }
     } catch {
       // ignore
+    }
+    if (!parsedJson && res.status === 501 && url.startsWith("/api/")) {
+      msg =
+        "API request returned 501 (Not Implemented). Check that Chavanni — not another local server — is running on the API port.";
     }
     throw new ApiError(res.status, msg, detail, body);
   }

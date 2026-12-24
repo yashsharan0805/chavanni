@@ -309,6 +309,8 @@ class DepositoryGroupPreview:
     skip_snapshot: GroupSnapshot | None = None
     # The answer that fits when the own-demat transfer's units are already in the records.
     suggested_answer: str | None = None
+    # Add keeps the cost: the transfer out of the person's other demat is recorded with its cost.
+    add_keeps_cost: bool = False
 
     @property
     def needs_answer(self) -> bool:

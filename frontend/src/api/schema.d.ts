@@ -1894,6 +1894,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/second-backup/encryption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Second Backup Encryption
+         * @description Encrypt later copies in the second backup folder with this passphrase, or change it.
+         */
+        put: operations["put_second_backup_encryption_api_settings_second_backup_encryption_put"];
+        post?: never;
+        /**
+         * Delete Second Backup Encryption
+         * @description Write unencrypted copies again; encrypted copies stay.
+         */
+        delete: operations["delete_second_backup_encryption_api_settings_second_backup_encryption_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/second-backup/plain-copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Second Backup Plain Copies
+         * @description Delete this installation's unencrypted copies from the second backup folder.
+         */
+        delete: operations["delete_second_backup_plain_copies_api_settings_second_backup_plain_copies_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Statements
+         * @description Delete the saved original statement files. Holdings and transactions do not change.
+         */
+        delete: operations["delete_statements_api_settings_statements_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backup/full": {
         parameters: {
             query?: never;
@@ -2389,6 +2453,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/extensions/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Plugins */
+        get: operations["list_plugins_api_extensions_plugins_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/global": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Toggle Plugins Global */
+        post: operations["toggle_plugins_global_api_extensions_plugins_global_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Plugin Zip */
+        post: operations["upload_plugin_zip_api_extensions_plugins_upload_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/{plugin_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Plugin */
+        post: operations["preview_plugin_api_extensions_plugins__plugin_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/{plugin_id}/toggle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Toggle One Plugin */
+        post: operations["toggle_one_plugin_api_extensions_plugins__plugin_id__toggle_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/{plugin_id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Plugin Settings */
+        post: operations["save_plugin_settings_api_extensions_plugins__plugin_id__settings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/{plugin_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run One Plugin */
+        post: operations["run_one_plugin_api_extensions_plugins__plugin_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/extensions/plugins/{plugin_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove User Plugin */
+        delete: operations["remove_user_plugin_api_extensions_plugins__plugin_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2791,6 +2991,12 @@ export interface components {
              */
             launch_mode: "start" | "web";
             /**
+             * Is Desktop App
+             * @description True for the Mac or Linux app, which has no `chavanni` command.
+             * @default false
+             */
+            is_desktop_app: boolean;
+            /**
              * Has Legacy Passkeys
              * @default false
              */
@@ -2946,6 +3152,14 @@ export interface components {
         };
         /** Body_upload_broker_recipe_api_api_settings_recipes_post */
         Body_upload_broker_recipe_api_api_settings_recipes_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
+        /** Body_upload_plugin_zip_api_extensions_plugins_upload_post */
+        Body_upload_plugin_zip_api_extensions_plugins_upload_post: {
             /**
              * File
              * Format: binary
@@ -4365,6 +4579,12 @@ export interface components {
              * @description Content version of the active ledger; changes when a ledger input changes, so an open tab can revalidate its in-memory cache.
              */
             ledger_version: string;
+            /**
+             * Plugins Version
+             * @description Content version of WASM plugin state, cached Overview cards, and global kill switch; changes when scheduled or manual plugin runs update state.
+             * @default
+             */
+            plugins_version: string;
         };
         /** DeleteEventRequest */
         DeleteEventRequest: {
@@ -4374,6 +4594,17 @@ export interface components {
              * @default false
              */
             confirm_shortfall: boolean;
+        };
+        /** DeletedFilesResponse */
+        DeletedFilesResponse: {
+            /** Deleted */
+            deleted: number;
+            /**
+             * Kept
+             * @description Files of the same kind still there: not Chavanni's, in use, or not deletable.
+             * @default 0
+             */
+            kept: number;
         };
         /**
          * DepositoryGroupDto
@@ -4439,6 +4670,12 @@ export interface components {
              * @description Answer that fits when the units are already held there or at a linked broker (skip), never preselected.
              */
             suggested_answer?: string | null;
+            /**
+             * Add Keeps Cost
+             * @description Add carries over the cost recorded with the transfer out of the person's other demat.
+             * @default false
+             */
+            add_keeps_cost: boolean;
         };
         /** DiagnosticsResponse */
         DiagnosticsResponse: {
@@ -6578,6 +6815,12 @@ export interface components {
              * @default
              */
             alerts_version: string;
+            /**
+             * Plugins Version
+             * @description Content version of WASM plugin state, cached Overview cards, and global kill switch.
+             * @default
+             */
+            plugins_version: string;
         };
         /** MonthlyCashflowDto */
         MonthlyCashflowDto: {
@@ -6920,6 +7163,32 @@ export interface components {
              */
             pending_bonus_note?: string | null;
         };
+        /** OverviewPluginCardDto */
+        OverviewPluginCardDto: {
+            /** Plugin Id */
+            plugin_id: string;
+            /** Plugin Name */
+            plugin_name: string;
+            /**
+             * Plugin Source
+             * @enum {string}
+             */
+            plugin_source: "bundled" | "unverified";
+            /** Card Key */
+            card_key: string;
+            /** Run Date */
+            run_date: string;
+            /** Generated At */
+            generated_at: string;
+            /**
+             * Stale Refresh
+             * @default false
+             */
+            stale_refresh: boolean;
+            /** Stale Error */
+            stale_error?: string | null;
+            card: components["schemas"]["PluginCardContentDto"];
+        };
         /** OverviewResponse */
         OverviewResponse: {
             /** As Of */
@@ -7000,6 +7269,18 @@ export interface components {
             asset_mix?: components["schemas"]["BreakdownSliceDto"][];
             /** Market Cap Mix */
             market_cap_mix?: components["schemas"]["BreakdownSliceDto"][];
+            /**
+             * Market Cap Eligible Count
+             * @description Holdings eligible for equity market-cap look-through (direct company shares and look-through-eligible ETFs/mutual funds, excluding gold, debt, unknown funds, REITs/InvITs and bonds).
+             * @default 0
+             */
+            market_cap_eligible_count: number;
+            /**
+             * Market Cap Unpriced Count
+             * @description Subset of market_cap_eligible_count with no current price, so they cannot be valued for equity market-cap mix yet.
+             * @default 0
+             */
+            market_cap_unpriced_count: number;
             /** Sector Mix */
             sector_mix?: components["schemas"]["BreakdownSliceDto"][];
             /** Top Holdings */
@@ -7081,6 +7362,11 @@ export interface components {
              * @description Holdings with bonus shares due, for example 'Includes 100 bonus shares due on 15 Dec 2026.'
              */
             pending_bonus_note?: string | null;
+            /**
+             * Plugin Cards
+             * @description Cached Overview cards emitted by enabled, unpaused sandboxed WASM plugins (household scope only).
+             */
+            plugin_cards?: components["schemas"]["OverviewPluginCardDto"][];
         };
         /**
          * OwnerConflictDto
@@ -7190,6 +7476,276 @@ export interface components {
             ter: string | null;
             /** Estimated Annual Drag */
             estimated_annual_drag: string | null;
+        };
+        /** PluginActionResponse */
+        PluginActionResponse: {
+            plugin: components["schemas"]["PluginDto"];
+            run?: components["schemas"]["PluginRunOutcomeDto"] | null;
+        };
+        /** PluginCardBadgeDto */
+        PluginCardBadgeDto: {
+            /** Label */
+            label: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "neutral" | "info" | "positive" | "warning" | "danger";
+        };
+        /** PluginCardBarDto */
+        PluginCardBarDto: {
+            /** Label */
+            label: string;
+            /** Current Pct */
+            current_pct: string;
+            /** Target Pct */
+            target_pct?: string | null;
+            /** Delta Pct */
+            delta_pct?: string | null;
+            /** Value Display */
+            value_display?: string | null;
+            /** Tone */
+            tone?: ("neutral" | "info" | "positive" | "warning" | "danger") | null;
+        };
+        /** PluginCardCalloutDto */
+        PluginCardCalloutDto: {
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "neutral" | "info" | "warning";
+        };
+        /** PluginCardContentDto */
+        PluginCardContentDto: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Subtitle */
+            subtitle?: string | null;
+            badge?: components["schemas"]["PluginCardBadgeDto"] | null;
+            /** Disclaimer */
+            disclaimer?: string | null;
+            /** Metrics */
+            metrics?: components["schemas"]["PluginCardMetricDto"][];
+            /** Bars */
+            bars?: components["schemas"]["PluginCardBarDto"][];
+            table?: components["schemas"]["PluginCardTableDto"] | null;
+            /** Callouts */
+            callouts?: components["schemas"]["PluginCardCalloutDto"][];
+            /** Footer */
+            footer?: string | null;
+        };
+        /** PluginCardMetricDto */
+        PluginCardMetricDto: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+            /** Subtext */
+            subtext?: string | null;
+            /** Tone */
+            tone?: ("neutral" | "info" | "positive" | "warning" | "danger") | null;
+        };
+        /** PluginCardTableDto */
+        PluginCardTableDto: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: string[][];
+        };
+        /** PluginDto */
+        PluginDto: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Description */
+            description: string;
+            /** Author */
+            author: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "bundled" | "unverified";
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "off" | "active" | "paused";
+            /** Permissions Summary */
+            permissions_summary: string[];
+            /** Views */
+            views: string[];
+            /** Outputs */
+            outputs: string[];
+            /** Settings Schema */
+            settings_schema: components["schemas"]["PluginSettingSpecDto"][];
+            /** Settings Values */
+            settings_values: {
+                [key: string]: string | number | boolean;
+            };
+            /** Last Run At */
+            last_run_at?: string | null;
+            /** Last Run Status */
+            last_run_status?: string | null;
+            /** Last Run Duration Ms */
+            last_run_duration_ms?: number | null;
+            /** Last Run Fuel */
+            last_run_fuel?: number | null;
+            /**
+             * Consecutive Failures
+             * @default 0
+             */
+            consecutive_failures: number;
+            /** Paused At */
+            paused_at?: string | null;
+            /** Pause Reason */
+            pause_reason?: string | null;
+            /** Last Error */
+            last_error?: string | null;
+            /** Last Logs */
+            last_logs?: string[];
+        };
+        /** PluginGlobalToggleRequest */
+        PluginGlobalToggleRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** PluginGlobalToggleResponse */
+        PluginGlobalToggleResponse: {
+            /** Plugins Enabled */
+            plugins_enabled: boolean;
+        };
+        /** PluginPreviewRequest */
+        PluginPreviewRequest: {
+            /** Settings */
+            settings?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** PluginPreviewResponse */
+        PluginPreviewResponse: {
+            /** Plugin Id */
+            plugin_id: string;
+            /** Run Date */
+            run_date: string;
+            /** Permissions Summary */
+            permissions_summary: string[];
+            /** Cards */
+            cards: components["schemas"]["PluginCardContentDto"][];
+            /** Alerts */
+            alerts: {
+                [key: string]: unknown;
+            }[];
+            /** Proposals */
+            proposals: {
+                [key: string]: unknown;
+            }[];
+            /** Logs */
+            logs: string[];
+            /** Duration Ms */
+            duration_ms: number;
+            /** Fuel Consumed */
+            fuel_consumed: number;
+        };
+        /** PluginRunOutcomeDto */
+        PluginRunOutcomeDto: {
+            /** Plugin Id */
+            plugin_id: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Skipped
+             * @default false
+             */
+            skipped: boolean;
+            /** Skip Reason */
+            skip_reason?: string | null;
+            /**
+             * Cards Count
+             * @default 0
+             */
+            cards_count: number;
+            /**
+             * Alerts Count
+             * @default 0
+             */
+            alerts_count: number;
+            /**
+             * Proposals Count
+             * @default 0
+             */
+            proposals_count: number;
+            /**
+             * Duration Ms
+             * @default 0
+             */
+            duration_ms: number;
+            /**
+             * Fuel Consumed
+             * @default 0
+             */
+            fuel_consumed: number;
+            /** Error */
+            error?: string | null;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
+        };
+        /** PluginSettingSpecDto */
+        PluginSettingSpecDto: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "decimal" | "integer" | "boolean" | "string" | "select";
+            /** Default */
+            default: string | number | boolean;
+            /** Min */
+            min?: string | number | null;
+            /** Max */
+            max?: string | number | null;
+            /** Help */
+            help?: string | null;
+            /** Options */
+            options?: string[];
+            /** Max Length */
+            max_length?: number | null;
+        };
+        /** PluginSettingsRequest */
+        PluginSettingsRequest: {
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+        };
+        /** PluginToggleRequest */
+        PluginToggleRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** PluginsListResponse */
+        PluginsListResponse: {
+            /** Plugins Enabled */
+            plugins_enabled: boolean;
+            /** Plugins */
+            plugins: components["schemas"]["PluginDto"][];
         };
         /**
          * PossibleDoubleCountDto
@@ -7695,6 +8251,11 @@ export interface components {
             transcribed_by_agent: boolean;
             /** Corporate Action Hint */
             corporate_action_hint?: string | null;
+            /**
+             * Outside Broker Hint
+             * @description Set when a broker marked as settling outside Chavanni may hold the same units as this statement of the person's only demat, so they may be counted twice.
+             */
+            outside_broker_hint?: string | null;
             quality: components["schemas"]["QualityDto"];
         };
         /** RecoveryKeyCreatedResponse */
@@ -7926,9 +8487,9 @@ export interface components {
             /** Delta Units */
             delta_units: string;
             /** Before Cost */
-            before_cost: string;
+            before_cost: string | null;
             /** After Cost */
-            after_cost: string;
+            after_cost: string | null;
             /** Before Value */
             before_value?: string | null;
             /** After Value */
@@ -8310,17 +8871,17 @@ export interface components {
              * Before Cost
              * @default 0.00
              */
-            before_cost: string;
+            before_cost: string | null;
             /**
              * After Cost
              * @default 0.00
              */
-            after_cost: string;
+            after_cost: string | null;
             /**
              * Delta Cost
              * @default 0.00
              */
-            delta_cost: string;
+            delta_cost: string | null;
             /**
              * Before Realized Gain
              * @default 0.00
@@ -8660,6 +9221,28 @@ export interface components {
             last_attempt_status?: string | null;
             /** Same Device */
             same_device?: boolean | null;
+            /**
+             * Encrypted
+             * @description New copies are encrypted with a passphrase.
+             * @default false
+             */
+            encrypted: boolean;
+            /**
+             * Encryption Error
+             * @description Why no encrypted copy can be made until the passphrase is entered.
+             */
+            encryption_error?: string | null;
+            /**
+             * Latest Encrypted
+             * @default false
+             */
+            latest_encrypted: boolean;
+            /**
+             * Plain Copies
+             * @description Unencrypted copies made by this installation are in the folder.
+             * @default false
+             */
+            plain_copies: boolean;
         };
         /** SecretSetRequest */
         SecretSetRequest: {
@@ -8701,6 +9284,11 @@ export interface components {
             mcp_http_url: string;
             /** Mcp Stdio Command */
             mcp_stdio_command: string;
+            /**
+             * Mcp Stdio Argv
+             * @description The same command as separate parts, for an AI app's config file.
+             */
+            mcp_stdio_argv: string[];
             /** Preferences */
             preferences: {
                 [key: string]: string;
@@ -8728,6 +9316,12 @@ export interface components {
              * @default 0
              */
             raw_statements_size_bytes: number;
+            /**
+             * Resolved Inbox Files Count
+             * @description Files of approved or rejected Inbox items still in the database.
+             * @default 0
+             */
+            resolved_inbox_files_count: number;
             second_backup?: components["schemas"]["SecondBackupFolderDto"] | null;
             corporate_action_coverage?: components["schemas"]["CorporateActionCoverageDto"] | null;
         };
@@ -13317,6 +13911,86 @@ export interface operations {
             };
         };
     };
+    put_second_backup_encryption_api_settings_second_backup_encryption_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondBackupFolderDto"];
+                };
+            };
+        };
+    };
+    delete_second_backup_encryption_api_settings_second_backup_encryption_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecondBackupFolderDto"];
+                };
+            };
+        };
+    };
+    delete_second_backup_plain_copies_api_settings_second_backup_plain_copies_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedFilesResponse"];
+                };
+            };
+        };
+    };
+    delete_statements_api_settings_statements_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedFilesResponse"];
+                };
+            };
+        };
+    };
     create_full_backup_api_api_backup_full_post: {
         parameters: {
             query?: never;
@@ -14294,6 +14968,261 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtAppRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_plugins_api_extensions_plugins_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginsListResponse"];
+                };
+            };
+        };
+    };
+    toggle_plugins_global_api_extensions_plugins_global_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginGlobalToggleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginGlobalToggleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_plugin_zip_api_extensions_plugins_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_plugin_zip_api_extensions_plugins_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDto"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_plugin_api_extensions_plugins__plugin_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PluginPreviewRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    toggle_one_plugin_api_extensions_plugins__plugin_id__toggle_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginToggleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_plugin_settings_api_extensions_plugins__plugin_id__settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_one_plugin_api_extensions_plugins__plugin_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginActionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_user_plugin_api_extensions_plugins__plugin_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */

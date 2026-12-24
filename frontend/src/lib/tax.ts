@@ -48,15 +48,15 @@ export function rowEvidence(evidence?: string | null, status?: string | null): s
 
 export function evidencePillClass(evidence: string | null | undefined, unsupported?: boolean): string {
   if (unsupported) {
-    return "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]";
+    return "border-warning/60 bg-warning-soft text-warning";
   }
   if (!evidence || evidence === "unverified") {
-    return "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]";
+    return "border-warning/60 bg-warning-soft text-warning";
   }
   if (evidence === "supported") {
-    return "border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] text-[var(--cv-gold)]";
+    return "border-highlight/50 bg-highlight-soft text-highlight";
   }
-  return "border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]";
+  return "border-rule-strong bg-surface text-ink-muted";
 }
 
 export function evidenceLabel(evidence: string | null | undefined, unsupported?: boolean): string {

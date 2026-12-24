@@ -81,6 +81,7 @@ from chavanni.core.ingest.pipeline.common import (
     _RunOutcome,
     _same_day_conflicts,
     _same_dedup_conflict_from_other_source,
+    _stored_dedup_keys,
     _user_suppressed_count_for_dedup,
     number_repeated_rows,
 )
@@ -97,7 +98,7 @@ from chavanni.core.ledger.fixed_deposits import (
 )
 from chavanni.core.ledger.fmv_2018 import listed_fmv_for_isin
 from chavanni.core.ledger.isin_history import link_resolution
-from chavanni.core.ledger.models import is_etf_instrument
+from chavanni.core.ledger.models import Ledger, MatchedMove, ReplayResult, is_etf_instrument
 from chavanni.core.ledger.mutations import (
     list_ignored_instruments,
     match_ignored_instrument,
@@ -706,8 +707,35 @@ def preview_statement(
     incoming_rows: list[IncomingRow] = []
     # With one PAN in the database a file whose owner is not yet confirmed is matched as that PAN's;
     # the commit repeats the matching with the PAN the user confirms.
+    stored_keys: dict[int, set[str]] = {}
     dedup_cache: dict[tuple[int, str], list[sqlite3.Row]] = {}
-    suppressed_cache: dict[tuple[str, int, str], int] = {}
+    suppressed_cache: dict[tuple[int, str], int] = {}
+
+    def _is_stored_key(acc_id: int, dedup_key: str) -> bool:
+        if acc_id not in stored_keys:
+            stored_keys[acc_id] = _stored_dedup_keys(conn, acc_id)
+        return dedup_key in stored_keys[acc_id]
+
+    def _rows_with_key(acc_id: int, dedup_key: str) -> list[sqlite3.Row]:
+        """The account's active rows with this dedup key, from every source kind."""
+        if not _is_stored_key(acc_id, dedup_key):
+            return []
+        key = (acc_id, dedup_key)
+        if key not in dedup_cache:
+            dedup_cache[key] = _active_events_for_dedup_all_sources(conn, acc_id, dedup_key)
+        return dedup_cache[key]
+
+    def _suppressed_with_key(acc_id: int, dedup_key: str) -> int:
+        """How many rows of this source and dedup key the user deleted or edited."""
+        if not _is_stored_key(acc_id, dedup_key):
+            return 0
+        key = (acc_id, dedup_key)
+        if key not in suppressed_cache:
+            suppressed_cache[key] = _user_suppressed_count_for_dedup(
+                conn, parsed.source_kind, acc_id, dedup_key
+            )
+        return suppressed_cache[key]
+
     ignored_list = list_ignored_instruments(conn)
     ignored_ev_counts: dict[str, int] = {}
     ignored_inst_keys: set[str] = set()
@@ -815,13 +843,10 @@ def preview_statement(
         acc_id = existing_acc_ids.get(ev.account_key)
         if acc_id is None:
             continue
-        all_key = (acc_id, ev.dedup_key)
-        if all_key not in dedup_cache:
-            dedup_cache[all_key] = _active_events_for_dedup_all_sources(
-                conn, acc_id, ev.dedup_key
-            )
         active_matches = [
-            r for r in dedup_cache[all_key] if r["source_kind"] == parsed.source_kind
+            r
+            for r in _rows_with_key(acc_id, ev.dedup_key)
+            if r["source_kind"] == parsed.source_kind
         ]
         if ev.occurrence_index < len(active_matches):
             used_conflict_ids.add(int(active_matches[ev.occurrence_index]["id"]))
@@ -873,24 +898,16 @@ def preview_statement(
         if _ignored_match(inst, inst_row, acc_id) is not None:
             continue
         if acc_id is not None:
-            all_key = (acc_id, ev.dedup_key)
-            if all_key not in dedup_cache:
-                dedup_cache[all_key] = _active_events_for_dedup_all_sources(
-                    conn, acc_id, ev.dedup_key
-                )
-            all_matches = dedup_cache[all_key]
+            all_matches = _rows_with_key(acc_id, ev.dedup_key)
             active_matches = [
                 r for r in all_matches if r["source_kind"] == parsed.source_kind
             ]
             if ev.occurrence_index < len(active_matches):
                 used_conflict_ids.add(int(active_matches[ev.occurrence_index]["id"]))
                 continue
-            ckey = (parsed.source_kind, acc_id, ev.dedup_key)
-            if ckey not in suppressed_cache:
-                suppressed_cache[ckey] = _user_suppressed_count_for_dedup(
-                    conn, parsed.source_kind, acc_id, ev.dedup_key
-                )
-            if ev.occurrence_index < len(active_matches) + suppressed_cache[ckey]:
+            if ev.occurrence_index < len(active_matches) + _suppressed_with_key(
+                acc_id, ev.dedup_key
+            ):
                 continue
             matched_other = _same_dedup_conflict_from_other_source(
                 parsed.source_kind, ev, all_matches
@@ -1114,12 +1131,7 @@ def preview_statement(
         covering_duplicate = False
         clashing: list[int] = []
         if acc_id is not None:
-            all_key = (acc_id, ev.dedup_key)
-            if all_key not in dedup_cache:
-                dedup_cache[all_key] = _active_events_for_dedup_all_sources(
-                    conn, acc_id, ev.dedup_key
-                )
-            all_matches = dedup_cache[all_key]
+            all_matches = _rows_with_key(acc_id, ev.dedup_key)
             active_matches = [
                 r for r in all_matches if r["source_kind"] == parsed.source_kind
             ]
@@ -1129,12 +1141,9 @@ def preview_statement(
                 reason = f"Matches existing ledger event #{held_id}."
                 reason = _epf_duplicate_reason(conn, ev, held_id, reason)
             else:
-                ckey = (parsed.source_kind, acc_id, ev.dedup_key)
-                if ckey not in suppressed_cache:
-                    suppressed_cache[ckey] = _user_suppressed_count_for_dedup(
-                        conn, parsed.source_kind, acc_id, ev.dedup_key
-                    )
-                if ev.occurrence_index < len(active_matches) + suppressed_cache[ckey]:
+                if ev.occurrence_index < len(active_matches) + _suppressed_with_key(
+                    acc_id, ev.dedup_key
+                ):
                     status = "duplicate"
                     reason = "Previously deleted or edited by user"
                 else:
@@ -1334,15 +1343,22 @@ def preview_statement(
         account_pins=pins,
     )
 
-    safe_diff_events = [
-        dataclasses.replace(
-            d,
-            reason=redact_text(d.reason),
-            instrument_name=redact_text(d.instrument_name),
-            account_label=redact_text(d.account_label),
-        )
-        for d in diff_events
-    ]
+    # Rows repeat the same reasons, names and labels: each text is redacted once.
+    redacted: dict[str, str] = {}
+
+    def _redacted(text: str) -> str:
+        if text not in redacted:
+            redacted[text] = redact_text(text)
+        return redacted[text]
+
+    safe_diff_events: list[DiffEvent] = []
+    for d in diff_events:
+        safe = (_redacted(d.reason), _redacted(d.instrument_name), _redacted(d.account_label))
+        if safe != (d.reason, d.instrument_name, d.account_label):
+            d = dataclasses.replace(
+                d, reason=safe[0], instrument_name=safe[1], account_label=safe[2]
+            )
+        safe_diff_events.append(d)
     safe_groups = [
         dataclasses.replace(
             g,
@@ -1464,9 +1480,10 @@ def _change_sentence(add: Decimal, skip: Decimal) -> str:
 
 
 def _statement_note(units: Decimal, explained: Decimal) -> str:
-    return (
-        f"Statement says {qty_text(units)} units, {qty_text(explained)} already in your records."
-    )
+    # The records are compared on the last settled day, before any later debit on the statement, so
+    # they can hold more than the statement. No more than the statement's own units are explained.
+    known = min(units, explained)
+    return f"Statement says {qty_text(units)} units, {qty_text(known)} already in your records."
 
 
 def _outcome_row_state(
@@ -1652,6 +1669,37 @@ def _preview_depository_groups(
         else:
             skip_out = add_out
 
+        # Each ledger is kept beside its replay, so its id stays its own.
+        replays: dict[int, tuple[Ledger, ReplayResult]] = {}
+
+        def _replay_of(ledger_obj: Ledger) -> ReplayResult:
+            """The replay of one ledger of this preview, worked out once: every note reads it."""
+            if id(ledger_obj) not in replays:
+                replays[id(ledger_obj)] = (ledger_obj, replay_lots(ledger_obj))
+            return replays[id(ledger_obj)][1]
+
+        moves_in: dict[int, MatchedMove] | None = None
+
+        def _recorded_cost_source(event_ids: list[int | None]) -> str | None:
+            """The own accounts whose recorded transfers out give every credit its cost, if they do."""
+            nonlocal moves_in
+            ledger_after = after_capture["add"][0] if "add" in after_capture else None
+            if ledger_after is None or not event_ids:
+                return None
+            if moves_in is None:
+                moves_in = {m.in_event_id: m for m in _replay_of(ledger_after).matched_moves}
+            sources: list[str] = []
+            events = {ev.id: ev for ev in ledger_after.events}
+            for event_id in event_ids:
+                move = moves_in.get(event_id) if event_id is not None else None
+                if move is None or not move.cost_known:
+                    return None
+                acc = ledger_after.accounts[events[move.out_event_id].account_id]
+                label = format_account_label(acc.institution, acc.external_id, acc.kind)
+                if label not in sources:
+                    sources.append(label)
+            return ", ".join(sources)
+
         groups_by_key: dict[str, DepositoryGroupPreview] = {}
         row_group: dict[int, str] = {}
         add_live = add_out.captured.live if add_out.captured is not None else None
@@ -1699,10 +1747,20 @@ def _preview_depository_groups(
             )
             dep_rows = [r for r in incoming_rows if r.row_index in set(all_indices)]
             suggested_answer: str | None = None
+            cost_from: str | None = None
             if needs_question:
                 dropped = [r for r in dep_rows if r.row_index not in set(skip_ids)]
                 qkind = group_question_kind(dep_rows, dropped)
-                base_reason = group_reason(ginfo.instrument_name, qkind, add_change - skip_change)
+                if qkind == QUESTION_CREDIT:
+                    cost_from = _recorded_cost_source(
+                        [
+                            add_out.inserted_event_ids.get(r.row_index)
+                            for r in (dropped or dep_rows)
+                        ]
+                    )
+                base_reason = group_reason(
+                    ginfo.instrument_name, qkind, add_change - skip_change, cost_from=cost_from
+                )
                 reason = f"{base_reason} {_change_sentence(add_change, skip_change)}"
                 if qkind == QUESTION_CREDIT and own_sources and before_ledger is not None:
                     own_rows = [r for r in (dropped or dep_rows) if r.row_index in own_sources]
@@ -1761,6 +1819,7 @@ def _preview_depository_groups(
                 add_snapshot=add_snap,
                 skip_snapshot=skip_snap,
                 suggested_answer=suggested_answer,
+                add_keeps_cost=cost_from is not None,
             )
             for ridx in all_indices:
                 row_group[ridx] = gkey
@@ -1863,8 +1922,8 @@ def _preview_depository_groups(
                             if removed > 0:
                                 line = (
                                     f"Opening balance in {label} for {name} on {ev.trade_date.isoformat()}: "
-                                    f"removes {qty_text(removed)} units from the balance counted "
-                                    f"({_statement_note(q, explained)} It now adds {qty_text(added)} units.)"
+                                    f"removes {qty_text(removed)} units it added before, because your "
+                                    f"other records now explain them ({_statement_note(q, explained)} It now adds {qty_text(added)} units.)"
                                 )
                                 lines.append((None, line, "lowered", removed))
                             else:
@@ -1875,16 +1934,8 @@ def _preview_depository_groups(
                                 )
                                 lines.append((None, line, "raised", -removed))
                     else:
-                        if added <= ZERO_DEC and explained > q:
-                            removed = explained - q
-                            line = (
-                                f"Opening balance in {label} for {name} on {ev.trade_date.isoformat()}: "
-                                f"{_statement_note(q, explained)} Removes {qty_text(removed)} units "
-                                "from the balance counted."
-                            )
-                            lines.append((row_index, line, "lowered", removed))
-                            continue
                         if added <= ZERO_DEC:
+                            # A statement balance only ever adds units; it never removes any.
                             if explained > 0:
                                 line = (
                                     f"Opening balance in {label} for {name} on {ev.trade_date.isoformat()}: "
@@ -1954,14 +2005,19 @@ def _preview_depository_groups(
                                     amount=display_amt,
                                     reason=line,
                                     statement_units=after_ev.statement_units,
-                                    statement_explained=after_ev.statement_explained,
+                                    statement_explained=(
+                                        min(after_ev.statement_units, after_ev.statement_explained)
+                                        if after_ev.statement_units is not None
+                                        and after_ev.statement_explained is not None
+                                        else after_ev.statement_explained
+                                    ),
                                 )
                             break
 
             def _unit_map(ledger_obj) -> dict[tuple[str | None, int], Decimal]:
                 if ledger_obj is None:
                     return {}
-                rep = replay_lots(ledger_obj)
+                rep = _replay_of(ledger_obj)
                 out: dict[tuple[str | None, int], Decimal] = defaultdict(lambda: ZERO_DEC)
                 for (aid, iid), value in rep.units_by_acc_inst.items():
                     acc = ledger_obj.accounts.get(aid)
@@ -2045,22 +2101,21 @@ def _preview_depository_groups(
                         f"{_counts([s for _, _a, s, _k in affected])}."
                     )
             before_messages = (
-                set(statement_bonus_preview_messages(before_ledger))
+                set(statement_bonus_preview_messages(before_ledger, _replay_of(before_ledger)))
                 if before_ledger is not None
                 else set()
             )
             if add_ledger is not None:
-                for text in statement_bonus_preview_messages(add_ledger):
+                for text in statement_bonus_preview_messages(add_ledger, _replay_of(add_ledger)):
                     if text not in before_messages:
                         warnings.append(text)
             before_share_notes = (
-                set(share_action_statement_notes(before_ledger, replay_lots(before_ledger)))
+                set(share_action_statement_notes(before_ledger, _replay_of(before_ledger)))
                 if before_ledger is not None
                 else set()
             )
             if add_ledger is not None:
-                add_rep_for_notes = replay_lots(add_ledger)
-                for text in share_action_statement_notes(add_ledger, add_rep_for_notes):
+                for text in share_action_statement_notes(add_ledger, _replay_of(add_ledger)):
                     if text not in before_share_notes:
                         warnings.append(text)
 

@@ -3,6 +3,7 @@ import type { components } from "../../api/schema";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money } from "../money/Money";
 import { accountNameWithOwner } from "../../lib/pan";
+import { Badge, Button } from "../ui";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
@@ -17,10 +18,10 @@ export const HoldingDetailLots: React.FC<{
   return (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <h4 className="font-semibold text-[13px]">Open FIFO lots ({detail.lots.length})</h4>
+              <h4 className="font-semibold text-base">Open FIFO lots ({detail.lots.length})</h4>
             </div>
 
-            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-rule rounded-box overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table cv-ledger-table-compact">
                 <thead>
                   <tr>
@@ -34,17 +35,17 @@ export const HoldingDetailLots: React.FC<{
                 <tbody>
                   {detail.lots.map((l) => (
                     <tr key={`${l.account_id}-${l.lot_id}`}>
-                      <td className="font-mono-code text-[11px]">
+                      <td className="font-mono-figure text-xs">
                         {l.acq_date ?? (
                           <span title={l.recorded_on ? `Recorded on ${l.recorded_on}` : undefined}>
-                            <span className="font-sans text-[var(--cv-ink-muted)]">Unknown</span>
+                            <span className="font-sans text-ink-muted">Unknown</span>
                             {l.recorded_on && (
-                              <span className="block text-[10px] text-[var(--cv-ink-muted)]">held by {l.recorded_on}</span>
+                              <span className="block text-2xs text-ink-muted">held by {l.recorded_on}</span>
                             )}
                           </span>
                         )}
                       </td>
-                      <td className="text-[11px]">
+                      <td className="text-xs">
                         {accountNameWithOwner(l.account_label, l.owner_pan)}
                       </td>
                       <td className="num">
@@ -54,12 +55,12 @@ export const HoldingDetailLots: React.FC<{
                       </td>
                       <td className="num">
                         {l.remaining_cost === null ? (
-                          <span className="text-[var(--cv-ink-muted)]">—</span>
+                          <span className="text-ink-muted">—</span>
                         ) : (
                           <>
                             <Money value={l.remaining_cost} privacy={privacy} decimals={2} />
                             {Number(l.bonus_stripping_adjustment ?? "0") > 0 && (
-                              <span className="block text-[10px] text-[var(--cv-ink-muted)]">
+                              <span className="block text-2xs text-ink-muted">
                                 paid <Money value={l.paid_remaining_cost} privacy={privacy} decimals={2} />
                                 {" + "}adj.{" "}
                                 <Money value={l.bonus_stripping_adjustment} privacy={privacy} decimals={2} />
@@ -71,32 +72,28 @@ export const HoldingDetailLots: React.FC<{
                           !schemeChangeEventIds.has(String(l.event_id)) &&
                           !l.cost_unknown_from_charge &&
                           (!l.cost_known || !l.acquired_known) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onEnterCost(l.event_id ?? null);
-                            }}
-                            className="block ml-auto mt-0.5 text-[11px] font-semibold text-[var(--cv-accent)] hover:underline whitespace-nowrap"
-                          >
-                            Enter cost &amp; date
-                          </button>
+                          <div className="mt-0.5 text-right">
+                            <Button
+                              variant="link"
+                              size="sm"
+                              onClick={() => {
+                                onEnterCost(l.event_id ?? null);
+                              }}
+                            >
+                              Enter cost &amp; date
+                            </Button>
+                          </div>
                         )}
                       </td>
                       <td>
                         <div className="flex flex-wrap items-center gap-1">
                           {l.term_status ? (
-                            <span
-                              className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] ${
-                                l.term_status === "LTCG"
-                                  ? "bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
-                                  : "bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]"
-                              }`}
-                            >
+                            <Badge mono tone={l.term_status === "LTCG" ? "gain" : "neutral"}>
                               {l.term_status}
-                            </span>
+                            </Badge>
                           ) : (
                             <span
-                              className="text-[10.5px] text-[var(--cv-ink-muted)]"
+                              className="text-xs text-ink-muted"
                               title={l.rule_note ? "Needs a price and a known cost" : "Needs the purchase date"}
                             >
                               Unknown

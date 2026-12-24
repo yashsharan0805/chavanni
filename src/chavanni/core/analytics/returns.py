@@ -231,6 +231,9 @@ class TwrSeries:
     annualised: bool
     benchmark_twr_pct: Decimal | None
     points: list[TwrPoint]
+    # Counted instruments whose value at the start or on a cash-flow day comes from a much older
+    # price, as when their history was never downloaded. The days between don't change the return.
+    old_price_ids: frozenset[int] = frozenset()
 
 
 def _xnpv(rate: float, cashflows: list[tuple[float, float]]) -> float:
@@ -1123,6 +1126,11 @@ def _matched_move_market_value(ledger: Ledger, ev: LedgerEvent, *, pan: str | No
     return max(ZERO, ev.amount - ev.fees)
 
 
+# Kinds with a public price for every trading day, and how old one may be in a past value.
+_DAILY_PRICE_KINDS = frozenset({"equity", "etf", "sgb", "mutual_fund", "nps"})
+_OLD_PRICE_DAYS = 15
+
+
 def _portfolio_value_on(
     ledger: Ledger,
     target_date: date,
@@ -1141,11 +1149,15 @@ def _portfolio_values_on_dates(
     pan: str | None = None,
     bucket: str | None = None,
     exclude_instruments: Collection[int] = (),
+    price_needed_on: Collection[date] = (),
+    old_price_ids: set[int] | None = None,
 ) -> list[tuple[Decimal, Decimal]]:
     """Return (market_value, net_invested) for each sorted unique date using ONE replay pass.
 
     `exclude_instruments` leaves out the whole history of those instruments, as `portfolio_cashflows`
     does for their flows. Valuation uses one shared `price_on()` for stored and trade prices.
+    `old_price_ids` collects the instruments with daily prices that had none near a date in
+    `price_needed_on`.
     """
     if not dates:
         return []
@@ -1187,6 +1199,13 @@ def _portfolio_values_on_dates(
                         ledger, inst_id, d, pan=pan, account_id=acc_id
                     )
                 px_cache[cache_key] = pt.price if pt is not None else None
+                if (
+                    old_price_ids is not None
+                    and d in price_needed_on
+                    and ledger.instruments[inst_id].kind in _DAILY_PRICE_KINDS
+                    and (pt is None or abs((d - pt.as_of).days) > _OLD_PRICE_DAYS)
+                ):
+                    old_price_ids.add(inst_id)
             px = px_cache[cache_key]
             total_val += valued_units * px if px is not None else cost
         out.append((total_val, total_cost))
@@ -1426,7 +1445,17 @@ def twr_and_series(
             prev_val = ZERO
             linked = False  # whether any step had money in the counted instruments at its start
             points: list[TwrPoint] = []
-            values = _portfolio_values_on_dates(ledger, dates, pan=pan, bucket=bucket)
+            old_price_ids: set[int] = set()
+            values = _portfolio_values_on_dates(
+                ledger,
+                dates,
+                pan=pan,
+                bucket=bucket,
+                # The price on the last day has its own `price_stale` rule.
+                price_needed_on=({eff_start} | {d for d, flow in flows_by_date.items() if flow})
+                - {end},
+                old_price_ids=old_price_ids,
+            )
             chain_values = (
                 _portfolio_values_on_dates(
                     ledger, dates, pan=pan, bucket=bucket, exclude_instruments=twr_left_out
@@ -1523,6 +1552,7 @@ def twr_and_series(
                 annualised=annualised,
                 benchmark_twr_pct=bench_headline,
                 points=_downsample(points, max_points) if max_points else points,
+                old_price_ids=frozenset(old_price_ids - set(twr_left_out)),
             )
     except (DecimalException, OverflowError, ValueError):
         return TwrSeries(twr_pct=None, annualised=False, benchmark_twr_pct=None, points=[])

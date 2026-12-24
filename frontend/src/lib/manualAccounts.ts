@@ -69,6 +69,25 @@ export function eventTypeForKind(kind: string, current: string): string {
   return "BUY";
 }
 
+const EXTRA_EDIT_EVENT_TYPES_BY_KIND: Record<string, string[]> = {
+  equity: ["RSU_VEST"],
+  etf: [],
+  mutual_fund: [
+    "SWITCH_IN",
+    "SWITCH_IN_MERGER",
+    "SWITCH_OUT",
+    "REDEMPTION",
+    "DIVIDEND_REINVEST",
+    "SEGREGATION",
+  ],
+  custom: ["TRANSFER_IN", "TRANSFER_OUT"],
+  sgb: ["REDEMPTION"],
+  epf: [],
+  ppf: [],
+  fixed_deposit: [],
+  nps: [],
+};
+
 const EDIT_EVENT_TYPES = [
   "OPENING_LOT",
   "BUY",
@@ -90,27 +109,28 @@ const EDIT_EVENT_TYPES = [
 ];
 
 /**
- * Event types the edit form offers for one asset kind; keeps the row's current type visible. A
- * statement's opening balance keeps its type: it adds only the units no other record explains.
+ * Event types the edit form offers for one asset kind, built from the same per-kind list as add
+ * unioned with valid imported/ledger types for that kind; always keeps the row's current type
+ * visible (including legacy rows). A statement's opening balance keeps its type: it adds only the
+ * units no other record explains.
  */
 export function editEventTypesForKind(
   kind: string | null | undefined,
   current: string,
-  baseTypes: readonly string[] = EDIT_EVENT_TYPES,
+  baseTypes?: readonly string[],
   statementBalance = false
 ): string[] {
   if (statementBalance) return ["OPENING_LOT"];
   const k = (kind ?? "").toLowerCase();
-  if (k === "fixed_deposit" || k === "savings_account") return eventTypesForKind(k);
-  const usesValuation = ["epf", "ppf", "custom"].includes(k);
-  const cash = ["epf", "ppf", "custom"].includes(k);
-  const provident = k === "epf" || k === "ppf";
-  const types = baseTypes.filter(
-    (t) =>
-      !(cash && (t === "TRANSFER_IN" || t === "TRANSFER_OUT")) &&
-      !(provident && (t === "DIVIDEND" || t === "DIVIDEND_REINVEST"))
-  );
-  if (usesValuation) types.push("VALUATION");
+  let types: string[];
+  if (k in EVENT_TYPES_BY_KIND) {
+    types = [...EVENT_TYPES_BY_KIND[k]];
+    for (const extra of EXTRA_EDIT_EVENT_TYPES_BY_KIND[k] ?? []) {
+      if (!types.includes(extra)) types.push(extra);
+    }
+  } else {
+    types = [...(baseTypes ?? EDIT_EVENT_TYPES)];
+  }
   if (current && !types.includes(current)) types.push(current);
   return types;
 }

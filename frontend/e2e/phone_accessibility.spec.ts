@@ -7,7 +7,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { addAxeFailures, addOverflowFailures } from "./uiChecks";
+import { addAxeFailures, addOverflowFailures, choose, optionNames } from "./uiChecks";
 
 let defaultServer: AppServer;
 let emptyServer: AppServer;
@@ -42,7 +42,7 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
     // The first page each test opens: several tabs may start on a cold server at once.
     await expect(page.locator("main h1").first()).toBeVisible({ timeout: 30_000 });
   } else if (path === "/holdings") {
-    await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   } else if (path === "/health") {
     await expect(page.getByRole("heading", { name: "Quality" }).first()).toBeVisible();
   } else if (path === "/overlap") {
@@ -64,8 +64,8 @@ async function waitLoaded(page: Page, path: string): Promise<void> {
 
 async function prepareTax(page: Page, preferPerson?: string): Promise<void> {
   const fy = page.getByLabel("Financial Year");
-  if (await fy.count()) {
-    await fy.selectOption("2025-26").catch(() => undefined);
+  if ((await fy.count()) && (await optionNames(fy)).some((name) => name.includes("2025-26"))) {
+    await choose(fy, "2025-26");
   }
   const picker = page.locator("main button").filter({ hasText: /View FY .* tax worksheet/ });
   if ((await picker.count()) > 0) {
@@ -158,7 +158,7 @@ async function visitGroup(
   const tabs = onlyBase ? group.tabs.slice(0, 1) : group.tabs;
   for (const tab of tabs) {
     if (tab.button) {
-      await clickFast(page.getByRole("button", { name: tab.button }).first());
+      await clickFast(page.getByRole("tab", { name: tab.button }).first());
       await page.waitForTimeout(30);
     }
     await onTab(`${group.label} ${tab.label}`);
@@ -218,19 +218,12 @@ async function navigateTo(page: Page, tab: NavTabId): Promise<void> {
 }
 
 async function ensureTheme(page: Page, theme: "light" | "dark"): Promise<void> {
-  const button = page.getByRole("button", { name: /^Theme:/ });
-  for (let i = 0; i < 6; i += 1) {
-    const info = await page.evaluate(() => ({
-      resolved: document.documentElement.getAttribute("data-theme"),
-      mode: document.querySelector('button[aria-label^="Theme:"]')?.getAttribute("aria-label") || "",
-    }));
-    if (info.resolved === theme) return;
-    await button.click();
-    await expect(button).not.toHaveAttribute("aria-label", info.mode);
-    await page.evaluate(
-      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-    );
-  }
+  const resolved = () => page.evaluate(() => document.documentElement.getAttribute("data-theme"));
+  if ((await resolved()) === theme) return;
+  await page.getByRole("button", { name: /^Theme:/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: theme === "light" ? "Light" : "Dark", exact: true }).click();
+  await expect.poll(resolved).toBe(theme);
+  await page.keyboard.press("Escape");
 }
 
 test("no page or tab scrolls sideways at 360, 390, 768 or 1280 px", async ({ page }) => {
@@ -319,7 +312,7 @@ test("axe: every page and tab in light and dark has no serious or critical findi
       await ensureTheme(page, theme);
       for (const tab of group.tabs) {
         if (tab.button) {
-          await clickFast(page.getByRole("button", { name: tab.button }).first());
+          await clickFast(page.getByRole("tab", { name: tab.button }).first());
           await page.waitForTimeout(30);
         }
         await addAxeFailures(page, `${group.label} ${tab.label} @390 ${theme}`, failures);
@@ -365,7 +358,7 @@ test("axe: sign-in screen in light and dark at 390 and 1280 px", async ({ browse
         ).toBeVisible();
         await addOverflowFailures(page, `AuthScreen @${viewport.width} ${theme}`, failures);
         await addAxeFailures(page, `AuthScreen @${viewport.width} ${theme}`, failures);
-        const themeButton = page.getByRole("button", { name: /Switch theme/ });
+        const themeButton = page.getByRole("button", { name: /^Theme:/ });
         const card = page.locator("section .cv-card");
         const buttonBox = await themeButton.boundingBox();
         const cardBox = await card.boundingBox();
@@ -498,21 +491,13 @@ test("saved column mappings card fits and passes axe in phone and desktop widths
   const panel = page.getByRole("region", { name: "Match the columns yourself" });
   await expect(panel).toBeVisible();
   await page.getByLabel("Account name").fill("Phone Mapping Broker");
-  await page.getByLabel("What kind of holdings are in this file?").selectOption("shares_etf");
+  await choose(page.getByLabel("What kind of holdings are in this file?"), "Shares or ETFs");
   await expect(page.getByRole("button", { name: "Continue to preview" })).toBeEnabled();
   await page.getByRole("button", { name: "Continue to preview" }).click();
   await expect(page.getByRole("heading", { name: `Diff preview: ${name}` })).toBeVisible();
   const panSelect = page.getByLabel(/PAN for Phone Mapping Broker/);
-  // The list of people is loaded separately.
-  await expect(panSelect.locator('option:not([value=""])').first()).toBeAttached();
-  const panValue = await panSelect
-    .locator("option")
-    .evaluateAll((opts) => {
-      const opt = opts.find((o) => (o as HTMLOptionElement).value !== "");
-      return opt ? (opt as HTMLOptionElement).value : "";
-    });
-  expect(panValue).not.toBe("");
-  await panSelect.selectOption(panValue);
+  // The first choice is "Select PAN…"; the people follow it.
+  await choose(panSelect, 1);
   const commit = page.getByRole("button", { name: /^Commit / });
   await expect(commit).toBeEnabled();
   await commit.click();
@@ -520,7 +505,7 @@ test("saved column mappings card fits and passes axe in phone and desktop widths
 
   await navigateTo(page, "settings");
   await waitLoaded(page, "/settings");
-  await clickFast(page.getByRole("button", { name: /^Sync & Backups/ }).first());
+  await clickFast(page.getByRole("tab", { name: /^Sync & Backups/ }).first());
   await expect(page.getByRole("heading", { name: "Saved Column Mappings" })).toBeVisible();
   const card = page.getByRole("heading", { name: "Saved Column Mappings" }).locator("..").locator("..");
   await expect(card).toContainText("Date, Ticker, Type, Qty, Price");

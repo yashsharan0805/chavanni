@@ -1,4 +1,4 @@
-"""Upgrade both released v2 schemas using only synthetic accounts and credentials."""
+"""Upgrade legacy fork schemas using only synthetic accounts and credentials."""
 
 from __future__ import annotations
 
@@ -27,14 +27,14 @@ from .test_manual_account_ownership import (
     client_for,
 )
 
-FD_ASSIGNMENTS = "008_fixed_deposit_assignments.sql"
+FD_ASSIGNMENTS = "009_fixed_deposit_assignments.sql"
 UPSTREAM_SIGNIN = "002_start_signin_and_passkey_rp_id.sql"
 TIMESTAMP = "2026-04-10T00:00:00Z"
 
 
 def _create_v2(path: Path, migration: str) -> None:
     with closing(sqlite3.connect(path)) as conn:
-        # The fork's original 002 assignment SQL ships verbatim as 008.
+        # The fork's original 002 assignment SQL ships verbatim as 009.
         for name in ("001_initial.sql", migration):
             conn.executescript((MIGRATIONS_DIR / name).read_text(encoding="utf-8"))
         conn.execute("PRAGMA user_version = 2")
@@ -48,17 +48,25 @@ def _bank_history(conn: sqlite3.Connection) -> dict[str, list[tuple]]:
     }
 
 
-def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monkeypatch):
+@pytest.mark.parametrize("old_version", [2, 8])
+def test_upgrade_fork_keeps_bank_balances_history_and_passkey(tmp_path, monkeypatch, old_version):
     cfg = Config.load(data_dir=tmp_path / "data", config_dir=tmp_path / "cfg")
     cfg.ensure_dirs()
-    _create_v2(cfg.db_path, FD_ASSIGNMENTS)
+    if old_version == 2:
+        _create_v2(cfg.db_path, FD_ASSIGNMENTS)
+    else:
+        with closing(sqlite3.connect(cfg.db_path)) as conn:
+            for migration in sorted(MIGRATIONS_DIR.glob("00[1-7]_*.sql")):
+                conn.executescript(migration.read_text(encoding="utf-8"))
+            conn.executescript((MIGRATIONS_DIR / FD_ASSIGNMENTS).read_text(encoding="utf-8"))
+            conn.execute("PRAGMA user_version = 8")
     with monkeypatch.context() as legacy:
-        # The current fork's bank API also generated these rows when it used schema v2.
-        legacy.setattr(connect, "SCHEMA_VERSION", 2)
-        legacy.setattr(ledger_export, "SCHEMA_VERSION", 2)
-        legacy.setattr(ledger_export, "_TABLES", {
-            table: spec for table, spec in ledger_export._TABLES.items() if table != "broker_recipes"
-        })
+        legacy.setattr(connect, "SCHEMA_VERSION", old_version)
+        legacy.setattr(ledger_export, "SCHEMA_VERSION", old_version)
+        if old_version == 2:
+            legacy.setattr(ledger_export, "_TABLES", {
+                table: spec for table, spec in ledger_export._TABLES.items() if table != "broker_recipes"
+            })
         with closing(connect_rw(cfg.db_path)) as conn, client_for(cfg, conn) as client:
             initial = chavanni(_fd_row("CONTRIBUTION", "2026-04-10", "10000"), header=_FD_HEADER)
             second = chavanni(
@@ -118,7 +126,7 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
     assert migrate(cfg.db_path, used_backup=backups) == SCHEMA_VERSION
     (backup,) = backups
     with closing(sqlite3.connect(backup)) as original:
-        assert original.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert original.execute("PRAGMA user_version").fetchone()[0] == old_version
         assert original.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert _bank_history(original) == expected_history
 
@@ -128,6 +136,8 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
         credential = conn.execute("SELECT credential_id, public_key, rp_id FROM webauthn_credentials").fetchone()
         assert tuple(credential) == (b"synthetic-id", b"synthetic-key", None)
         assert conn.execute("SELECT COUNT(*) FROM start_signin_codes").fetchone()[0] == 0
+        for table in ("user_plugins", "plugin_state", "plugin_cards"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
         assert conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'user_actions'").fetchone()[0] == 42
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -137,7 +147,7 @@ def test_upgrade_fork_v2_keeps_bank_balances_history_and_passkey(tmp_path, monke
     restored_cfg = Config.load(data_dir=tmp_path / "restored-data", config_dir=tmp_path / "restored-cfg")
     migrate(restored_cfg.db_path)
     with closing(connect_rw(restored_cfg.db_path)) as conn, client_for(restored_cfg, conn) as client:
-        save(conn, restored_cfg, old_archive, "fork-v2-ledger.zip")
+        save(conn, restored_cfg, old_archive, "fork-ledger.zip")
         actual = client.get("/api/bank-accounts").json()
         assert {row["name"]: row["balance"] for row in actual} == {
             row["name"]: row["balance"] for row in expected_rows
@@ -176,7 +186,7 @@ def test_failed_bridge_rolls_back_sign_in_schema_and_can_resume(tmp_path, monkey
 
     with monkeypatch.context() as patched:
         patched.setattr(migrate_mod, "MIGRATIONS_DIR", broken)
-        with pytest.raises(MigrationError, match="still at schema version 7"):
+        with pytest.raises(MigrationError, match="still at schema version 8"):
             migrate(path)
     with closing(sqlite3.connect(path)) as conn:
         assert "rp_id" not in {row[1] for row in conn.execute("PRAGMA table_info(webauthn_credentials)")}

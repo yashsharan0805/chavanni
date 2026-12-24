@@ -5,14 +5,17 @@ import {
   FileSpreadsheet,
   KeyRound,
   Lock,
-  Monitor,
-  Moon,
   ShieldCheck,
-  Sun,
-} from "lucide-react";
+} from "../components/ui/icons";
 import React, { useEffect, useState } from "react";
 import { BrandMark } from "../components/common/BrandMark";
-import type { ThemeMode } from "../components/shell/AppShell";
+import { ThemeMenu } from "../components/common/ThemePicker";
+import { Badge, Button, Callout, Card, Checkbox, Field, Input, SegmentedControl } from "../components/ui";
+
+const CLI_TAB_ITEMS = [
+  { value: "local", label: "Local CLI" },
+  { value: "docker", label: "Docker" },
+] as const;
 
 export interface AuthScreenProps {
   hasPasskeys: boolean;
@@ -20,9 +23,8 @@ export interface AuthScreenProps {
   scope?: string | null;
   dataMode?: "real" | "sample";
   launchMode?: "start" | "web";
+  isDesktopApp?: boolean;
   hasLegacyPasskeys?: boolean;
-  themeMode?: ThemeMode;
-  onCycleTheme?: () => void;
   onAuthenticated: () => void;
   webauthnError?: string | null;
 }
@@ -63,9 +65,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   scope,
   dataMode = "real",
   launchMode = "web",
+  isDesktopApp = false,
   hasLegacyPasskeys = false,
-  themeMode = "system",
-  onCycleTheme,
   onAuthenticated,
   webauthnError = null,
 }) => {
@@ -105,6 +106,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       // ignore clipboard errors on non-HTTPS contexts
     }
   };
+
+  // The desktop app installs no `chavanni` command.
+  const startCommandBox = !isDesktopApp && (
+    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-box border border-rule bg-surface-sunken">
+      <code className="font-mono-code text-sm text-ink truncate">
+        {startCommand}
+      </code>
+      <Button
+        size="sm"
+        className="shrink-0"
+        aria-label="Copy chavanni start command"
+        icon={copiedStartCmd ? <Check /> : <Copy />}
+        onClick={() =>
+          copyText(startCommand, () => {
+            setCopiedStartCmd(true);
+            setTimeout(() => setCopiedStartCmd(false), 1600);
+          })
+        }
+      >
+        {copiedStartCmd ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
 
   const handlePasskeyLogin = async () => {
     if (webauthnError) return;
@@ -244,88 +268,86 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  const ThemeIcon = themeMode === "light" ? Sun : themeMode === "dark" ? Moon : Monitor;
-
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] bg-[var(--cv-surface)] text-[var(--cv-ink)]">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] bg-surface text-ink">
       {/* Left Brand Showcase Vault */}
-      <section className="relative overflow-hidden bg-[#17223f] text-[#f4ecdc] p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
+      <section className="relative overflow-hidden bg-brand text-brand-ink p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
         {/* Subtle guilloche radial coin motif */}
         <svg
           aria-hidden="true"
           viewBox="0 0 600 600"
           className="pointer-events-none absolute -right-28 -bottom-28 w-[520px] h-[520px] opacity-[0.09]"
         >
-          <circle cx="300" cy="300" r="270" stroke="#c08a2a" strokeWidth="1.5" fill="none" />
+          <circle cx="300" cy="300" r="270" className="stroke-brand-line" strokeWidth="1.5" fill="none" />
           <circle
             cx="300"
             cy="300"
             r="230"
-            stroke="#c08a2a"
+            className="stroke-brand-line"
             strokeWidth="1"
             strokeDasharray="6 6"
             fill="none"
           />
-          <circle cx="300" cy="300" r="190" stroke="#f4ecdc" strokeWidth="1" fill="none" />
+          <circle cx="300" cy="300" r="190" className="stroke-brand-ink" strokeWidth="1" fill="none" />
           <circle
             cx="300"
             cy="300"
             r="145"
-            stroke="#c08a2a"
+            className="stroke-brand-line"
             strokeWidth="1.2"
             strokeDasharray="3 5"
             fill="none"
           />
-          <circle cx="300" cy="300" r="100" stroke="#f4ecdc" strokeWidth="1" fill="none" />
+          <circle cx="300" cy="300" r="100" className="stroke-brand-ink" strokeWidth="1" fill="none" />
         </svg>
 
-        <div className="relative z-10 flex items-center gap-3">
+        <div className="relative z-(--z-lifted) flex items-center gap-3">
           <BrandMark size={38} />
           <div>
-            <div className="text-[18px] font-semibold tracking-tight text-white">Chavanni</div>
-            <div className="text-[10px] uppercase tracking-[0.14em] text-[#c3bca8]">
+            <div className="text-xl font-semibold tracking-tight text-brand-ink">Chavanni</div>
+            <div className="text-2xs label-case tracking-label text-brand-ink-muted">
               Indian Family Wealth Ledger
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 my-10 lg:my-0 max-w-md space-y-6">
-          <h1 className="font-serif-display text-[30px] sm:text-[36px] leading-[1.18] text-white">
+        <div className="relative z-(--z-lifted) my-10 lg:my-0 max-w-md space-y-6">
+          <h1 className="font-serif-display text-3xl sm:text-4xl leading-display text-brand-ink">
             Your family&apos;s money, accounted on your own ledger.
           </h1>
-          <p className="text-[14px] leading-relaxed text-[#cfc7b4]">
+          <p className="text-md leading-relaxed text-brand-ink-muted">
             Mutual funds, stocks, ETFs, SGBs, EPF and PPF across every family PAN. Stored on your
             computer, with tax worksheets you can check.
           </p>
 
-          <ul className="space-y-3 pt-2 text-[13px] text-[#e6dfcf]">
+          <ul className="space-y-3 pt-2 text-base text-brand-ink">
             <li className="flex items-start gap-2.5">
-              <Database className="w-4 h-4 text-[#dfa74b] shrink-0 mt-0.5" />
+              <Database className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
               <span>
-                <strong className="font-semibold text-white">Private ledger:</strong>{" "}
+                <strong className="font-semibold text-brand-ink">Private ledger:</strong>{" "}
                 every transaction is kept in a dated history you can review, edit or reverse, with
                 exact statement reconciliation.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <FileSpreadsheet className="w-4 h-4 text-[#dfa74b] shrink-0 mt-0.5" />
+              <FileSpreadsheet className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
               <span>
-                <strong className="font-semibold text-white">Multi-PAN tax:</strong>{" "}
+                <strong className="font-semibold text-brand-ink">Multi-PAN tax:</strong>{" "}
                 Schedule 112A, grandfathering, harvesting and dividends across years.
               </span>
             </li>
             <li className="flex items-start gap-2.5">
-              <Lock className="w-4 h-4 text-[#dfa74b] shrink-0 mt-0.5" />
+              <Lock className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
               <span>
-                <strong className="font-semibold text-white">Local-first:</strong>{" "}
+                <strong className="font-semibold text-brand-ink">Local-first:</strong>{" "}
                 bulk AMFI/NSE feeds, no paid APIs, read-only MCP for AI tools.
               </span>
             </li>
           </ul>
         </div>
 
-        <div className="relative z-10 text-[12px] text-[#a7a08f]">
-          Self-hosted · No telemetry ·{" "}
+        <div className="relative z-(--z-lifted) text-sm text-brand-ink-subtle">
+          Self-hosted · No telemetry · {" "}
           {launchMode === "start" && !hasPasskeys
             ? "Local-first & private"
             : "Passkey protected"}
@@ -334,101 +356,74 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
       {/* Right Authentication Card */}
       <section className="relative flex flex-col items-center justify-center gap-4 px-6 pb-6 pt-6 sm:p-10">
-        {onCycleTheme && (
-          <button
-            type="button"
-            onClick={onCycleTheme}
-            title={`Theme: ${themeMode}`}
-            aria-label={`Switch theme, currently ${themeMode}`}
-            className="self-end sm:absolute sm:top-5 sm:right-5 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-          >
-            <ThemeIcon className="w-3.5 h-3.5" />
-            <span className="capitalize">{themeMode}</span>
-          </button>
-        )}
+        <ThemeMenu variant="secondary" className="self-end sm:absolute sm:top-5 sm:right-5" />
 
-        <div className="w-full max-w-md cv-card p-6 sm:p-8 space-y-5">
+        <Card className="w-full max-w-md p-6 sm:p-8 space-y-5">
           {dataMode === "sample" && (
-            <div
-              role="status"
-              className="p-3 rounded-[2px] border border-[var(--cv-gold)]/60 bg-[var(--cv-gold-soft)] text-[12.5px] leading-relaxed"
-            >
-              <strong>Sample data is active.</strong> Sign in to explore the made-up sample
-              portfolio or leave sample data from the banner inside the app.
+            <div role="status">
+              <Callout tone="info">
+                <strong>Sample data is active.</strong> Sign in to explore the made-up sample
+                portfolio or leave sample data from the banner inside the app.
+              </Callout>
             </div>
           )}
           {webauthnError && (
-            <div
-              role="alert"
-              className="p-3.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12.5px] leading-relaxed font-medium"
-            >
-              {webauthnError}
-            </div>
+            <Callout tone="error">{webauthnError}</Callout>
           )}
           {issuedRecoveryKey ? (
             <div className="space-y-4">
-              <div className="flex items-center gap-2 text-[var(--cv-gain)] font-semibold text-[14px]">
+              <div className="flex items-center gap-2 text-gain font-semibold text-md">
                 <ShieldCheck className="w-5 h-5 shrink-0" />
                 <span>Passkey registered. Save your recovery key.</span>
               </div>
-              <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed">
+              <p className="text-base text-ink-muted leading-relaxed">
                 This recovery key is shown once and stored only as a one-way hash. Keep it in your
                 password manager to regain access if you lose your device.
               </p>
 
               <div className="space-y-2">
-                <div className="font-mono-code text-[15px] p-3.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-sunken)] text-center tracking-wider select-all break-all">
+                <div className="font-mono-code text-lg p-3.5 rounded-box border border-rule-strong bg-surface-sunken text-center tracking-wider select-all break-all">
                   {issuedRecoveryKey}
                 </div>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  className="w-full"
                   onClick={() =>
                     copyText(issuedRecoveryKey, () => {
                       setCopiedRecovery(true);
                       setTimeout(() => setCopiedRecovery(false), 1800);
                     })
                   }
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
+                  icon={copiedRecovery ? <Check className="text-gain" /> : <Copy />}
                 >
-                  {copiedRecovery ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[var(--cv-gain)]" />
-                      <span>Copied recovery key</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy recovery key</span>
-                    </>
-                  )}
-                </button>
+                  <span>{copiedRecovery ? "Copied recovery key" : "Copy recovery key"}</span>
+                </Button>
               </div>
 
-              <label className="flex items-start gap-2.5 p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] cursor-pointer">
-                <input
-                  type="checkbox"
+              <div className="p-2.5 rounded-box border border-rule bg-surface">
+                <Checkbox
                   checked={recoveryConfirmed}
-                  onChange={(e) => setRecoveryConfirmed(e.target.checked)}
-                  className="mt-0.5"
+                  onCheckedChange={setRecoveryConfirmed}
+                  label="I have saved this recovery key in a safe place."
                 />
-                <span>I have saved this recovery key in a safe place.</span>
-              </label>
+              </div>
 
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
                 disabled={!recoveryConfirmed}
                 onClick={onAuthenticated}
-                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] disabled:opacity-45 transition-colors"
               >
                 Continue to Ledger Workbench
-              </button>
+              </Button>
             </div>
           ) : launchMode === "start" && !isRecoverySetup && !(mode === "recovery" && hasPasskeys && !webauthnError) ? (
             hasPasskeys && !webauthnError ? (
               <div className="space-y-5">
                 <div>
-                  <h2 className="text-[20px] font-semibold tracking-tight">Unlock your ledger</h2>
-                  <p className="text-[13px] text-[var(--cv-ink-muted)] mt-1">
+                  <h2 className="text-xl font-semibold tracking-tight">Unlock your ledger</h2>
+                  <p className="text-base text-ink-muted mt-1">
                     Sign in with your hardware key, Touch ID, or browser passkey.
                   </p>
                 </div>
@@ -437,154 +432,121 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={handlePasskeyLogin}
-                  className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[14px] flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                  className="w-full py-2.5 px-4 rounded-box bg-accent hover:bg-accent-hover text-accent-ink font-semibold text-md flex items-center justify-center gap-2 disabled:opacity-60 motion-colors"
                 >
                   <KeyRound className="w-4 h-4" />
                   <span>{busy ? "Waiting for passkey…" : "Sign in with Passkey"}</span>
                 </button>
 
-                <div className="flex items-center justify-between text-[12px]">
+                <div className="flex items-center justify-between text-sm">
                   <button
                     type="button"
                     onClick={() => {
                       setError(null);
                       setMode("recovery");
                     }}
-                    className="text-[var(--cv-accent)] font-semibold hover:underline"
+                    className="text-accent font-semibold hover:underline"
                   >
                     Use 128-bit recovery key
                   </button>
                   {rpId && (
-                    <span className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                    <span className="font-mono-code text-xs text-ink-muted">
                       RP: {rpId}
                     </span>
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-[var(--cv-rule)] space-y-2">
-                  <p className="text-[12px] text-[var(--cv-ink-muted)]">
-                    Or reopen Chavanni to sign in automatically
+                <div className="pt-4 border-t border-rule space-y-2">
+                  <p className="text-sm text-ink-muted">
+                    {isDesktopApp
+                      ? "Or open the Chavanni app again to sign in automatically"
+                      : "Or reopen Chavanni to sign in automatically"}
                   </p>
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]">
-                    <code className="font-mono-code text-[12px] text-[var(--cv-ink)] truncate">
-                      {startCommand}
-                    </code>
-                    <button
-                      type="button"
-                      aria-label="Copy chavanni start command"
-                      onClick={() =>
-                        copyText(startCommand, () => {
-                          setCopiedStartCmd(true);
-                          setTimeout(() => setCopiedStartCmd(false), 1600);
-                        })
-                      }
-                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold hover:border-[var(--cv-accent)]"
-                    >
-                      {copiedStartCmd ? (
-                        <Check className="w-3 h-3 text-[var(--cv-gain)]" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      <span>{copiedStartCmd ? "Copied" : "Copy"}</span>
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-[var(--cv-ink-muted)]">
-                    (or{" "}
-                    <code className="font-mono-code text-[var(--cv-ink)]">
-                      uv run chavanni start
-                    </code>{" "}
-                    for source installs)
-                  </p>
+                  {startCommandBox}
+                  {!isDesktopApp && (
+                    <p className="text-xs text-ink-muted">
+                      (or{" "}
+                      <code className="font-mono-code text-ink">
+                        uv run chavanni start
+                      </code>{" "}
+                      for source installs)
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (
               <div className="space-y-4">
                 <div>
-                  <h2 className="text-[20px] font-semibold tracking-tight">Sign in to Chavanni</h2>
-                  <p className="text-[13px] text-[var(--cv-ink-muted)] mt-1 leading-relaxed">
-                    Run <code className="font-mono-code text-[var(--cv-ink)]">chavanni start</code>{" "}
-                    in your terminal (or{" "}
-                    <code className="font-mono-code text-[var(--cv-ink)]">
-                      uv run chavanni start
-                    </code>{" "}
-                    for source installs) to sign in automatically — no token or passkey is needed.
+                  <h2 className="text-xl font-semibold tracking-tight">Sign in to Chavanni</h2>
+                  <p className="text-base text-ink-muted mt-1 leading-relaxed">
+                    {isDesktopApp ? (
+                      "Open the Chavanni app again to sign in automatically. No token or passkey is needed."
+                    ) : (
+                      <>
+                        Run <code className="font-mono-code text-ink">chavanni start</code>{" "}
+                        in your terminal (or{" "}
+                        <code className="font-mono-code text-ink">
+                          uv run chavanni start
+                        </code>{" "}
+                        for source installs) to sign in automatically — no token or passkey is needed.
+                      </>
+                    )}
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]">
-                  <code className="font-mono-code text-[12px] text-[var(--cv-ink)] truncate">
-                    {startCommand}
-                  </code>
-                  <button
-                    type="button"
-                    aria-label="Copy chavanni start command"
-                    onClick={() =>
-                      copyText(startCommand, () => {
-                        setCopiedStartCmd(true);
-                        setTimeout(() => setCopiedStartCmd(false), 1600);
-                      })
-                    }
-                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold hover:border-[var(--cv-accent)]"
-                  >
-                    {copiedStartCmd ? (
-                      <Check className="w-3 h-3 text-[var(--cv-gain)]" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )}
-                    <span>{copiedStartCmd ? "Copied" : "Copy"}</span>
-                  </button>
-                </div>
+                {startCommandBox}
               </div>
             )
           ) : mode === "passkey" ? (
             <div className="space-y-5">
               <div>
-                <h2 className="text-[20px] font-semibold tracking-tight">Unlock your ledger</h2>
-                <p className="text-[13px] text-[var(--cv-ink-muted)] mt-1">
+                <h2 className="text-xl font-semibold tracking-tight">Unlock your ledger</h2>
+                <p className="text-base text-ink-muted mt-1">
                   Sign in with your hardware key, Touch ID, or browser passkey.
                 </p>
               </div>
 
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-full"
                 disabled={busy || Boolean(webauthnError)}
                 onClick={handlePasskeyLogin}
-                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[14px] flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                icon={<KeyRound />}
               >
-                <KeyRound className="w-4 h-4" />
                 <span>{busy ? "Waiting for passkey…" : "Sign in with passkey"}</span>
-              </button>
+              </Button>
 
               {hasLegacyPasskeys && (
                 <div className="text-center">
-                  <button
-                    type="button"
+                  <Button
+                    variant="link"
+                    size="sm"
                     disabled={Boolean(webauthnError)}
                     onClick={() => {
                       setError(null);
                       setMode("bootstrap");
                     }}
-                    className="text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] hover:underline disabled:opacity-60 disabled:no-underline"
                   >
                     Moved to a new address? Register with a bootstrap token
-                  </button>
+                  </Button>
                 </div>
               )}
 
-              <div className="pt-2 border-t border-[var(--cv-rule)] flex items-center justify-between text-[12px]">
-                <button
-                  type="button"
+              <div className="pt-2 border-t border-rule flex items-center justify-between text-sm">
+                <Button
+                  variant="link"
+                  size="sm"
                   disabled={Boolean(webauthnError)}
                   onClick={() => {
                     setError(null);
                     setMode("recovery");
                   }}
-                  className="text-[var(--cv-accent)] font-semibold hover:underline disabled:opacity-60 disabled:no-underline"
                 >
                   Use 128-bit recovery key
-                </button>
+                </Button>
                 {rpId && (
-                  <span className="font-mono-code text-[11px] text-[var(--cv-ink-muted)]">
+                  <span className="font-mono-code text-xs text-ink-muted">
                     RP: {rpId}
                   </span>
                 )}
@@ -593,65 +555,61 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           ) : mode === "recovery" ? (
             <form onSubmit={handleRecoveryLogin} className="space-y-4">
               <div>
-                <h2 className="text-[20px] font-semibold tracking-tight">Recover access</h2>
-                <p className="text-[13px] text-[var(--cv-ink-muted)] mt-1">
+                <h2 className="text-xl font-semibold tracking-tight">Recover access</h2>
+                <p className="text-base text-ink-muted mt-1">
                   Enter your one-time 128-bit recovery key to register a replacement passkey.
                 </p>
               </div>
 
-              <label className="block text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                Recovery key
-                <input
+              <Field label="Recovery key">
+                <Input
                   type="text"
+                  size="lg"
+                  mono
                   value={recoveryKey}
                   onChange={(e) => setRecoveryKey(e.target.value)}
                   placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"
-                  className="mt-1.5 w-full px-3 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                   required
                 />
-              </label>
+              </Field>
 
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] transition-colors"
-              >
+              <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
                 {busy ? "Verifying…" : "Verify recovery key"}
-              </button>
+              </Button>
 
               {hasPasskeys && (
                 <div className="text-center pt-1">
-                  <button
-                    type="button"
+                  <Button
+                    variant="link"
+                    size="sm"
                     onClick={() => {
                       setError(null);
                       setMode("passkey");
                     }}
-                    className="text-[12px] text-[var(--cv-accent)] font-semibold hover:underline"
                   >
                     Back to passkey sign in
-                  </button>
+                  </Button>
                 </div>
               )}
             </form>
           ) : (
             <form onSubmit={handleRegisterPasskey} className="space-y-4">
               <div>
-                <div className="inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold mb-2">
+                <Badge tone="accent" className="mb-2">
                   {isRecoverySetup
                     ? "Recovery Setup"
                     : hasPasskeys
                       ? "New Address Setup"
                       : "First-Time Setup"}
-                </div>
-                <h2 className="text-[20px] font-semibold tracking-tight">
+                </Badge>
+                <h2 className="text-xl font-semibold tracking-tight">
                   {isRecoverySetup
                     ? "Register replacement passkey"
                     : hasPasskeys
                       ? "Register passkey for this address"
                       : "Create your owner passkey"}
                 </h2>
-                <p className="text-[13px] text-[var(--cv-ink-muted)] mt-1 leading-relaxed">
+                <p className="text-base text-ink-muted mt-1 leading-relaxed">
                   {isRecoverySetup
                     ? "Your recovery key was verified. Register a new passkey to restore full access."
                     : "Generate a 15-minute bootstrap token in your terminal to bind this device."}
@@ -660,41 +618,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
               {!isRecoverySetup && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cv-ink-muted)]">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-ink">
                       Step 1 · Generate token
                     </span>
-                    <div className="inline-flex rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] p-0.5 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setCliTab("local")}
-                        className={`px-2 py-0.5 rounded-[2px] ${
-                          cliTab === "local"
-                            ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                            : "text-[var(--cv-ink-muted)]"
-                        }`}
-                      >
-                        Local CLI
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCliTab("docker")}
-                        className={`px-2 py-0.5 rounded-[2px] ${
-                          cliTab === "docker"
-                            ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                            : "text-[var(--cv-ink-muted)]"
-                        }`}
-                      >
-                        Docker
-                      </button>
-                    </div>
+                    <SegmentedControl
+                      label="Where Chavanni runs"
+                      size="sm"
+                      value={cliTab}
+                      onValueChange={setCliTab}
+                      items={CLI_TAB_ITEMS}
+                    />
                   </div>
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]">
-                    <code className="font-mono-code text-[11.5px] text-[var(--cv-ink)] truncate">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-box border border-rule bg-surface-sunken">
+                    {/* The command wraps rather than cuts off: it has to be read to be typed. */}
+                    <code className="min-w-0 break-words font-mono-code text-sm text-ink">
                       {cliCommand}
                     </code>
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
                       aria-label="Copy CLI command"
                       onClick={() =>
                         copyText(cliCommand, () => {
@@ -702,70 +644,56 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           setTimeout(() => setCopiedCli(false), 1600);
                         })
                       }
-                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[11px] font-semibold hover:border-[var(--cv-accent)]"
+                      icon={copiedCli ? <Check className="text-gain" /> : <Copy />}
                     >
-                      {copiedCli ? (
-                        <Check className="w-3 h-3 text-[var(--cv-gain)]" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
                       <span>{copiedCli ? "Copied" : "Copy"}</span>
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
 
               {!isRecoverySetup && (
-                <label className="block">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--cv-ink-muted)]">
-                    Step 2 · Paste bootstrap token
-                  </span>
-                  <input
+                <Field label="Step 2 · Paste bootstrap token">
+                  <Input
                     type="text"
+                    size="lg"
+                    mono
                     value={bootstrapToken}
                     onChange={(e) => setBootstrapToken(e.target.value)}
                     placeholder="Paste token from terminal…"
-                    className="mt-1.5 w-full px-3 py-2 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                     required
                   />
-                </label>
+                </Field>
               )}
 
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="lg"
+                className="w-full"
                 disabled={busy || Boolean(webauthnError)}
-                className="w-full py-2.5 px-4 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] font-semibold text-[13px] disabled:opacity-60 transition-colors"
               >
                 {busy ? "Creating passkey…" : "Register passkey"}
-              </button>
+              </Button>
 
               {(hasPasskeys || rpId) && (
-                <div className="pt-2 border-t border-[var(--cv-rule)] flex items-center justify-between text-[11px] text-[var(--cv-ink-muted)]">
-                  {hasPasskeys ? (
-                    <button
-                      type="button"
-                      onClick={() => setMode("passkey")}
-                      className="text-[12px] text-[var(--cv-accent)] font-semibold hover:underline"
-                    >
-                      Back to passkey sign in
-                    </button>
-                  ) : (
-                    <span>Sign-in address: {rpId}</span>
-                  )}
-                </div>
+              <div className="pt-2 border-t border-rule flex items-center justify-between text-xs text-ink-muted">
+                {hasPasskeys ? (
+                  <Button variant="link" size="sm" onClick={() => setMode("passkey")}>
+                    Back to passkey sign in
+                  </Button>
+                ) : (
+                  <span>Sign-in address: {rpId}</span>
+                )}
+              </div>
               )}
             </form>
           )}
 
           {error && (
-            <div
-              role="alert"
-              className="p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
-            >
-              {error}
-            </div>
+            <Callout tone="error">{error}</Callout>
           )}
-        </div>
+        </Card>
       </section>
     </div>
   );

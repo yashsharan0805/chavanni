@@ -2,6 +2,7 @@ import React, { Suspense, useState } from "react";
 import { InboxHistoryTab } from "../components/inbox/InboxHistoryTab";
 import { InboxStaleBanner } from "../components/inbox/InboxStaleBanner";
 import { InboxUploadTab } from "../components/inbox/InboxUploadTab";
+import { Tabs } from "../components/ui";
 import { useInboxImport } from "../hooks/useInboxImport";
 import type { InboxPageProps, InboxSubTab } from "../lib/inbox";
 
@@ -47,33 +48,21 @@ export const InboxPage: React.FC<InboxPageProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[20px] font-semibold tracking-tight">Inbox</h1>
-        <div className="flex items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
-          {(
-            [
-              ["review", pendingReviewCount > 0 ? `To review (${pendingReviewCount})` : "To review"],
-              ["alerts", activeAlertCount > 0 ? `Alerts (${activeAlertCount})` : "Alerts"],
-              ["upload", "Import"],
-              ["history", `History (${imports.length})`],
-            ] as const
-          ).map(([id, lbl]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                s.setError(null);
-                setSubTab(id);
-              }}
-              className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
-                subTab === id
-                  ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                  : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight">Inbox</h1>
+        <Tabs
+          label="Inbox views"
+          value={subTab}
+          onValueChange={(next) => {
+            s.setError(null);
+            setSubTab(next);
+          }}
+          items={[
+            { value: "review", label: pendingReviewCount > 0 ? `To review (${pendingReviewCount})` : "To review" },
+            { value: "alerts", label: activeAlertCount > 0 ? `Alerts (${activeAlertCount})` : "Alerts" },
+            { value: "upload", label: "Import" },
+            { value: "history", label: `History (${imports.length})` },
+          ]}
+        />
       </div>
 
       <InboxStaleBanner
@@ -88,7 +77,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       {subTab === "review" && (
         <Suspense
           fallback={
-            <div className="cv-card p-6 text-[13px] text-[var(--cv-ink-muted)]">
+            <div className="cv-card p-6 text-base text-ink-muted">
               Loading review queue…
             </div>
           }
@@ -106,7 +95,7 @@ export const InboxPage: React.FC<InboxPageProps> = ({
       {subTab === "alerts" && (
         <Suspense
           fallback={
-            <div className="cv-card p-6 text-[13px] text-[var(--cv-ink-muted)]">
+            <div className="cv-card p-6 text-base text-ink-muted">
               Loading alerts…
             </div>
           }

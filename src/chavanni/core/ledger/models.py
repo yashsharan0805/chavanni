@@ -1093,3 +1093,5 @@ class ReconcileRow:
     note: str = ""
     transcribed_by_agent: bool = False
     corporate_action_hint: str | None = None
+    # A broker marked as settling outside Chavanni may hold the same units as this statement.
+    outside_broker_hint: str | None = None

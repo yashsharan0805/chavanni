@@ -1,4 +1,7 @@
 allowBuilds:
   esbuild: true
+  # These two only send usage statistics when installed.
+  "@carbon/icon-helpers": false
+  "@carbon/icons-react": false
 onlyBuiltDependencies:
   - esbuild

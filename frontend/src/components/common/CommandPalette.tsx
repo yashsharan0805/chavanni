@@ -1,3 +1,4 @@
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import {
   Activity,
   ArrowLeftRight,
@@ -7,6 +8,7 @@ import {
   Keyboard,
   Layers,
   LayoutDashboard,
+  Palette,
   PieChart,
   Plus,
   RefreshCw,
@@ -15,12 +17,16 @@ import {
   SunMoon,
   Users,
   X,
-} from "lucide-react";
+} from "../ui/icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { panOptionLabel } from "../../lib/pan";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 import type { components } from "../../api/schema";
-import type { NavTab, PanOption, ThemeMode } from "../shell/AppShell";
+import type { NavTab, PanOption } from "../shell/AppShell";
+import { setTheme, setThemeMode, useTheme } from "../../theme/store";
+import { MODES, THEMES } from "../../theme/themes";
+import { IconButton } from "../ui";
+import { cx } from "../ui/cx";
 
 type HoldingDto = components["schemas"]["HoldingDto"];
 type InstrumentSearchDto = components["schemas"]["InstrumentSearchDto"];
@@ -33,14 +39,12 @@ export interface CommandPaletteProps {
   pans: PanOption[];
   selectedPan: string;
   privacy: boolean;
-  themeMode: ThemeMode;
   holdings: HoldingDto[];
   onNavigate: (tab: NavTab, extra?: { instrumentId?: number }) => void;
   onSelectPan: (pan: string) => void;
   onOpenManual: () => void;
   onSyncAll: () => void;
   onTogglePrivacy: () => void;
-  onCycleTheme: () => void;
   sampleMode?: boolean;
 }
 
@@ -70,6 +74,17 @@ const SHORTCUTS_LIST: Array<{ keys: string[]; label: string }> = [
   { keys: ["g", "s"], label: "Go to Settings" },
 ];
 
+// The shells are Base UI dialogs (portal, scrim, modal focus containment, Escape and a press
+// outside), styled like the design system's Dialog in components/ui/Overlay.tsx.
+const backdropClass =
+  "fixed inset-0 z-(--z-dialog) bg-scrim motion-fade " +
+  "data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none";
+
+const popupClass =
+  "w-full rounded-popup border border-rule-strong bg-surface-raised shadow-overlay overflow-hidden outline-none " +
+  "motion-enter data-starting-style:opacity-0 data-starting-style:translate-y-2 " +
+  "data-ending-style:opacity-0 motion-reduce:transition-none";
+
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   open,
   onClose,
@@ -78,14 +93,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   pans,
   selectedPan,
   privacy,
-  themeMode,
   holdings,
   onNavigate,
   onSelectPan,
   onOpenManual,
   onSyncAll,
   onTogglePrivacy,
-  onCycleTheme,
   sampleMode = false,
 }) => {
   const [query, setQuery] = useState("");
@@ -127,6 +140,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => clearTimeout(timer);
   }, [open, query]);
 
+  const { theme, mode, kit } = useTheme();
+  const boxClass = kit ? cx("w-full", kit.surface.dialog) : popupClass;
   const items = useMemo<PaletteItem[]>(() => {
     const q = query.trim().toLowerCase();
     const all: PaletteItem[] = [
@@ -231,14 +246,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: Eye,
         onSelect: onTogglePrivacy,
       },
-      {
-        id: "act-theme",
-        section: "Actions",
-        label: `Cycle theme (current: ${themeMode})`,
-        sub: "Switch between System, Light, and Dark",
+      ...THEMES.map((t) => ({
+        id: `theme-${t.id}`,
+        section: "Theme",
+        label: `Theme: ${t.name}`,
+        sub: t.id === theme ? "Currently active" : t.description,
+        icon: Palette,
+        onSelect: () => setTheme(t.id),
+      })),
+      ...MODES.map((m) => ({
+        id: `mode-${m.value}`,
+        section: "Theme",
+        label: m.value === "system" ? "Light or dark: follow the system" : `Light or dark: ${m.label}`,
+        sub: m.value === mode ? "Currently active" : undefined,
         icon: SunMoon,
-        onSelect: onCycleTheme,
-      },
+        onSelect: () => setThemeMode(m.value),
+      })),
       {
         id: "pan-family",
         section: "Switch PAN Scope",
@@ -297,13 +320,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     pans,
     selectedPan,
     privacy,
-    themeMode,
-    onNavigate,
+    theme,
+    mode,
+      onNavigate,
     onOpenManual,
     onSyncAll,
     onTogglePrivacy,
-    onCycleTheme,
-    onSelectPan,
+      onSelectPan,
     sampleMode,
   ]);
 
@@ -331,139 +354,143 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, shortcutsOpen, items, activeIdx, onClose, onCloseShortcuts]);
 
-  if (shortcutsOpen) {
-    return (
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-        onClick={onCloseShortcuts}
-      >
-        <div
-          ref={shortcutsRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Keyboard shortcuts"
-          tabIndex={-1}
-          onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] overflow-hidden outline-none"
-        >
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--cv-rule)]">
-            <div className="flex items-center gap-2 font-semibold text-[14px]">
-              <Keyboard className="w-4 h-4 text-[var(--cv-accent)]" />
-              <span>Keyboard shortcuts</span>
-            </div>
-            <button
-              type="button"
-              onClick={onCloseShortcuts}
-              aria-label="Close shortcuts"
-              className="p-1 rounded-[2px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="p-4 divide-y divide-[var(--cv-rule)] max-h-[70vh] overflow-y-auto">
-            {SHORTCUTS_LIST.map((s) => (
-              <div key={s.label} className="py-2 flex items-center justify-between gap-3 text-[13px]">
-                <span className="text-[var(--cv-ink)]">{s.label}</span>
-                <span className="inline-flex items-center gap-1 shrink-0">
-                  {s.keys.map((k) => (
-                    <kbd key={k} className="cv-kbd">
-                      {k}
-                    </kbd>
-                  ))}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!open) return null;
-
+  // Both stay registered with useFocusTrap above as well, so an open panel's own trap underneath
+  // stays inactive: only the topmost layer handles Tab and Escape.
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-[12vh] p-4"
-      onClick={onClose}
-    >
-      <div
-        ref={paletteRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Command palette"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] overflow-hidden outline-none"
+    <>
+      <BaseDialog.Root
+        open={shortcutsOpen}
+        onOpenChange={(next) => {
+          if (!next) onCloseShortcuts();
+        }}
       >
-        <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-[var(--cv-rule)]">
-          <Search className="w-4 h-4 text-[var(--cv-ink-muted)] shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            aria-label="Search commands, holdings and actions"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to a screen, holding, PAN scope, or action…"
-            className="flex-1 min-w-0 bg-transparent text-[14px] text-[var(--cv-ink)] placeholder:text-[var(--cv-ink-muted)]"
-          />
-          <kbd className="cv-kbd">Esc</kbd>
-        </div>
+        <BaseDialog.Portal>
+          <BaseDialog.Backdrop className={backdropClass} />
+          <BaseDialog.Viewport className="fixed inset-0 z-(--z-dialog) flex items-center justify-center p-4">
+            <BaseDialog.Popup
+              ref={shortcutsRef}
+              aria-label="Keyboard shortcuts"
+              className={cx(boxClass, "max-w-md")}
+            >
+              <div className={kit?.surface.sheet}>
+              <div className="flex items-center justify-between px-4 py-3 border-b border-rule">
+                <div className="flex items-center gap-2 font-semibold text-md">
+                  <Keyboard className="w-4 h-4 text-accent" />
+                  <span>Keyboard shortcuts</span>
+                </div>
+                <IconButton label="Close shortcuts" size="sm" onClick={onCloseShortcuts}>
+                  <X />
+                </IconButton>
+              </div>
+              <div className="p-4 divide-y divide-rule max-h-[70vh] overflow-y-auto">
+                {SHORTCUTS_LIST.map((s) => (
+                  <div key={s.label} className="py-2 flex items-center justify-between gap-3 text-base">
+                    <span className="text-ink">{s.label}</span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      {s.keys.map((k) => (
+                        <kbd key={k} className="cv-kbd">
+                          {k}
+                        </kbd>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              </div>
+            </BaseDialog.Popup>
+          </BaseDialog.Viewport>
+        </BaseDialog.Portal>
+      </BaseDialog.Root>
 
-        <div className="max-h-[55vh] overflow-y-auto p-1.5 space-y-0.5">
-          {items.length === 0 ? (
-            <div className="py-8 text-center text-[13px] text-[var(--cv-ink-muted)]">
-              No matching commands or holdings for &ldquo;{query}&rdquo;.
-            </div>
-          ) : (
-            items.map((item, idx) => {
-              const Icon = item.icon;
-              const isActive = idx === activeIdx;
-              const prevSection = idx > 0 ? items[idx - 1].section : null;
-              return (
-                <React.Fragment key={item.id}>
-                  {item.section !== prevSection && (
-                    <div className="px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--cv-ink-muted)]">
-                      {item.section}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onMouseEnter={() => setActiveIdx(idx)}
-                    onClick={() => {
-                      item.onSelect();
-                      onClose();
-                    }}
-                    className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-[2px] text-left transition-colors ${
-                      isActive
-                        ? "bg-[var(--cv-accent-soft)] text-[var(--cv-ink)]"
-                        : "hover:bg-[var(--cv-surface-sunken)]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          isActive ? "text-[var(--cv-accent)]" : "text-[var(--cv-ink-muted)]"
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-semibold truncate">{item.label}</div>
-                        {item.sub && (
-                          <div className="text-[11px] text-[var(--cv-ink-muted)] truncate">
-                            {item.sub}
+      <BaseDialog.Root
+        open={open && !shortcutsOpen}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+      >
+        <BaseDialog.Portal>
+          <BaseDialog.Backdrop className={backdropClass} />
+          <BaseDialog.Viewport className="fixed inset-0 z-(--z-dialog) flex items-start justify-center p-4 pt-24">
+            <BaseDialog.Popup
+              ref={paletteRef}
+              aria-label="Command palette"
+              initialFocus={inputRef}
+              className={cx(boxClass, "max-w-xl")}
+            >
+              <div className={kit?.surface.sheet}>
+              <div className="flex items-center gap-2.5 px-3.5 py-2.5 border-b border-rule">
+                <Search className="w-4 h-4 text-ink-muted shrink-0" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  aria-label="Search commands, holdings and actions"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Jump to a screen, holding, PAN scope, or action…"
+                  className="flex-1 min-w-0 bg-transparent text-md text-ink outline-none! placeholder:text-ink-muted"
+                />
+                <kbd className="cv-kbd">Esc</kbd>
+              </div>
+
+              <div className="max-h-[55vh] overflow-y-auto p-1.5 space-y-0.5">
+                {items.length === 0 ? (
+                  <div className="py-8 text-center text-base text-ink-muted">
+                    No matching commands or holdings for &ldquo;{query}&rdquo;.
+                  </div>
+                ) : (
+                  items.map((item, idx) => {
+                    const Icon = item.icon;
+                    const isActive = idx === activeIdx;
+                    const prevSection = idx > 0 ? items[idx - 1].section : null;
+                    return (
+                      <React.Fragment key={item.id}>
+                        {item.section !== prevSection && (
+                          <div className="px-2.5 pt-2 pb-1 text-2xs font-semibold label-case tracking-wider text-ink-muted">
+                            {item.section}
                           </div>
                         )}
-                      </div>
-                    </div>
-                    {item.shortcut && (
-                      <kbd className="cv-kbd shrink-0">{item.shortcut}</kbd>
-                    )}
-                  </button>
-                </React.Fragment>
-              );
-            })
-          )}
-        </div>
-      </div>
-    </div>
+                        <button
+                          type="button"
+                          onMouseEnter={() => setActiveIdx(idx)}
+                          onClick={() => {
+                            item.onSelect();
+                            onClose();
+                          }}
+                          className={`w-full flex items-center justify-between gap-3 px-2.5 py-2 rounded-item text-left motion-colors ${
+                            isActive
+                              ? "bg-accent-soft text-ink"
+                              : "hover:bg-surface-hover"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                isActive ? "text-accent" : "text-ink-muted"
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-base font-semibold truncate">{item.label}</div>
+                              {item.sub && (
+                                <div className="text-xs text-ink-muted truncate">
+                                  {item.sub}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          {item.shortcut && (
+                            <kbd className="cv-kbd shrink-0">{item.shortcut}</kbd>
+                          )}
+                        </button>
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </div>
+              </div>
+            </BaseDialog.Popup>
+          </BaseDialog.Viewport>
+        </BaseDialog.Portal>
+      </BaseDialog.Root>
+    </>
   );
 };

@@ -1,8 +1,10 @@
-import { AlertTriangle, CheckCircle2, HardDrive } from "lucide-react";
+import { AlertTriangle, CheckCircle2, HardDrive } from "../ui/icons";
 import React, { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
 import { ApiError } from "../../lib/api";
 import { formatDayMonth, formatIst } from "../../lib/istDate";
+import { SecondBackupEncryption } from "./SecondBackupEncryption";
+import { Badge, Button, Callout, Card, Input } from "../ui";
 
 type SettingsSummaryResponse = components["schemas"]["SettingsSummaryResponse"];
 type PreferencesUpdateResponse = components["schemas"]["PreferencesUpdateResponse"];
@@ -13,11 +15,13 @@ export interface SecondBackupCardProps {
     prefs: Record<string, string>,
     confirmBackupSecondDir?: boolean
   ) => Promise<PreferencesUpdateResponse>;
+  onChanged: () => Promise<void>;
 }
 
 export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
   summary,
   onUpdatePreferences,
+  onChanged,
 }) => {
   const saved = summary?.preferences?.backup_second_dir ?? "";
   const status = summary?.second_backup ?? null;
@@ -61,13 +65,13 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
 
   const hasProblem = status?.status === "failed" || status?.status === "unavailable";
   return (
-    <div className="cv-card p-5 space-y-3 text-[13px]">
+    <Card className="p-5 space-y-3 text-base">
       <div className="space-y-1">
-        <h2 className="text-[15px] font-semibold flex items-center gap-1.5">
-          <HardDrive className="w-4 h-4 text-[var(--cv-accent)]" />
+        <h2 className="text-lg font-semibold flex items-center gap-1.5">
+          <HardDrive className="w-4 h-4 text-accent" />
           <span>Second backup folder</span>
         </h2>
-        <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+        <p className="text-sm text-ink-muted leading-relaxed">
           Optional extra copy, for example on a mounted drive. Set an existing folder and confirm:
           Chavanni writes a small marker with this installation&apos;s id once, so a drive that is
           not mounted is never silently replaced by a folder on the same disk. A missing marker is
@@ -79,128 +83,115 @@ export const SecondBackupCard: React.FC<SecondBackupCardProps> = ({
       <div className="flex flex-col sm:flex-row gap-2">
         <label className="flex-1 min-w-0">
           <span className="sr-only">Second backup folder path</span>
-          <input
+          <Input
             type="text"
+            mono
             value={draft}
             onChange={(e) => {
               setDraft(e.target.value);
               setNeedsConfirm(false);
             }}
             placeholder="/media/you/backup-drive/chavanni"
-            className="w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
           />
         </label>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy || draft.trim() === saved}
-            onClick={() => save(draft, false)}
-            className="px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
-          >
+          <Button disabled={busy || draft.trim() === saved} onClick={() => save(draft, false)}>
             Save folder
-          </button>
+          </Button>
           {needsConfirm && draft.trim() && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => save(draft, true)}
-              className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] text-[12px] font-semibold text-[var(--cv-accent)]"
-            >
+            <Button disabled={busy} onClick={() => save(draft, true)}>
               Use this folder for this installation
-            </button>
+            </Button>
           )}
           {saved && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => save("")}
-              className="px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-            >
+            <Button variant="ghost" disabled={busy} onClick={() => save("")}>
               Clear
-            </button>
+            </Button>
           )}
         </div>
       </div>
-      {message && (
-        <div className="rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-gain)]">
-          {message}
-        </div>
-      )}
+      {message && <Callout tone="success">{message}</Callout>}
       {error && (
-        <div className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words">
+        <Callout tone="error" className="break-words">
           {error}
-        </div>
+        </Callout>
       )}
       {warning && (
-        <div className="rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60 px-2.5 py-1.5 text-[12px] text-[var(--cv-warning)] break-words">
+        <Callout tone="warning" className="break-words">
           {warning}
-        </div>
+        </Callout>
       )}
       {status && status.status !== "not_configured" && (
         <div
-          className={`rounded-[2px] border p-3 space-y-1.5 ${
+          className={`rounded-box border p-3 space-y-1.5 ${
             hasProblem
-              ? "border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)]/60"
-              : "border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)]"
+              ? "border-warning/60 bg-warning-soft/60"
+              : "border-rule bg-surface-sunken"
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[12px] font-semibold break-all">
+            <span className="text-sm font-semibold break-all">
               {status.configured_path}
             </span>
             {hasProblem ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
-                <AlertTriangle className="w-3 h-3" />
+              <Badge tone="warning">
+                <AlertTriangle />
                 <span>{status.status === "unavailable" ? "Unavailable" : "Backup failed"}</span>
-              </span>
+              </Badge>
             ) : status.status === "ok" ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-gain)]/45 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[10.5px] font-semibold whitespace-nowrap">
-                <CheckCircle2 className="w-3 h-3" />
+              <Badge tone="gain">
+                <CheckCircle2 />
                 <span>Healthy</span>
-              </span>
+              </Badge>
             ) : (
-              <span className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-warning)]/60 bg-[var(--cv-warning-soft)] text-[var(--cv-warning)] text-[10.5px] font-semibold whitespace-nowrap">
+              <Badge tone="warning">
                 {status.status === "old"
                   ? "Last copy is old"
                   : status.status === "failed"
                   ? "Backup failed"
                   : "No copy yet"}
-              </span>
+              </Badge>
             )}
           </div>
           {status.last_good_date ? (
-            <div className="text-[12px] text-[var(--cv-ink)]">
+            <div className="text-sm text-ink">
               Last good copy there:{" "}
               <span className="font-semibold">{formatDayMonth(status.last_good_date)}</span>
               {status.kind ? ` · ${status.kind}` : ""}
               {status.file ? ` · ${status.file}` : ""}
+              {status.latest_encrypted && status.size_bytes
+                ? ` · encrypted, ${(status.size_bytes / (1024 * 1024)).toFixed(1)} MB`
+                : ""}
               {status.age_days !== null && status.age_days !== undefined
                 ? ` · ${status.age_days} day${status.age_days === 1 ? "" : "s"} old`
                 : ""}
             </div>
           ) : (
-            <div className="text-[12px] text-[var(--cv-ink-muted)]">
+            <div className="text-sm text-ink-muted">
               No good copy in the second folder yet.
             </div>
           )}
           {status.last_attempt_at && (
-            <div className="text-[11.5px] text-[var(--cv-ink-muted)]">
+            <div className="text-sm text-ink-muted">
               Last backup attempt: {formatIst(status.last_attempt_at)}
               {status.last_attempt_status ? ` · ${status.last_attempt_status}` : ""}
             </div>
           )}
           {status.same_device && (
-            <div className="rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] leading-relaxed">
+            <div className="rounded-box border border-warning/50 bg-surface px-2.5 py-1.5 text-sm text-warning leading-relaxed">
               Same disk as the data folder. One disk failure loses both copies. A separate mounted drive is safer.
             </div>
           )}
           {status.error && (
-            <div className="rounded-[2px] border border-[var(--cv-warning)]/50 bg-[var(--cv-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--cv-warning)] break-words leading-relaxed">
+            <div className="rounded-box border border-warning/50 bg-surface px-2.5 py-1.5 text-sm text-warning break-words leading-relaxed">
               {status.error}
             </div>
           )}
         </div>
       )}
-    </div>
+      {status && (status.status !== "not_configured" || status.encrypted) && (
+        <SecondBackupEncryption status={status} onChanged={onChanged} />
+      )}
+    </Card>
   );
 };

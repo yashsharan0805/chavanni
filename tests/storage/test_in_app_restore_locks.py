@@ -24,7 +24,6 @@ from chavanni.core.db.backup import write_checked_backup
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.db.full_backup import (
     create_full_backup_file,
-    decrypt_payload_file,
     prepare_full_backup_state,
     restore_full_backup,
 )
@@ -268,7 +267,7 @@ def test_invalid_config_toml_refused_before_swap(tmp_path: Path) -> None:
         install_state_atomically(cfg, bad_toml, source=Path("bad"), allow_overwrite=True)
 
 
-def test_streaming_decrypt_payload_file_and_prepare_state(tmp_path: Path) -> None:
+def test_prepare_state_reads_the_backup_and_refuses_a_wrong_passphrase(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path)
     _seed_pan(cfg.db_path, "ABCDE1234F", "Stream Test")
     enc_path = tmp_path / "stream.chavanni-backup"
@@ -278,14 +277,11 @@ def test_streaming_decrypt_payload_file_and_prepare_state(tmp_path: Path) -> Non
     finally:
         conn.close()
 
-    payload = decrypt_payload_file(enc_path, "stream-passphrase-1234")
-    assert len(payload) > 0
-
     state = prepare_full_backup_state(enc_path, "stream-passphrase-1234")
     assert len(state.db_bytes) > 0
 
     with pytest.raises(RestoreError, match="Wrong passphrase"):
-        decrypt_payload_file(enc_path, "wrong-passphrase-9999")
+        prepare_full_backup_state(enc_path, "wrong-passphrase-9999")
 
 
 def test_resolve_backup_entry_refuses_traversal_symlinks_and_unverified(tmp_path: Path) -> None:

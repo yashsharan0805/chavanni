@@ -86,6 +86,18 @@ function initialConflictResolutions(res: ImportPreviewResponse): Record<number, 
   return out;
 }
 
+type RefreshJob = {
+  version: number;
+  panMap: Record<string, string>;
+  accountOverrides: Record<string, number>;
+  items: BatchItem[];
+  password: string;
+  sourceKind: string;
+  includeUnreadable: boolean;
+  explicit: boolean;
+  focusOnComplete: boolean;
+};
+
 type PreviewDiff = ImportPreviewResponse["diff_events"][number];
 const CONFLICT_ANSWERS = new Set(["skip", "keep_both", "replace_existing"]);
 
@@ -277,25 +289,116 @@ export function useInboxImport({
     return () => window.clearTimeout(timer);
   }, [previewing]);
 
-  const repreviewStateRef = useRef<{
-    pending: {
-      nextPanMap: Record<string, string>;
-      nextOverrides: Record<string, number>;
-      items: BatchItem[];
-    } | null;
-    promise: Promise<void> | null;
-  }>({ pending: null, promise: null });
+  const latestRef = useRef({
+    password,
+    sourceKind,
+    panMap,
+    accountOverrides,
+    panBeforeLink,
+    batchItems,
+    files,
+    customPanAccounts,
+    pans,
+    onPreview,
+    onRereadImport,
+    committing,
+  });
+  latestRef.current.password = password;
+  latestRef.current.sourceKind = sourceKind;
+  latestRef.current.panMap = panMap;
+  latestRef.current.accountOverrides = accountOverrides;
+  latestRef.current.panBeforeLink = panBeforeLink;
+  latestRef.current.batchItems = batchItems;
+  latestRef.current.files = files;
+  latestRef.current.customPanAccounts = customPanAccounts;
+  latestRef.current.pans = pans;
+  latestRef.current.onPreview = onPreview;
+  latestRef.current.onRereadImport = onRereadImport;
+  latestRef.current.committing = committing;
 
-  const runRepreviewWithPanMap = async (
-    nextPanMap: Record<string, string>,
-    nextOverrides: Record<string, number> = accountOverrides,
-    items: BatchItem[] = batchItems
-  ) => {
-    const targets = items.filter(
-      (item) => item.preview && !item.preview.already_imported && !item.commitResult
-    );
+  const repreviewStateRef = useRef<{
+    active: RefreshJob | null;
+    pending: RefreshJob | null;
+    promise: Promise<void> | null;
+  }>({ active: null, pending: null, promise: null });
+  const lastScheduledVersionRef = useRef(-1);
+  const clearStepTextWhenIdle = () => {
+    if (
+      pendingPreviewsRef.current === 0 &&
+      !repreviewStateRef.current.active &&
+      !repreviewStateRef.current.pending
+    ) {
+      setStepText(null);
+    }
+  };
+
+  const buildPreviewFormData = (
+    item: BatchItem,
+    preview: ImportPreviewResponse | null,
+    job: Pick<RefreshJob, "panMap" | "accountOverrides" | "password" | "sourceKind">
+  ): FormData => {
+    const fd = new FormData();
+    if (item.rereadImportId == null) {
+      fd.append("file", item.file);
+    }
+    const pw = item.rereadImportId != null ? item.rereadPassword ?? job.password : job.password;
+    if (pw) fd.append("password", pw);
+    if (job.sourceKind && item.rereadImportId == null) fd.append("source_kind", job.sourceKind);
+    const formatChanged =
+      item.rereadImportId == null &&
+      item.lastSourceKind !== undefined &&
+      item.lastSourceKind !== job.sourceKind;
+    const previewIsOld = preview === item.preview;
+    const retryingWithNewResponse =
+      item.rereadImportId == null && !previewIsOld && preview != null;
+    if (item.rereadImportId == null && !(formatChanged && previewIsOld)) {
+      const previewRecipeId = preview?.recipe?.id ?? null;
+      const activeRecipeId =
+        previewRecipeId ??
+        (item.mappingSource === "recipe" && !formatChanged ? item.recipeId ?? null : null);
+      if (activeRecipeId) {
+        fd.append("recipe_id", activeRecipeId);
+      } else {
+        const itemMapping = previewIsOld
+          ? item.mapping ?? preview?.column_mapping ?? null
+          : preview?.column_mapping ??
+            (formatChanged && retryingWithNewResponse ? null : item.mapping ?? null);
+        if (itemMapping) {
+          fd.append("mapping", JSON.stringify(itemMapping));
+        }
+      }
+    }
+    if (preview) {
+      const { confs, links } = choicesToSend(preview, job.panMap, job.accountOverrides);
+      if (Object.keys(confs).length > 0) {
+        fd.append("pan_confirmations", JSON.stringify(confs));
+      }
+      if (Object.keys(links).length > 0) {
+        fd.append("account_overrides", JSON.stringify(links));
+      }
+    }
+    if (item.rereadImportId != null) {
+      fd.append("use_saved_choices", "false");
+      fd.append("conflict_resolutions", JSON.stringify(item.conflictResolutions));
+      fd.append("depository_answers", JSON.stringify(item.depositoryAnswers));
+    }
+    return fd;
+  };
+
+  const runRefreshJob = async (job: RefreshJob) => {
+    if (job.version !== previewStateVersionRef.current) return;
+    const targets = job.items.filter((item) => {
+      if (item.commitResult) return false;
+      const formatChanged =
+        item.rereadImportId == null &&
+        item.lastSourceKind !== undefined &&
+        item.lastSourceKind !== job.sourceKind;
+      if (item.preview && item.preview.already_imported && !formatChanged) return false;
+      if (!item.preview) return job.includeUnreadable;
+      return true;
+    });
     if (targets.length === 0) return;
-    const version = previewStateVersionRef.current;
+    repreviewStateRef.current.active = job;
     beginPreview();
     const firstTarget = targets[0];
     setStepText(
@@ -310,62 +413,78 @@ export function useInboxImport({
         message: string;
         unknownFile: UnknownFileDetail | null;
         mappingOffer: ColumnMappingSuggestedDetail | null;
+        recipeAmbiguous: RecipeAmbiguousDetail | null;
       }
     > = {};
+    const conflictErrors: Record<string, string> = {};
+    const conflictClearedIds = new Set<string>();
+    const workingPanMap = { ...job.panMap };
+    const addedCustom: Record<string, boolean> = {};
+    let completed = false;
     try {
       for (const item of targets) {
-        if (version !== previewStateVersionRef.current) return;
-        const current = item.preview;
-        if (!current) continue;
-        const fd = new FormData();
-        if (item.rereadImportId == null) {
-          fd.append("file", item.file);
-        }
-        const pw = item.rereadImportId != null ? item.rereadPassword ?? password : password;
-        if (pw) fd.append("password", pw);
-        if (sourceKind && item.rereadImportId == null) fd.append("source_kind", sourceKind);
-        if (item.rereadImportId == null) {
-          const activeRecipeId =
-            item.mappingSource === "recipe" ? item.recipeId ?? current.recipe?.id ?? null : null;
-          if (activeRecipeId) {
-            fd.append("recipe_id", activeRecipeId);
-          } else {
-            const itemMapping = item.mapping ?? current.column_mapping ?? null;
-            if (itemMapping) {
-              fd.append("mapping", JSON.stringify(itemMapping));
-            }
-          }
-        }
-        const { confs, links } = choicesToSend(current, nextPanMap, nextOverrides);
-        if (Object.keys(confs).length > 0) {
-          fd.append("pan_confirmations", JSON.stringify(confs));
-        }
-        if (Object.keys(links).length > 0) {
-          fd.append("account_overrides", JSON.stringify(links));
-        }
-        if (item.rereadImportId != null) {
-          fd.append("use_saved_choices", "false");
-          fd.append("conflict_resolutions", JSON.stringify(item.conflictResolutions));
-          fd.append("depository_answers", JSON.stringify(item.depositoryAnswers));
-        }
+        if (job.version !== previewStateVersionRef.current) return;
+        let previewForChoices = item.preview;
+        let res: ImportPreviewResponse | null = null;
+        let converged = false;
         try {
-          const res =
-            item.rereadImportId != null
-              ? await onRereadImport(item.rereadImportId, fd)
-              : await onPreview(fd);
-          if (version !== previewStateVersionRef.current) return;
-          patched[item.id] = res;
-          const cleared = (item.preview?.unconfirmed_accounts ?? []).map((acc) => cardKey(acc));
-          if (cleared.length > 0) {
-            setAccountErrors((prev) => {
-              if (!cleared.some((k) => k in prev)) return prev;
-              const next = { ...prev };
-              for (const k of cleared) delete next[k];
-              return next;
+          for (let turn = 0; turn < 3; turn += 1) {
+            if (job.version !== previewStateVersionRef.current) return;
+            const sent = previewForChoices
+              ? choicesToSend(previewForChoices, workingPanMap, job.accountOverrides)
+              : { confs: {}, links: {} };
+            const fd = buildPreviewFormData(item, previewForChoices, {
+              ...job,
+              panMap: workingPanMap,
             });
+            res =
+              item.rereadImportId != null
+                ? await latestRef.current.onRereadImport(item.rereadImportId, fd)
+                : await latestRef.current.onPreview(fd);
+            if (job.version !== previewStateVersionRef.current) return;
+            for (const acc of res.unconfirmed_accounts) {
+              const key = cardKey(acc);
+              if (key in workingPanMap) continue;
+              // Another person's account: the owner must be picked, never filled in (#150).
+              const candidate =
+                acc.owner_conflict || acc.owner_choice_required
+                  ? ""
+                  : acc.existing_pan ||
+                    acc.detected_pan ||
+                    acc.confirmed_pan ||
+                    (latestRef.current.pans.length === 1 ? latestRef.current.pans[0].pan : "");
+              workingPanMap[key] = candidate;
+              const knownPan = latestRef.current.pans.some((p) => p.pan === candidate);
+              if (
+                candidate &&
+                latestRef.current.pans.length > 0 &&
+                !knownPan
+              ) {
+                addedCustom[key] = true;
+              }
+            }
+            const wanted = choicesToSend(res, workingPanMap, job.accountOverrides);
+            const sameChoices = (a: Record<string, string | number>, b: Record<string, string | number>) => {
+              const aKeys = Object.keys(a);
+              const bKeys = Object.keys(b);
+              return (
+                aKeys.length === bKeys.length &&
+                aKeys.every((key) => key in b && a[key] === b[key])
+              );
+            };
+            const choicesDiffer =
+              !sameChoices(sent.confs, wanted.confs) ||
+              !sameChoices(sent.links, wanted.links);
+            if (!choicesDiffer) {
+              converged = true;
+              break;
+            }
+            previewForChoices = res;
           }
+          if (!converged) throw new Error(stalePreviewMessage);
+          patched[item.id] = res!;
         } catch (err) {
-          if (version !== previewStateVersionRef.current) return;
+          if (job.version !== previewStateVersionRef.current) return;
           const conflict = ownerConflictFromError(err);
           if (conflict) {
             const accounts = item.preview?.unconfirmed_accounts ?? [];
@@ -373,14 +492,8 @@ export function useInboxImport({
               accounts.find((acc) => acc.account_key === conflict.accountKey) ??
               (accounts.length === 1 ? accounts[0] : null);
             if (match) {
-              setAccountErrors((prev) => ({ ...prev, [cardKey(match)]: conflict.message }));
-              setBatchItems((cur) =>
-                cur.map((it) =>
-                  it.id === item.id
-                    ? { ...it, error: null, unknownFile: null, mappingOffer: null }
-                    : it
-                )
-              );
+              conflictErrors[cardKey(match)] = conflict.message;
+              conflictClearedIds.add(item.id);
               continue;
             }
           }
@@ -388,22 +501,64 @@ export function useInboxImport({
             message: err instanceof Error ? err.message : "Failed to parse file",
             unknownFile: unknownFileFromError(err),
             mappingOffer: mappingOfferFromError(err),
+            recipeAmbiguous: recipeAmbiguousFromError(err),
           };
         }
       }
-      if (version !== previewStateVersionRef.current) return;
+      if (job.version !== previewStateVersionRef.current) return;
+      const clearedKeys = new Set<string>();
+      for (const item of targets) {
+        if (!patched[item.id]) continue;
+        for (const acc of item.preview?.unconfirmed_accounts ?? []) {
+          clearedKeys.add(cardKey(acc));
+        }
+      }
       setBatchItems((cur) =>
         cur.map((it) => {
           const res = patched[it.id];
           if (res) {
+            const oldPreview = it.preview;
+            const formatChanged =
+              it.lastSourceKind !== undefined && it.lastSourceKind !== job.sourceKind;
+            const activeRecipeId =
+              !formatChanged && it.mappingSource === "recipe"
+                ? it.recipeId ?? oldPreview?.recipe?.id ?? null
+                : null;
+            const isRecipe = !!res.recipe;
+            const useResponseProvenance = formatChanged || !oldPreview;
+            const mappingSource = useResponseProvenance
+              ? isRecipe
+                ? "recipe"
+                : res.source_kind === "column_mapping"
+                ? "manual"
+                : null
+              : activeRecipeId
+              ? "recipe"
+              : it.mappingSource ?? null;
+            const recipeId = useResponseProvenance
+              ? res.recipe?.id ?? null
+              : activeRecipeId ?? it.recipeId ?? null;
+            const mapping = useResponseProvenance
+              ? isRecipe
+                ? null
+                : res.column_mapping ?? null
+              : activeRecipeId
+              ? null
+              : it.mapping ?? oldPreview?.column_mapping ?? null;
             return {
               ...it,
               preview: res,
-              previewVersion: version,
+              previewVersion: job.version,
+              lastSourceKind: job.sourceKind,
               error: null,
               unknownFile: null,
               mappingOffer: null,
+              recipeAmbiguous: null,
               commitError: null,
+              previewNotice: null,
+              mappingSource,
+              recipeId,
+              mapping,
               ...carryPreviewAnswers(it, res),
             };
           }
@@ -412,52 +567,236 @@ export function useInboxImport({
             return {
               ...it,
               preview: it.preview,
+              previewVersion: it.preview ? -1 : it.previewVersion,
               error: failure.message,
               unknownFile: failure.unknownFile,
               mappingOffer: failure.mappingOffer,
+              recipeAmbiguous: failure.recipeAmbiguous,
               commitError: null,
+            };
+          }
+          if (conflictClearedIds.has(it.id)) {
+            return {
+              ...it,
+              error: null,
+              unknownFile: null,
+              mappingOffer: null,
+              recipeAmbiguous: null,
             };
           }
           return it;
         })
       );
-      setStepText(null);
+      setAccountErrors((prev) => {
+        const conflicts = Object.keys(conflictErrors).length > 0;
+        if (clearedKeys.size === 0 && !conflicts) return prev;
+        const next = { ...prev };
+        for (const key of clearedKeys) {
+          if (!(key in conflictErrors)) delete next[key];
+        }
+        for (const [key, message] of Object.entries(conflictErrors)) {
+          next[key] = message;
+        }
+        return next;
+      });
+      const panAdditions: Record<string, string> = {};
+      for (const [key, value] of Object.entries(workingPanMap)) {
+        if (!(key in job.panMap)) panAdditions[key] = value;
+      }
+      if (Object.keys(panAdditions).length > 0) {
+        setPanMap((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [key, value] of Object.entries(panAdditions)) {
+            if (!(key in next)) {
+              next[key] = value;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+      if (Object.keys(addedCustom).length > 0) {
+        setCustomPanAccounts((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [key, value] of Object.entries(addedCustom)) {
+            if (!(key in next)) {
+              next[key] = value;
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
+      const failedIds = Object.keys(failed);
+      if (failedIds.length > 0) {
+        setExpandedIds((prev) => {
+          const next = { ...prev };
+          for (const id of failedIds) next[id] = true;
+          return next;
+        });
+      }
+      if (job.explicit) {
+        const ready = job.items.filter(
+          (item) => patched[item.id] || (item.preview && !failed[item.id])
+        ).length;
+        const failedCount = failedIds.length;
+        setStepText(
+          failedCount > 0
+            ? `Ready to review (${ready} parsed, ${failedCount} failed)`
+            : `Ready to review (${ready} file${ready === 1 ? "" : "s"})`
+        );
+        if (job.focusOnComplete) setPreviewFocusTick((n) => n + 1);
+      } else {
+        setStepText(null);
+      }
+      completed = true;
     } finally {
+      repreviewStateRef.current.active = null;
       endPreview();
+      if (!completed) clearStepTextWhenIdle();
     }
+  };
+
+  const scheduleRefresh = (opts: {
+    version?: number;
+    panMap?: Record<string, string>;
+    accountOverrides?: Record<string, number>;
+    items?: BatchItem[];
+    password?: string;
+    sourceKind?: string;
+    includeUnreadable?: boolean;
+    explicit?: boolean;
+    focusOnComplete?: boolean;
+  } = {}): Promise<void> => {
+    const state = latestRef.current;
+    if (state.committing) return Promise.resolve();
+    const job: RefreshJob = {
+      version: opts.version ?? previewStateVersionRef.current,
+      panMap: { ...(opts.panMap ?? state.panMap) },
+      accountOverrides: { ...(opts.accountOverrides ?? state.accountOverrides) },
+      items: opts.items ?? state.batchItems,
+      password: opts.password ?? state.password,
+      sourceKind: opts.sourceKind ?? state.sourceKind,
+      includeUnreadable: opts.includeUnreadable ?? false,
+      explicit: opts.explicit ?? false,
+      focusOnComplete: opts.focusOnComplete ?? false,
+    };
+    lastScheduledVersionRef.current = job.version;
+    const current = repreviewStateRef.current;
+    const covers = (existing: RefreshJob | null): existing is RefreshJob =>
+      !!existing &&
+      existing.version === job.version &&
+      (existing.includeUnreadable || !job.includeUnreadable) &&
+      (!job.focusOnComplete || existing.focusOnComplete);
+    if (covers(current.active)) return current.promise ?? Promise.resolve();
+    if (current.pending && covers(current.pending)) return current.promise ?? Promise.resolve();
+    if (current.active) {
+      current.pending = job;
+    } else {
+      current.pending = job;
+      if (!current.promise) {
+        current.promise = (async () => {
+          try {
+            while (repreviewStateRef.current.pending) {
+              const next = repreviewStateRef.current.pending;
+              repreviewStateRef.current.pending = null;
+              if (next.version !== previewStateVersionRef.current) {
+                clearStepTextWhenIdle();
+                continue;
+              }
+              await runRefreshJob(next);
+            }
+          } finally {
+            repreviewStateRef.current.promise = null;
+          }
+        })();
+      }
+    }
+    return current.promise ?? Promise.resolve();
   };
 
   const repreviewWithPanMap = (
     nextPanMap: Record<string, string>,
-    nextOverrides: Record<string, number> = accountOverrides,
-    items: BatchItem[] = batchItems
-  ): Promise<void> => {
-    repreviewStateRef.current.pending = {
-      nextPanMap: { ...nextPanMap },
-      nextOverrides: { ...nextOverrides },
+    nextOverrides: Record<string, number> = latestRef.current.accountOverrides,
+    items: BatchItem[] = latestRef.current.batchItems
+  ): Promise<void> =>
+    scheduleRefresh({
+      panMap: nextPanMap,
+      accountOverrides: nextOverrides,
       items,
-    };
-    if (!repreviewStateRef.current.promise) {
-      repreviewStateRef.current.promise = (async () => {
-        try {
-          while (repreviewStateRef.current.pending) {
-            const job = repreviewStateRef.current.pending;
-            repreviewStateRef.current.pending = null;
-            await runRepreviewWithPanMap(job.nextPanMap, job.nextOverrides, job.items);
-          }
-        } finally {
-          repreviewStateRef.current.promise = null;
-        }
-      })();
+      includeUnreadable: false,
+      explicit: false,
+      focusOnComplete: false,
+    });
+
+  const refreshPreview = (): Promise<void> => {
+    const state = latestRef.current;
+    if (!state.batchItems.length || state.committing) return Promise.resolve();
+    if (pendingPreviewsRef.current > 0 && repreviewStateRef.current.active === null) {
+      return Promise.resolve();
     }
-    return repreviewStateRef.current.promise;
+    return scheduleRefresh({
+      version: previewStateVersionRef.current,
+      panMap: state.panMap,
+      accountOverrides: state.accountOverrides,
+      items: state.batchItems,
+      password: state.password,
+      sourceKind: state.sourceKind,
+      includeUnreadable: true,
+      explicit: true,
+      focusOnComplete: false,
+    });
+  };
+
+  const handleCustomPanChange = (accountKey: string, value: string) => {
+    if (latestRef.current.committing) return latestRef.current.panMap;
+    const clean = value.trim().toUpperCase();
+    const nextMap = choosePan(accountKey, clean);
+    if (PAN_PATTERN.test(clean)) {
+      void scheduleRefresh({
+        version: previewStateVersionRef.current,
+        panMap: nextMap,
+        accountOverrides: latestRef.current.accountOverrides,
+        items: latestRef.current.batchItems,
+        password: latestRef.current.password,
+        sourceKind: latestRef.current.sourceKind,
+        includeUnreadable: false,
+        explicit: false,
+        focusOnComplete: false,
+      });
+    }
+    return nextMap;
+  };
+
+  const refreshPanInput = (accountKey: string, force = false): Promise<void> => {
+    if (latestRef.current.committing) return Promise.resolve();
+    const clean = (latestRef.current.panMap[accountKey] || "").trim().toUpperCase();
+    if (clean !== "" && !PAN_PATTERN.test(clean)) return Promise.resolve();
+    if (!force && lastScheduledVersionRef.current === previewStateVersionRef.current) {
+      return Promise.resolve();
+    }
+    return scheduleRefresh({
+      version: previewStateVersionRef.current,
+      panMap: latestRef.current.panMap,
+      accountOverrides: latestRef.current.accountOverrides,
+      items: latestRef.current.batchItems,
+      password: latestRef.current.password,
+      sourceKind: latestRef.current.sourceKind,
+      includeUnreadable: false,
+      explicit: false,
+      focusOnComplete: false,
+    });
   };
 
   const choosePanForAccounts = (accountKeys: string[], pan: string) => {
+    if (latestRef.current.committing) return latestRef.current.panMap;
     bumpPreviewState();
     const keys = new Set(accountKeys);
-    const nextMap = { ...panMap };
+    const nextMap = { ...latestRef.current.panMap };
     for (const key of keys) nextMap[key] = pan;
+    latestRef.current.panMap = nextMap;
     setPanMap(nextMap);
     setAccountErrors((prev) => {
       if (![...keys].some((key) => key in prev)) return prev;
@@ -465,12 +804,18 @@ export function useInboxImport({
       for (const key of keys) delete next[key];
       return next;
     });
-    setPanBeforeLink((prev) => {
-      if (![...keys].some((key) => key in prev)) return prev;
-      const next = { ...prev };
-      for (const key of keys) if (key in next) next[key] = pan;
-      return next;
-    });
+    const nextBefore = { ...latestRef.current.panBeforeLink };
+    let beforeChanged = false;
+    for (const key of keys) {
+      if (key in nextBefore) {
+        nextBefore[key] = pan;
+        beforeChanged = true;
+      }
+    }
+    if (beforeChanged) {
+      latestRef.current.panBeforeLink = nextBefore;
+      setPanBeforeLink(nextBefore);
+    }
     return nextMap;
   };
 
@@ -481,6 +826,7 @@ export function useInboxImport({
   // Linking uses the PAN of the linked account's owner. Going back to "Auto" brings back the PAN
   // the file or the user gave, so a tried link never moves the file to somebody else.
   const linkAccount = (accountKey: string, account: { id: number; owner_pan?: string | null } | null) => {
+    if (latestRef.current.committing) return;
     bumpPreviewState();
     setAccountErrors((prev) => {
       if (!(accountKey in prev)) return prev;
@@ -488,9 +834,13 @@ export function useInboxImport({
       delete next[accountKey];
       return next;
     });
-    const ownPan = accountKey in panBeforeLink ? panBeforeLink[accountKey] : panMap[accountKey] ?? "";
-    const nextOverrides = { ...accountOverrides };
-    const nextBefore = { ...panBeforeLink };
+    const state = latestRef.current;
+    const ownPan =
+      accountKey in state.panBeforeLink
+        ? state.panBeforeLink[accountKey]
+        : state.panMap[accountKey] ?? "";
+    const nextOverrides = { ...state.accountOverrides };
+    const nextBefore = { ...state.panBeforeLink };
     if (account) {
       nextOverrides[accountKey] = account.id;
       nextBefore[accountKey] = ownPan;
@@ -498,7 +848,10 @@ export function useInboxImport({
       delete nextOverrides[accountKey];
       delete nextBefore[accountKey];
     }
-    const nextMap = { ...panMap, [accountKey]: account?.owner_pan || ownPan };
+    const nextMap = { ...state.panMap, [accountKey]: account?.owner_pan || ownPan };
+    state.panBeforeLink = nextBefore;
+    state.accountOverrides = nextOverrides;
+    state.panMap = nextMap;
     setPanBeforeLink(nextBefore);
     setAccountOverrides(nextOverrides);
     setPanMap(nextMap);
@@ -510,7 +863,8 @@ export function useInboxImport({
     itemId: string,
     answers: Partial<Pick<BatchItem, "conflictResolutions" | "depositoryAnswers">>
   ) => {
-    const next = batchItems.map((it) =>
+    if (latestRef.current.committing) return;
+    const next = latestRef.current.batchItems.map((it) =>
       it.id === itemId
         ? {
             ...it,
@@ -520,11 +874,12 @@ export function useInboxImport({
           }
         : it
     );
+    latestRef.current.batchItems = next;
     const rereadChanged = next.some((it) => it.id === itemId && it.rereadImportId != null);
     if (rereadChanged) bumpPreviewState();
     setBatchItems(next);
     if (rereadChanged) {
-      void repreviewWithPanMap(panMap, accountOverrides, next);
+      void repreviewWithPanMap(latestRef.current.panMap, latestRef.current.accountOverrides, next);
     }
   };
 
@@ -532,18 +887,21 @@ export function useInboxImport({
     const arr = Array.from(incoming);
     if (arr.length === 0) return;
     bumpPreviewState();
-    setFiles((prev) => {
-      const seen = new Set(prev.map(fileId));
-      const merged = [...prev];
-      for (const f of arr) {
-        const id = fileId(f);
-        if (!seen.has(id)) {
-          seen.add(id);
-          merged.push(f);
-        }
+    const seen = new Set(latestRef.current.files.map(fileId));
+    const merged = [...latestRef.current.files];
+    for (const f of arr) {
+      const id = fileId(f);
+      if (!seen.has(id)) {
+        seen.add(id);
+        merged.push(f);
       }
-      return merged.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    });
+    }
+    merged.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    latestRef.current.files = merged;
+    latestRef.current.batchItems = [];
+    latestRef.current.accountOverrides = {};
+    latestRef.current.panBeforeLink = {};
+    setFiles(merged);
     setBatchItems([]);
     setExpandedIds({});
     setDiffFilter({});
@@ -558,7 +916,10 @@ export function useInboxImport({
 
   const removeFile = (idToRemove: string) => {
     bumpPreviewState();
-    setFiles((prev) => prev.filter((f) => fileId(f) !== idToRemove));
+    const nextFiles = latestRef.current.files.filter((f) => fileId(f) !== idToRemove);
+    latestRef.current.files = nextFiles;
+    latestRef.current.batchItems = [];
+    setFiles(nextFiles);
     setBatchItems([]);
     setAccountErrors({});
     setExpandedIds({});
@@ -569,6 +930,12 @@ export function useInboxImport({
 
   const clearAllFiles = () => {
     bumpPreviewState();
+    latestRef.current.files = [];
+    latestRef.current.batchItems = [];
+    latestRef.current.panMap = {};
+    latestRef.current.customPanAccounts = {};
+    latestRef.current.accountOverrides = {};
+    latestRef.current.panBeforeLink = {};
     setFiles([]);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -650,30 +1017,35 @@ export function useInboxImport({
       if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
       const otherCurrent = other.preview;
       if (!otherCurrent) continue;
-      const fd = new FormData();
-      fd.append("file", other.file);
-      if (password) fd.append("password", password);
-      if (sourceKind) fd.append("source_kind", sourceKind);
-      const activeRecipeId =
-        other.mappingSource === "recipe" ? other.recipeId ?? otherCurrent.recipe?.id ?? null : null;
-      const otherMapping = activeRecipeId
-        ? null
-        : other.mapping ?? otherCurrent.column_mapping ?? null;
-      if (activeRecipeId) {
-        fd.append("recipe_id", activeRecipeId);
-      } else if (otherMapping) {
-        fd.append("mapping", JSON.stringify(otherMapping));
-      }
-      const otherChoices = choicesToSend(otherCurrent, mergedPanMap, accountOverrides);
-      if (Object.keys(otherChoices.confs).length > 0) {
-        fd.append("pan_confirmations", JSON.stringify(otherChoices.confs));
-      }
-      if (Object.keys(otherChoices.links).length > 0) {
-        fd.append("account_overrides", JSON.stringify(otherChoices.links));
-      }
+      const fd = buildPreviewFormData(other, otherCurrent, {
+        panMap: mergedPanMap,
+        accountOverrides: latestRef.current.accountOverrides,
+        password: latestRef.current.password,
+        sourceKind: latestRef.current.sourceKind,
+      });
       try {
-        const otherRes = await onPreview(fd);
+        const otherRes = await latestRef.current.onPreview(fd);
         if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
+        const sourceKindNow = latestRef.current.sourceKind;
+        const formatChanged =
+          other.lastSourceKind !== undefined && other.lastSourceKind !== sourceKindNow;
+        const activeRecipeId =
+          !formatChanged && other.mappingSource === "recipe"
+            ? other.recipeId ?? otherCurrent.recipe?.id ?? null
+            : null;
+        const otherMapping = activeRecipeId
+          ? null
+          : other.mapping ?? otherCurrent.column_mapping ?? null;
+        const isRecipe = !!otherRes.recipe;
+        const mappingSource = formatChanged
+          ? isRecipe
+            ? "recipe"
+            : otherRes.source_kind === "column_mapping"
+            ? "manual"
+            : null
+          : activeRecipeId
+          ? "recipe"
+          : other.mappingSource ?? null;
         setBatchItems((cur) =>
           cur.map((it) =>
             it.id === other.id
@@ -681,14 +1053,23 @@ export function useInboxImport({
                   ...it,
                   preview: otherRes,
                   previewVersion: version,
+                  lastSourceKind: sourceKindNow,
                   error: null,
                   unknownFile: null,
                   mappingOffer: null,
                   recipeAmbiguous: null,
                   commitError: null,
-                  mappingSource: activeRecipeId ? "recipe" : it.mappingSource,
-                  recipeId: activeRecipeId ?? it.recipeId,
-                  mapping: activeRecipeId ? null : otherMapping ?? it.mapping ?? null,
+                  mappingSource,
+                  recipeId: formatChanged
+                    ? otherRes.recipe?.id ?? null
+                    : activeRecipeId ?? it.recipeId,
+                  mapping: formatChanged
+                    ? isRecipe
+                      ? null
+                      : otherRes.column_mapping ?? null
+                    : activeRecipeId
+                    ? null
+                    : otherMapping ?? it.mapping ?? null,
                   ...carryPreviewAnswers(it, otherRes),
                 }
               : it
@@ -721,7 +1102,7 @@ export function useInboxImport({
   ): Promise<ImportPreviewResponse> => {
     const target = batchItems.find((it) => it.id === itemId);
     if (!target) throw new Error("This file is no longer in the list.");
-    if (pendingPreviewsRef.current > 0) {
+    if (pendingPreviewsRef.current > 0 || latestRef.current.committing) {
       throw new Error("Wait for the preview that is running to finish.");
     }
     bumpPreviewState();
@@ -730,6 +1111,7 @@ export function useInboxImport({
     setError(null);
     setCommitResult(null);
     setStepText(`Reading ${maskPanText(target.fileName ?? target.file.name)} & matching folios…`);
+    let completed = false;
     try {
       const fd = new FormData();
       fd.append("file", target.file);
@@ -769,6 +1151,7 @@ export function useInboxImport({
                 ...it,
                 preview: res,
                 previewVersion: version,
+                lastSourceKind: sourceKind,
                 error: null,
                 unknownFile: null,
                 mappingOffer: null,
@@ -796,6 +1179,7 @@ export function useInboxImport({
       setConfirmLostEdits(false);
       await repreviewOtherBatchItems(itemId, version, mergedPanMap);
       setStepText(`Ready to review (${maskPanText(target.fileName ?? target.file.name)})`);
+      completed = true;
       return res;
     } catch (err) {
       if (version === previewStateVersionRef.current) {
@@ -817,6 +1201,7 @@ export function useInboxImport({
       throw err;
     } finally {
       endPreview();
+      if (!completed) clearStepTextWhenIdle();
     }
   };
 
@@ -826,7 +1211,7 @@ export function useInboxImport({
   ): Promise<ImportPreviewResponse> => {
     const target = batchItems.find((it) => it.id === itemId);
     if (!target) throw new Error("This file is no longer in the list.");
-    if (pendingPreviewsRef.current > 0) {
+    if (pendingPreviewsRef.current > 0 || latestRef.current.committing) {
       throw new Error("Wait for the preview that is running to finish.");
     }
     bumpPreviewState();
@@ -834,16 +1219,17 @@ export function useInboxImport({
     beginPreview();
     // Keep the matching that is being previewed on the card even while the answer is pending:
     // a PAN change meanwhile must re-preview with this matching, not the older one.
-    setBatchItems((cur) =>
-      cur.map((it) =>
-        it.id === itemId
-          ? { ...it, mapping, mappingSource: "manual", recipeId: null, recipeAmbiguous: null }
-          : it
-      )
+    const mappedItems: BatchItem[] = latestRef.current.batchItems.map((it) =>
+      it.id === itemId
+        ? { ...it, mapping, mappingSource: "manual", recipeId: null, recipeAmbiguous: null }
+        : it
     );
+    latestRef.current.batchItems = mappedItems;
+    setBatchItems(mappedItems);
     setError(null);
     setCommitResult(null);
     setStepText(`Reading ${maskPanText(target.fileName ?? target.file.name)} & matching folios…`);
+    let completed = false;
     try {
       // The preview must be made with the PANs and links the commit will use: a changed account
       // name can bring back a choice from earlier or from another file, so ask again with those.
@@ -882,6 +1268,7 @@ export function useInboxImport({
                 ...it,
                 preview: res,
                 previewVersion: version,
+                lastSourceKind: sourceKind,
                 error: null,
                 unknownFile: null,
                 mappingOffer: null,
@@ -908,6 +1295,7 @@ export function useInboxImport({
       await repreviewOtherBatchItems(itemId, version, mergedPanMap);
       if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
       setStepText("Ready to review (1 file)");
+      completed = true;
       return res;
     } catch (err) {
       if (version !== previewStateVersionRef.current) throw new Error(stalePreviewMessage);
@@ -929,6 +1317,7 @@ export function useInboxImport({
             )
           );
           setStepText("Ready to review (1 file)");
+          completed = true;
           return batchItems.find((it) => it.id === itemId)!.preview as ImportPreviewResponse;
         }
       }
@@ -952,14 +1341,47 @@ export function useInboxImport({
       throw err;
     } finally {
       endPreview();
+      if (!completed) clearStepTextWhenIdle();
     }
   };
 
   const handlePreview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (files.length === 0 || pendingPreviewsRef.current > 0 || committing) return;
+    if (latestRef.current.files.length === 0 || latestRef.current.committing || committing) return;
+    const state = latestRef.current;
+    const currentFiles = state.files;
+    const existing = state.batchItems;
+    const isExistingBatch =
+      existing.length > 0 &&
+      existing.every((it) => it.rereadImportId == null) &&
+      existing.length === currentFiles.length &&
+      existing.every((it) => currentFiles.some((f) => fileId(f) === it.id));
+    if (isExistingBatch) {
+      if (pendingPreviewsRef.current > 0 && repreviewStateRef.current.active === null) return;
+      bumpPreviewState();
+      const version = previewStateVersionRef.current;
+      setError(null);
+      setCommitResult(null);
+      setAccountErrors({});
+      await scheduleRefresh({
+        version,
+        panMap: state.panMap,
+        accountOverrides: state.accountOverrides,
+        items: state.batchItems,
+        password: state.password,
+        sourceKind: state.sourceKind,
+        includeUnreadable: true,
+        explicit: true,
+        focusOnComplete: true,
+      });
+      return;
+    }
+    if (pendingPreviewsRef.current > 0) return;
     bumpPreviewState();
     const version = previewStateVersionRef.current;
+    const previewPassword = state.password;
+    const previewSourceKind = state.sourceKind;
+    const previewPans = state.pans;
     beginPreview();
     setError(null);
     setCommitResult(null);
@@ -968,22 +1390,23 @@ export function useInboxImport({
     const nextPanMap: Record<string, string> = {};
     const nextCustomPan: Record<string, boolean> = {};
     const nextExpanded: Record<string, boolean> = {};
+    let completed = false;
 
     try {
-      for (let i = 0; i < files.length; i++) {
-        const f = files[i];
+      for (let i = 0; i < currentFiles.length; i++) {
+        const f = currentFiles[i];
         const id = fileId(f);
         setStepText(
-          files.length === 1
+          currentFiles.length === 1
             ? `Reading ${maskPanText(f.name)} & matching folios…`
-            : `Previewing file ${i + 1} of ${files.length}: ${maskPanText(f.name)}…`
+            : `Previewing file ${i + 1} of ${currentFiles.length}: ${maskPanText(f.name)}…`
         );
         try {
           const fd = new FormData();
           fd.append("file", f);
-          if (password) fd.append("password", password);
-          if (sourceKind) fd.append("source_kind", sourceKind);
-          const res = await onPreview(fd);
+          if (previewPassword) fd.append("password", previewPassword);
+          if (previewSourceKind) fd.append("source_kind", previewSourceKind);
+          const res = await state.onPreview(fd);
           if (version !== previewStateVersionRef.current) return;
 
           for (const acc of res.unconfirmed_accounts) {
@@ -994,9 +1417,9 @@ export function useInboxImport({
                   ? ""
                   : acc.existing_pan ||
                     acc.detected_pan ||
-                    (pans.length === 1 ? pans[0].pan : "");
+                    (previewPans.length === 1 ? previewPans[0].pan : "");
               nextPanMap[cardKey(acc)] = candidate;
-              if (candidate && pans.length > 0 && !pans.some((p) => p.pan === candidate)) {
+              if (candidate && previewPans.length > 0 && !previewPans.some((p) => p.pan === candidate)) {
                 nextCustomPan[cardKey(acc)] = true;
               }
             }
@@ -1008,6 +1431,7 @@ export function useInboxImport({
             fileName: f.name,
             preview: res,
             previewVersion: version,
+            lastSourceKind: previewSourceKind,
             error: null,
             unknownFile: null,
             mappingOffer: null,
@@ -1026,7 +1450,7 @@ export function useInboxImport({
             commitError: null,
           });
           if (
-            files.length === 1 ||
+            currentFiles.length === 1 ||
             res.conflict_count > 0 ||
             res.question_count > 0 ||
             (res.skipped_before_count ?? 0) > 0 ||
@@ -1042,6 +1466,7 @@ export function useInboxImport({
             fileName: f.name,
             preview: null,
             error: err instanceof Error ? err.message : "Failed to parse file",
+            lastSourceKind: previewSourceKind,
             unknownFile: unknownFileFromError(err),
             mappingOffer: mappingOfferFromError(err),
             recipeAmbiguous: recipeAmbiguousFromError(err),
@@ -1054,6 +1479,11 @@ export function useInboxImport({
         }
       }
       if (version !== previewStateVersionRef.current) return;
+      latestRef.current.batchItems = results;
+      latestRef.current.panMap = nextPanMap;
+      latestRef.current.customPanAccounts = nextCustomPan;
+      latestRef.current.accountOverrides = {};
+      latestRef.current.panBeforeLink = {};
       setBatchItems(results);
       setPanMap(nextPanMap);
       setCustomPanAccounts(nextCustomPan);
@@ -1068,9 +1498,11 @@ export function useInboxImport({
           ? `Ready to review (${ready} parsed, ${failed} failed)`
           : `Ready to review (${ready} file${ready === 1 ? "" : "s"})`
       );
+      completed = true;
       setPreviewFocusTick((n) => n + 1);
     } finally {
       endPreview();
+      if (!completed) clearStepTextWhenIdle();
     }
   };
 
@@ -1127,6 +1559,7 @@ export function useInboxImport({
         fileName: res.filename,
         preview: res,
         previewVersion: version,
+        lastSourceKind: sourceKind,
         error: null,
         unknownFile: null,
         mappingOffer: null,
@@ -1145,18 +1578,22 @@ export function useInboxImport({
         rereadImportId: importId,
         rereadPassword: rereadPassword || undefined,
       };
+      const savedLinks = (res.reread?.starting_account_overrides ?? {}) as Record<string, number>;
+      const rereadOverrides = Object.fromEntries(
+        res.unconfirmed_accounts
+          .filter((acc) => acc.account_key in savedLinks)
+          .map((acc) => [cardKey(acc), savedLinks[acc.account_key]])
+      );
+      latestRef.current.batchItems = [item];
+      latestRef.current.panMap = nextPanMap;
+      latestRef.current.customPanAccounts = nextCustomPan;
+      latestRef.current.accountOverrides = rereadOverrides;
+      latestRef.current.panBeforeLink = {};
       setBatchItems([item]);
       setExpandedIds({ [id]: true });
       setPanMap(nextPanMap);
       setCustomPanAccounts(nextCustomPan);
-      const savedLinks = (res.reread?.starting_account_overrides ?? {}) as Record<string, number>;
-      setAccountOverrides(
-        Object.fromEntries(
-          res.unconfirmed_accounts
-            .filter((acc) => acc.account_key in savedLinks)
-            .map((acc) => [cardKey(acc), savedLinks[acc.account_key]])
-        )
-      );
+      setAccountOverrides(rereadOverrides);
       setPanBeforeLink({});
       setConfirmLostEdits(false);
       setDiffFilter({});
@@ -1189,6 +1626,9 @@ export function useInboxImport({
       committing ||
       previewing ||
       pendingPreviewsRef.current > 0 ||
+      repreviewStateRef.current.active !== null ||
+      repreviewStateRef.current.pending !== null ||
+      latestRef.current.committing ||
       hasOutdatedPreview
     ) {
       return;
@@ -1198,6 +1638,7 @@ export function useInboxImport({
 
     setError(null);
     setCommitResult(null);
+    latestRef.current.committing = true;
     setCommitting(true);
     let totalInserted = 0;
     let totalSkipped = 0;
@@ -1431,6 +1872,7 @@ export function useInboxImport({
       }
       setStepText(null);
     } finally {
+      latestRef.current.committing = false;
       setCommitting(false);
     }
   };
@@ -1504,15 +1946,19 @@ export function useInboxImport({
       !it.commitResult &&
       it.previewVersion !== previewStateVersion
   );
+  const refreshPending =
+    previewing ||
+    pendingPreviewsRef.current > 0 ||
+    repreviewStateRef.current.active !== null ||
+    repreviewStateRef.current.pending !== null;
   const previewReady =
     committableItems.length > 0 &&
-    !previewing &&
+    !refreshPending &&
     !committing &&
-    pendingPreviewsRef.current === 0 &&
     !hasOutdatedPreview;
   const commitBlockedReason = committing
     ? ""
-    : previewing || pendingPreviewsRef.current > 0
+    : refreshPending
     ? "Waiting for the preview to finish."
     : hasOutdatedPreview
     ? "The preview is out of date with your choices. Preview again."
@@ -1525,10 +1971,12 @@ export function useInboxImport({
     : "";
   const updatePassword = (value: string) => {
     bumpPreviewState();
+    latestRef.current.password = value;
     setPassword(value);
   };
   const updateSourceKind = (value: string) => {
     bumpPreviewState();
+    latestRef.current.sourceKind = value;
     setSourceKind(value);
   };
   const currentStep = batchItems.length > 0 ? 2 : commitResult ? 3 : 1;
@@ -1570,7 +2018,9 @@ export function useInboxImport({
     previewSlow,
     committing,
     previewReady,
+    refreshPending,
     previewStateVersion,
+    hasOutdatedPreview,
     commitBlockedReason,
     error,
     setError,
@@ -1589,6 +2039,9 @@ export function useInboxImport({
     rereadNothingChanges,
     rereadHasChanges,
     repreviewWithPanMap,
+    refreshPreview,
+    handleCustomPanChange,
+    refreshPanInput,
     setAnswers,
     choosePan,
     choosePanForAccounts,

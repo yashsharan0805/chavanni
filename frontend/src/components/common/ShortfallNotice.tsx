@@ -1,5 +1,6 @@
 import React from "react";
 import type { Shortfall } from "../../lib/api";
+import { Button, Callout } from "../ui";
 
 export interface ShortfallNoticeProps {
   shortfalls: Shortfall[];
@@ -22,39 +23,29 @@ export const ShortfallNotice: React.FC<ShortfallNoticeProps> = ({
   onConfirm,
   onCancel,
 }) => (
-  <div
-    role="alert"
-    className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] space-y-2"
-  >
-    <div className="font-semibold text-[var(--cv-warning)]">
-      {message || "This would leave sales with no matching purchase on record."}
-    </div>
-    <ul className="space-y-1 text-[var(--cv-ink)]">
-      {shortfalls.map((s) => (
-        <li key={`${s.account_id}-${s.instrument_id}-${s.trade_date}`}>
-          <span className="font-semibold">{s.instrument_name}</span> · {s.account_label} ·{" "}
-          <span className="font-mono-code">{s.trade_date}</span> ·{" "}
-          {Number(s.units_short).toLocaleString("en-IN", { maximumFractionDigits: 4 })} units short
-        </li>
-      ))}
-    </ul>
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onConfirm}
-        className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-warning)] text-[var(--cv-warning-ink)] font-semibold disabled:opacity-50"
-      >
-        {busy ? "Saving…" : confirmLabel}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onCancel}
-        className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)]"
-      >
-        Cancel
-      </button>
-    </div>
+  // The warning is announced as soon as it appears; Callout announces only errors on its own.
+  <div role="alert">
+    <Callout
+      tone="warning"
+      title={message || "This would leave sales with no matching purchase on record."}
+    >
+      <ul className="space-y-1 text-ink">
+        {shortfalls.map((s) => (
+          <li key={`${s.account_id}-${s.instrument_id}-${s.trade_date}`}>
+            <span className="font-semibold">{s.instrument_name}</span> · {s.account_label} ·{" "}
+            <span className="font-mono-figure">{s.trade_date}</span> ·{" "}
+            {Number(s.units_short).toLocaleString("en-IN", { maximumFractionDigits: 4 })} units short
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex items-center gap-2">
+        <Button variant="secondary" size="sm" disabled={busy} onClick={onConfirm}>
+          {busy ? "Saving…" : confirmLabel}
+        </Button>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </Callout>
   </div>
 );

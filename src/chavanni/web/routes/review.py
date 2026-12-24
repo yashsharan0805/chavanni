@@ -350,6 +350,7 @@ def api_preview_review_item(
                     has_broker_trades=g.has_broker_trades,
                     question_prompt=group_question_prompt(g) if g.needs_answer else None,
                     suggested_answer=g.suggested_answer,
+                    add_keeps_cost=g.add_keeps_cost,
                 )
                 for g in prev.depository_groups
             ],

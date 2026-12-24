@@ -8,7 +8,7 @@ import {
   test,
   type AppServer,
 } from "./fixtures";
-import { addAxeFailures } from "./uiChecks";
+import { addAxeFailures, choose } from "./uiChecks";
 
 let server: AppServer;
 
@@ -113,7 +113,7 @@ test("bundled recipe drop-in import, manual override + contribute modal, Setting
   await page.getByRole("button", { name: "Match the columns yourself" }).click();
 
   // Answer holding kind + account name in ColumnMappingPanel
-  await page.getByLabel(/Kind of holdings/i).selectOption("shares_etf");
+  await choose(page.getByLabel(/Kind of holdings/i), "Shares or ETFs");
   await page.getByLabel(/Account name/i).fill("Custom E2E Broker");
   await page.getByRole("button", { name: /Continue to preview/i }).click();
   await expect(page.getByRole("button", { name: /^Commit 1 transaction/ })).toBeEnabled();
@@ -143,11 +143,11 @@ test("bundled recipe drop-in import, manual override + contribute modal, Setting
   )) {
     axeFailures.push(`contribute-modal-light: axe ${v.impact} ${v.id}`);
   }
-  await page.getByRole("button", { name: "Close contribute format dialog" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).first().click();
 
   // 3. Settings -> System -> Broker Recipes card: toggle, upload .toml (forced Unverified), remove
   await page.goto(`${server.url}/settings`);
-  await page.getByRole("button", { name: /Sync & Backups/i }).click();
+  await page.getByRole("tab", { name: /Sync & Backups/i }).click();
   await expect(page.getByRole("heading", { name: "Broker Recipes" })).toBeVisible();
   await expect(page.getByText("Groww — Stocks Order History")).toBeVisible();
 

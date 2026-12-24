@@ -1,14 +1,21 @@
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "../ui/icons";
 import React from "react";
 import type { components } from "../../api/schema";
 import { ApiError, type Shortfall } from "../../lib/api";
 import { eventFormValues, type EventEditPayload, type EventFormValues } from "../../lib/eventEdit";
-import { eventEditDisabledReason, isFdSnapshot, needsCostOrDate, showsEventAmount } from "../../lib/holdingsPanel";
+import {
+  eventEditDisabledReason,
+  hidesEventUnitsAndPrice,
+  isFdSnapshot,
+  needsCostOrDate,
+  showsEventAmount,
+} from "../../lib/holdingsPanel";
 import { QualityBadge } from "../common/QualityBadge";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { Money } from "../money/Money";
 import { accountNameWithOwner } from "../../lib/pan";
 import { HoldingEventEditForm } from "./HoldingEventEditForm";
+import { Button, Callout, IconButton } from "../ui";
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
 
@@ -70,17 +77,12 @@ export const HoldingDetailTransactions: React.FC<{
   onDeleteEvent,
 }) => (
           <div className="space-y-1.5">
-            <h4 className="font-semibold text-[13px]">
+            <h4 className="font-semibold text-base">
               {detail.fixed_deposits?.some((deposit) => deposit.tracking === "summary")
                 ? "Balance snapshots" : "Transactions"} ({detail.events.length})
             </h4>
             {mutErr && (
-              <div
-                role="alert"
-                className="p-2 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[12px]"
-              >
-                {mutErr}
-              </div>
+              <Callout tone="error">{mutErr}</Callout>
             )}
             {deleteShortfall && (
               <ShortfallNotice
@@ -122,8 +124,8 @@ export const HoldingDetailTransactions: React.FC<{
             />
 
 
-            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-auto max-h-[300px]" tabIndex={0}>
-              <table className="cv-ledger-table cv-ledger-table-compact cv-transactions-table w-full text-[10.5px] sm:text-[12px]">
+            <div className="border border-rule rounded-box overflow-auto max-h-[300px]" tabIndex={0}>
+              <table className="cv-ledger-table cv-ledger-table-compact cv-transactions-table w-full text-xs sm:text-sm">
                 <thead>
                   <tr>
                     <th>Date</th>
@@ -137,26 +139,29 @@ export const HoldingDetailTransactions: React.FC<{
                   {detail.events.map((ev) => (
                     <React.Fragment key={ev.id}>
                       <tr>
-                        <td className="font-mono-code text-[10.5px] whitespace-nowrap sm:text-[11px]">
+                        <td className="font-mono-figure text-xs whitespace-nowrap sm:text-xs">
                           {ev.trade_date}
                         </td>
-                        <td className="text-[10.5px] sm:text-[11px]">
+                        <td className="text-xs sm:text-xs">
                           <span className="break-words">{isFdSnapshot(ev) ? "Bank balance" : ev.event_type}</span>
-                          <span className="block text-[10px] text-[var(--cv-ink-muted)] [overflow-wrap:anywhere]">
+                          <span className="block text-2xs text-ink-muted [overflow-wrap:anywhere]">
                             {accountNameWithOwner(ev.account_label, ev.owner_pan)}
                           </span>
                         </td>
                         <td className="num whitespace-nowrap">
                           <span className="inline-flex flex-col items-end">
                             <span>
-                              {["fixed_deposit", "savings_account"].includes(detail.holding.kind ?? "")
+                              {hidesEventUnitsAndPrice({
+                                instrument_kind: detail.holding.kind,
+                                event_type: ev.event_type,
+                              })
                                 ? "—"
                                 : Number.isFinite(Number(ev.quantity))
                                   ? Number(ev.quantity).toFixed(3)
                                   : ev.quantity}
                             </span>
                             {ev.statement_note && (
-                              <span className="text-[10px] text-[var(--cv-ink-muted)] text-right max-w-[180px] whitespace-normal leading-tight">
+                              <span className="text-2xs text-ink-muted text-right max-w-[180px] whitespace-normal leading-tight">
                                 {ev.statement_note}
                               </span>
                             )}
@@ -167,7 +172,7 @@ export const HoldingDetailTransactions: React.FC<{
                             {showsEventAmount(ev) ? (
                               <Money value={ev.amount} privacy={privacy} decimals={2} />
                             ) : (
-                              <span className="text-[var(--cv-ink-muted)]">—</span>
+                              <span className="text-ink-muted">—</span>
                             )}
                             <QualityBadge
                               quality={ev.quality}
@@ -179,22 +184,22 @@ export const HoldingDetailTransactions: React.FC<{
                         <td>
                           <span className="inline-flex flex-wrap items-center gap-0.5 sm:gap-1.5">
                             {needsCostOrDate(ev) && !ev.nps_scheme_change && (
-                              <button
-                                type="button"
+                              <Button
+                                variant="link"
+                                size="sm"
                                 onClick={() => {
                                   setMutErr(null);
                                   setEditingEvId(null);
                                   setConfirmDeleteEvId(null);
                                   setCostEntryEvId(ev.id);
                                 }}
-                                className="text-[11px] font-semibold text-[var(--cv-accent)] hover:underline whitespace-nowrap"
                               >
                                 Enter cost
-                              </button>
+                              </Button>
                             )}
-                            <button
-                              type="button"
-                              aria-label={`Edit transaction ${ev.id}`}
+                            <IconButton
+                              size="sm"
+                              label={`Edit transaction ${ev.id}`}
                               title={eventEditDisabledReason(ev) ?? "Edit transaction"}
                               disabled={Boolean(eventEditDisabledReason(ev))}
                               onClick={() => {
@@ -206,36 +211,36 @@ export const HoldingDetailTransactions: React.FC<{
                                 setEditingEvId(ev.id);
                                 setEvDraft(eventFormValues(ev));
                               }}
-                              className="inline-flex items-center justify-center min-w-[24px] min-h-[24px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-accent)] disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete transaction ${ev.id}`}
+                              <Pencil />
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              label={`Delete transaction ${ev.id}`}
                               title="Delete transaction"
                               onClick={() => {
                                 setEditingEvId(null);
                                 setConfirmDeleteEvId(ev.id);
                               }}
-                              className="inline-flex items-center justify-center min-w-[24px] min-h-[24px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)]"
+                              variant="ghost-danger"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                              <Trash2 />
+                            </IconButton>
                           </span>
                         </td>
                       </tr>
                       {confirmDeleteEvId === ev.id && (
                         <tr>
-                          <td colSpan={5} className="bg-[var(--cv-surface-sunken)]">
-                            <div className="flex flex-wrap items-center gap-2 py-1 text-[11px]">
-                              <span className="font-semibold text-[var(--cv-ink)]">
+                          <td colSpan={5} className="bg-surface-sunken">
+                            <div className="flex flex-wrap items-center gap-2 py-1 text-xs">
+                              <span className="font-semibold text-ink">
                                 {ev.nps_scheme_change
                                   ? "Delete the whole NPS scheme change (all its rows)?"
                                   : "Delete this transaction?"}
                               </span>
-                              <button
-                                type="button"
+                              <Button
+                                variant="danger"
+                                size="sm"
                                 disabled={mutBusy}
                                 onClick={async () => {
                                   setMutBusy(true);
@@ -265,17 +270,12 @@ export const HoldingDetailTransactions: React.FC<{
                                     setMutBusy(false);
                                   }
                                 }}
-                                className="px-2 py-1 rounded-[2px] bg-[var(--cv-error)] text-white font-semibold"
                               >
                                 Delete
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteEvId(null)}
-                                className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
-                              >
+                              </Button>
+                              <Button size="sm" onClick={() => setConfirmDeleteEvId(null)}>
                                 Cancel
-                              </button>
+                              </Button>
                             </div>
                           </td>
                         </tr>

@@ -67,6 +67,12 @@ describe("BrokerRecipesCard", () => {
     render(<BrokerRecipesCard onMessage={onMessage} />);
 
     expect(await screen.findByText("Groww — Stocks Order History")).toBeTruthy();
+    const docLink = screen.getByRole("link", { name: /How to build a recipe/i });
+    expect(docLink.getAttribute("href")).toBe(
+      "https://github.com/shantanugoel/chavanni/blob/main/docs/extending/recipes.md"
+    );
+    expect(docLink.getAttribute("target")).toBe("_blank");
+    expect(docLink.getAttribute("rel")).toBe("noopener noreferrer");
     expect(screen.getByText("Community")).toBeTruthy();
     expect(screen.getByText("Acme — Custom CSV")).toBeTruthy();
     expect(screen.getAllByText("Unverified").length).toBeGreaterThanOrEqual(1);

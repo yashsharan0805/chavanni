@@ -1,0 +1,194 @@
+/*
+ * Lime: warm greys, soft round cards, Hanken Grotesk and a glowing lime button.
+ *
+ * Ported from Lime by Arlan Marat, https://design.how/systems/lime (MIT, THIRD_PARTY_NOTICES.md).
+ * These are its own token values, written out so a preview can be drawn before the system loads; once
+ * it has, src/systems/lime/app.css points the same roles at the live tokens. Lime has no chart
+ * colours, so those are ours. passbook.css explains the roles.
+ */
+[data-look="lime"] {
+  --cv-font-text: "Hanken Grotesk Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cv-font-display: var(--cv-font-text);
+  --cv-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --cv-font-label: var(--cv-font-text);
+  --cv-font-control: var(--cv-font-text);
+  --cv-weight-strong: 600;
+  --cv-weight-display: 600;
+  --cv-tracking-display: -0.01em;
+
+  --cv-text-2xs: 11px;
+  --cv-text-xs: 12px;
+
+  --cv-label-case: none;
+  --cv-label-spread: 0;
+  --cv-control-case: none;
+  --cv-control-tracking: 0em;
+
+  --cv-radius-control: 9999px;
+  --cv-radius-field: 12px;
+  --cv-radius-card: 16px;
+  --cv-radius-box: 12px;
+  --cv-radius-popup: 16px;
+  --cv-radius-item: 8px;
+  --cv-radius-track: 12px;
+  --cv-radius-badge: 9999px;
+
+  --cv-focus-width: 2px;
+  --cv-total-rule: 1px solid;
+}
+
+[data-look="lime"] {
+  color-scheme: light;
+
+  --cv-surface: #ffffff;
+  --cv-rail: #ffffff;
+  --cv-surface-raised: #f6f5f2;
+  --cv-surface-sunken: #efeeea;
+  --cv-surface-hover: #efeeea;
+  --cv-surface-track: #efeeea;
+  --cv-scrim: rgba(16, 16, 14, 0.5);
+
+  --cv-ink: #0f0f0d;
+  --cv-ink-muted: #6b6a63;
+
+  --cv-rule: #e6e4df;
+  --cv-rule-strong: #cfcdc6;
+  --cv-rule-control: #85827a;
+  --cv-rule-button: #cfcdc6;
+
+  --cv-primary: #e4f222;
+  --cv-primary-hover: #e4f42c;
+  --cv-primary-edge: #c4d211;
+  --cv-primary-ink: #0f0f0d;
+  --cv-primary-finish: linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 45%), radial-gradient(70% 60% at 50% 115%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 70%), linear-gradient(#dbec1c, #f6ff7c);
+  --cv-primary-finish-hover: linear-gradient(rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 45%), radial-gradient(70% 60% at 50% 115%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 70%), linear-gradient(#e4f42c, #faff9c);
+  --cv-button: #ffffff;
+  --cv-button-hover: #efeeea;
+
+  --cv-accent: #0f0f0d;
+  --cv-accent-hover: #0f0f0d;
+  --cv-accent-ink: #ffffff;
+  --cv-accent-soft: #f5f9c4;
+  --cv-indicator: #0f0f0d;
+  --cv-focus: #7c8700;
+  --cv-check: #e4f222;
+  --cv-check-edge: #7c8700;
+  --cv-check-ink: #0f0f0d;
+
+  --cv-highlight: #8a5200;
+  --cv-highlight-soft: #fff3d6;
+  --cv-gain: #17703a;
+  --cv-gain-soft: #e5f5ea;
+  --cv-loss: #b42323;
+  --cv-loss-soft: #fdebeb;
+  --cv-loss-ink: #ffffff;
+  --cv-warning: #8a5200;
+  --cv-warning-ink: #ffffff;
+  --cv-warning-soft: #fff3d6;
+  --cv-error: #b42323;
+  --cv-error-soft: #fdebeb;
+
+  --cv-shadow-card: 0 1px 2px rgba(40, 36, 20, 0.06), 0 1px 1px rgba(40, 36, 20, 0.04);
+  --cv-shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -1.5px 2px rgba(255, 255, 255, 0.7);
+  --cv-shadow-raised: 0 8px 24px -6px rgba(40, 36, 20, 0.16), 0 2px 6px rgba(40, 36, 20, 0.06);
+  --cv-shadow-overlay: 0 24px 48px -12px rgba(40, 36, 20, 0.24), 0 4px 12px rgba(40, 36, 20, 0.08);
+
+  --cv-chart-main: #7c8700;
+  --cv-chart-compare: #4a4943;
+  --cv-chart-1: #7c8700;
+  --cv-chart-2: #1b1b18;
+  --cv-chart-3: #1e8e4a;
+  --cv-chart-4: #b87300;
+  --cv-chart-5: #2f7f86;
+  --cv-chart-6: #85827a;
+  --cv-chart-area-from: rgba(196, 211, 16, 0.32);
+  --cv-chart-area-to: rgba(0, 0, 0, 0);
+
+  --cv-brand: #0f0f0d;
+  --cv-brand-ink: #f4f3ee;
+  --cv-brand-ink-muted: #c9c7be;
+  --cv-brand-ink-subtle: #9a9890;
+  --cv-brand-line: #cad649;
+  --cv-brand-icon: #e4f222;
+  --cv-seal: #e4f222;
+  --cv-seal-ring: #7c8700;
+  --cv-seal-ink: #0f0f0d;
+}
+
+[data-look="lime"][data-theme="dark"] {
+  color-scheme: dark;
+
+  --cv-surface: #0e0e0c;
+  --cv-rail: #0e0e0c;
+  --cv-surface-raised: #1a1a17;
+  --cv-surface-sunken: #262622;
+  --cv-surface-hover: #262622;
+  --cv-surface-track: #262622;
+  --cv-scrim: rgba(0, 0, 0, 0.64);
+
+  --cv-ink: #f4f3ee;
+  --cv-ink-muted: #9a9890;
+
+  --cv-rule: #2e2e29;
+  --cv-rule-strong: #3f3f39;
+  --cv-rule-control: #8a8880;
+  --cv-rule-button: #3f3f39;
+
+  --cv-primary: #cad649;
+  --cv-primary-hover: #d6e262;
+  --cv-primary-edge: #bac534;
+  --cv-primary-ink: #0f0f0d;
+  --cv-primary-finish: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 45%), radial-gradient(70% 60% at 50% 115%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 70%), linear-gradient(#c2cd3f, #d1e376);
+  --cv-primary-finish-hover: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 45%), radial-gradient(70% 60% at 50% 115%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0) 70%), linear-gradient(#c8d447, #d8e983);
+  --cv-button: #262622;
+  --cv-button-hover: #32322d;
+
+  --cv-accent: #f4f3ee;
+  --cv-accent-hover: #f4f3ee;
+  --cv-accent-ink: #0f0f0d;
+  --cv-accent-soft: #2b2e0c;
+  --cv-indicator: #f4f3ee;
+  --cv-focus: #cad649;
+  --cv-check: #cad649;
+  --cv-check-edge: #cad649;
+  --cv-check-ink: #0f0f0d;
+
+  --cv-highlight: #ffc85c;
+  --cv-highlight-soft: #2e2209;
+  --cv-gain: #6ee79b;
+  --cv-gain-soft: #12281a;
+  --cv-loss: #ff8a8a;
+  --cv-loss-soft: #2d1415;
+  --cv-loss-ink: #0f0f0d;
+  --cv-warning: #ffc85c;
+  --cv-warning-ink: #0f0f0d;
+  --cv-warning-soft: #2e2209;
+  --cv-error: #ff8a8a;
+  --cv-error-soft: #2d1415;
+
+  --cv-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --cv-shadow-button: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  --cv-shadow-raised: 0 8px 24px -6px rgba(0, 0, 0, 0.6);
+  --cv-shadow-overlay: 0 24px 48px -12px rgba(0, 0, 0, 0.7);
+
+  --cv-chart-main: #cad649;
+  --cv-chart-compare: #c9c7be;
+  --cv-chart-1: #cad649;
+  --cv-chart-2: #f4f3ee;
+  --cv-chart-3: #4ade80;
+  --cv-chart-4: #ffb224;
+  --cv-chart-5: #6cc3ca;
+  --cv-chart-6: #9a9890;
+  --cv-chart-area-from: rgba(200, 216, 72, 0.18);
+  --cv-chart-area-to: rgba(0, 0, 0, 0);
+
+  --cv-brand: #1a1a17;
+  --cv-brand-ink: #f4f3ee;
+  --cv-brand-ink-muted: #c9c7be;
+  --cv-brand-ink-subtle: #9a9890;
+  --cv-brand-line: #cad649;
+  --cv-brand-icon: #e4f222;
+  --cv-seal: #e4f222;
+  --cv-seal-ring: #7c8700;
+  --cv-seal-ink: #0f0f0d;
+}

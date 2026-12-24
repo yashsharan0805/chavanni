@@ -1,50 +1,57 @@
+/** The theme's values a chart needs, read from the page because ECharts can't use CSS variables. */
 export interface ChartTokens {
+  /** The theme's text face, so chart labels match the page. */
+  font: string;
   ink: string;
   inkMuted: string;
   rule: string;
-  accent: string;
-  accentSoft: string;
-  gold: string;
+  /** Your own line or bar. */
+  main: string;
+  /** What it is compared with: an index, the part held through funds. */
+  compare: string;
   gain: string;
   loss: string;
-  warning: string;
   surfaceRaised: string;
-  surfaceSunken: string;
-  isDark: boolean;
+  /** Six series for a mix, in order. */
   palette: string[];
   areaFrom: string;
   areaTo: string;
 }
 
+let probe: CanvasRenderingContext2D | null = null;
+
+/** ECharts reads hex and rgba only. Themes also write oklch() and color-mix(), so paint one pixel and read it. */
+function plain(colour: string): string {
+  if (!colour || /^#|^rgba?\(\s*[\d.]+\s*,/.test(colour)) return colour;
+  if (!probe) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    probe = canvas.getContext("2d", { willReadFrequently: true });
+  }
+  if (!probe) return colour;
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillStyle = colour;
+  probe.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+  return `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 100) / 100})`;
+}
+
 export function readChartTokens(): ChartTokens {
   const styles = getComputedStyle(document.documentElement);
-  const get = (name: string, fallback: string) =>
-    styles.getPropertyValue(name).trim() || fallback;
-  const accent = get("--cv-accent", "#1b2748");
-  const accentSoft = get("--cv-accent-soft", "#f0ddd3");
-  const gold = get("--cv-gold", "#8a590a");
-  const gain = get("--cv-gain", "#1f5d43");
-  const warning = get("--cv-warning", "#8a590a");
-  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-  const palette = [1, 2, 3, 4, 5, 6].map((n) =>
-    get(`--cv-chart-${n}`, isDark ? "#ece6d8" : "#1b2748")
-  );
-
+  const value = (role: string) => styles.getPropertyValue(`--cv-${role}`).trim();
+  const get = (role: string) => plain(value(role));
   return {
-    ink: get("--cv-ink", "#1b2748"),
-    inkMuted: get("--cv-ink-muted", "#6a6254"),
-    rule: get("--cv-rule", "#d3c3a5"),
-    accent,
-    accentSoft,
-    gold,
-    gain,
-    loss: get("--cv-loss", "#a83424"),
-    warning,
-    surfaceRaised: get("--cv-surface-raised", "#f8f2e4"),
-    surfaceSunken: get("--cv-surface-sunken", "#eadfc8"),
-    isDark,
-    palette,
-    areaFrom: get("--cv-chart-area-from", isDark ? "rgba(56,178,150,0.22)" : "rgba(15,92,77,0.16)"),
-    areaTo: get("--cv-chart-area-to", "rgba(15,92,77,0)"),
+    font: value("font-text") || "sans-serif",
+    ink: get("ink"),
+    inkMuted: get("ink-muted"),
+    rule: get("rule"),
+    main: get("chart-main"),
+    compare: get("chart-compare"),
+    gain: get("gain"),
+    loss: get("loss"),
+    surfaceRaised: get("surface-raised"),
+    palette: [1, 2, 3, 4, 5, 6].map((n) => get(`chart-${n}`)),
+    areaFrom: get("chart-area-from"),
+    areaTo: get("chart-area-to"),
   };
 }

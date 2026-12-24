@@ -1,4 +1,5 @@
 import React from "react";
+import { Button, Card, Input } from "../ui";
 
 export const SettingsSecretsCard: React.FC<{
   secretNames: string[];
@@ -25,11 +26,11 @@ export const SettingsSecretsCard: React.FC<{
   setErrMsg,
   setStatusMsg,
 }) => (
-          <div className="cv-card p-5 space-y-3">
-            <h2 className="text-[15px] font-semibold">
+          <Card className="p-5 space-y-3">
+            <h2 className="text-lg font-semibold">
               Encrypted Secrets &amp; CAS PDF Passwords
             </h2>
-            <p className="text-[12px] text-[var(--cv-ink-muted)]">
+            <p className="text-sm text-ink-muted">
               Secrets prefixed with <span className="font-mono-code">cas_password</span> are tried
               automatically when uploading password-protected CAMS/KFintech/MFCentral/NSDL/CDSL CAS PDFs.
             </p>
@@ -48,31 +49,25 @@ export const SettingsSecretsCard: React.FC<{
               className="space-y-2"
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
+                <Input
                   required
+                  mono
                   value={secretName}
                   onChange={(e) => setSecretName(e.target.value)}
                   placeholder="cas_password_aarav"
-                  className="px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] font-mono-code text-[13px]"
                 />
-                <input
+                <Input
                   required
                   type="password"
                   value={secretVal}
                   onChange={(e) => setSecretVal(e.target.value)}
                   placeholder="Secret / CAS password"
-                  className="px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[13px]"
                 />
               </div>
-              <button
-                type="submit"
-                className="px-3.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[13px] font-semibold hover:border-[var(--cv-accent)]"
-              >
-                Save encrypted secret
-              </button>
+              <Button type="submit">Save encrypted secret</Button>
             </form>
 
-            <div className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto" tabIndex={0}>
+            <div className="border border-rule rounded-box overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -83,7 +78,7 @@ export const SettingsSecretsCard: React.FC<{
                 <tbody>
                   {secretNames.length === 0 ? (
                     <tr>
-                      <td colSpan={2} className="text-center py-4 text-[var(--cv-ink-muted)]">
+                      <td colSpan={2} className="text-center py-4 text-ink-muted">
                         No encrypted secrets stored.
                       </td>
                     </tr>
@@ -93,9 +88,10 @@ export const SettingsSecretsCard: React.FC<{
                         <td className="font-mono-code font-semibold">{n}</td>
                         <td>
                           {confirmSecretName === n ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px]">
-                              <button
-                                type="button"
+                            <span className="inline-flex items-center gap-1.5 text-xs">
+                              <Button
+                                variant="danger"
+                                size="sm"
                                 onClick={async () => {
                                   setErrMsg(null);
                                   try {
@@ -110,26 +106,17 @@ export const SettingsSecretsCard: React.FC<{
                                     );
                                   }
                                 }}
-                                className="px-2 py-0.5 rounded-[2px] bg-[var(--cv-loss)] text-white font-semibold"
                               >
                                 Delete
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmSecretName(null)}
-                                className="px-1.5 py-0.5 rounded-[2px] border border-[var(--cv-rule)]"
-                              >
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => setConfirmSecretName(null)}>
                                 Cancel
-                              </button>
+                              </Button>
                             </span>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmSecretName(n)}
-                              className="text-[12px] text-[var(--cv-loss)] hover:underline"
-                            >
+                            <Button variant="danger-quiet" size="sm" onClick={() => setConfirmSecretName(n)}>
                               Delete
-                            </button>
+                            </Button>
                           )}
                         </td>
                       </tr>
@@ -138,5 +125,5 @@ export const SettingsSecretsCard: React.FC<{
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
   );

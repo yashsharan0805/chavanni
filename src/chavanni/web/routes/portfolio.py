@@ -423,10 +423,12 @@ def get_meta(request: Request, conn: DbDep) -> MetaResponse:
     fys = [f"{y}-{(y + 1) % 100:02d}" for y in range(cur_yr, first_yr - 1, -1)]
     controller = request.app.state.data_mode
     from chavanni.core.alerts import alerts_status
+    from chavanni.core.extensions.plugins import plugins_version
     from chavanni.core.review_queue import queue_status
 
     pending_review_count, review_queue_version = queue_status(conn)
     active_alert_count, alerts_version = alerts_status(conn)
+    plugins_ver = plugins_version(conn)
     return MetaResponse(
         pans=pans,
         accounts=accounts,
@@ -440,6 +442,7 @@ def get_meta(request: Request, conn: DbDep) -> MetaResponse:
         review_queue_version=review_queue_version,
         active_alert_count=active_alert_count,
         alerts_version=alerts_version,
+        plugins_version=plugins_ver,
     )
 
 
@@ -464,7 +467,9 @@ def get_overview(
             bucket,
             period,
             today.isoformat(),
-            table_stamp(conn, ("app_settings", "dismissed_notes", "job_runs")),
+            table_stamp(
+                conn, ("app_settings", "dismissed_notes", "job_runs", "plugin_state", "plugin_cards")
+            ),
             tuple(sorted(cfg.staleness_days.items())),
         )
 
@@ -484,7 +489,16 @@ def get_overview(
         ),
         key_check=key_fn,
     )
-    return overview_response(data, ledger)
+    resp = overview_response(data, ledger)
+    if pan is None and bucket == "all":
+        from chavanni.core.extensions.plugins import load_overview_plugin_cards
+        from chavanni.web.schemas import OverviewPluginCardDto
+
+        resp.plugin_cards = [
+            OverviewPluginCardDto.model_validate(item)
+            for item in load_overview_plugin_cards(conn)
+        ]
+    return resp
 
 
 @router.get("/api/data-health", response_model=DataHealthResponse, tags=["portfolio"])
@@ -516,6 +530,7 @@ def get_data_health(
                     "candidate_instruments",
                     "mcp_tokens",
                     "connected_app_runs",
+                    "plugin_state",
                 ),
             ),
             backup_state_stamp(conn, cfg),

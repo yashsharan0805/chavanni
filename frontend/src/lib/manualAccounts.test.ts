@@ -64,11 +64,92 @@ describe("event types offered in the manual entry form", () => {
       "DIVIDEND",
       "VALUATION",
     ]);
+    expect(editEventTypesForKind("equity", "BUY")).toEqual([
+      "BUY",
+      "SELL",
+      "OPENING_LOT",
+      "DIVIDEND",
+      "TRANSFER_IN",
+      "TRANSFER_OUT",
+      "RSU_VEST",
+    ]);
+    expect(editEventTypesForKind("etf", "BUY")).toEqual([
+      "BUY",
+      "SELL",
+      "OPENING_LOT",
+      "DIVIDEND",
+      "TRANSFER_IN",
+      "TRANSFER_OUT",
+    ]);
+    expect(editEventTypesForKind("mutual_fund", "BUY")).toEqual([
+      "BUY",
+      "SELL",
+      "OPENING_LOT",
+      "DIVIDEND",
+      "TRANSFER_IN",
+      "TRANSFER_OUT",
+      "SWITCH_IN",
+      "SWITCH_IN_MERGER",
+      "SWITCH_OUT",
+      "REDEMPTION",
+      "DIVIDEND_REINVEST",
+      "SEGREGATION",
+    ]);
+    expect(editEventTypesForKind("sgb", "SGB_ISSUE")).toEqual([
+      "SGB_ISSUE",
+      "BUY",
+      "SELL",
+      "OPENING_LOT",
+      "INTEREST",
+      "TRANSFER_IN",
+      "TRANSFER_OUT",
+      "REDEMPTION",
+    ]);
+    expect(editEventTypesForKind("epf", "CONTRIBUTION")).toEqual([
+      "CONTRIBUTION",
+      "INTEREST",
+      "VALUATION",
+      "OPENING_LOT",
+      "WITHDRAWAL",
+    ]);
+    expect(editEventTypesForKind("ppf", "CONTRIBUTION")).toEqual([
+      "CONTRIBUTION",
+      "INTEREST",
+      "VALUATION",
+      "OPENING_LOT",
+      "WITHDRAWAL",
+    ]);
+    expect(editEventTypesForKind("fixed_deposit", "CONTRIBUTION")).toEqual([
+      "CONTRIBUTION",
+      "INTEREST",
+      "WITHDRAWAL",
+    ]);
+    // Fixed deposit keeps a legacy or summary row's currentType visible instead of dropping it.
+    expect(editEventTypesForKind("fixed_deposit", "VALUATION")).toEqual([
+      "CONTRIBUTION",
+      "INTEREST",
+      "WITHDRAWAL",
+      "VALUATION",
+    ]);
+    expect(editEventTypesForKind("custom", "BUY")).toEqual([
+      "BUY",
+      "SELL",
+      "OPENING_LOT",
+      "DIVIDEND",
+      "VALUATION",
+      "TRANSFER_IN",
+      "TRANSFER_OUT",
+    ]);
+    expect(editEventTypesForKind("nps", "BUY")).toEqual(["BUY"]);
+    // Existing NPS transfer rows still keep their own currentType via fallback.
+    expect(editEventTypesForKind("nps", "TRANSFER_OUT")).toEqual(["BUY", "TRANSFER_OUT"]);
     expect(editEventTypesForKind("equity", "BUY")).not.toContain("VALUATION");
     expect(editEventTypesForKind("epf", "VALUATION")).toContain("VALUATION");
     expect(editEventTypesForKind("equity", "OPENING_LOT", undefined, true)).toEqual(["OPENING_LOT"]);
     expect(editEventTypesForKind("epf", "BUY")).not.toContain("DIVIDEND");
-    expect(editEventTypesForKind("custom", "BUY")).not.toContain("TRANSFER_IN");
+    expect(editEventTypesForKind("epf", "BUY")).toContain("BUY");
+    expect(editEventTypesForKind("custom", "BUY")).toContain("TRANSFER_IN");
+    expect(editEventTypesForKind("custom", "BUY")).toContain("TRANSFER_OUT");
     expect(editEventTypesForKind("epf", "TRANSFER_OUT")).toContain("TRANSFER_OUT");
     expect(eventTypesForKind("equity")).toContain("TRANSFER_IN");
     expect(eventTypesForKind("equity")).toContain("TRANSFER_OUT");

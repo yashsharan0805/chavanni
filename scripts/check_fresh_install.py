@@ -13,23 +13,26 @@ import urllib.error
 import urllib.request
 
 
-def request(base: str, path: str, session: str, method: str = "GET") -> tuple[int, object]:
+def request(
+    base: str, path: str, session: str, method: str = "GET", body: object = None
+) -> tuple[int, object]:
     req = urllib.request.Request(
         f"{base}{path}",
         method=method,
-        data=b"" if method == "POST" else None,
+        data=json.dumps(body).encode() if body is not None else b"" if method == "POST" else None,
         headers={
             "Cookie": f"chavanni_session={session}",
             "Origin": base,
+            "Content-Type": "application/json",
         },
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as res:
-            body = res.read().decode("utf-8")
-            return res.status, json.loads(body) if body else None
+            text = res.read().decode("utf-8")
+            return res.status, json.loads(text) if text else None
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", "replace")
-        raise SystemExit(f"{method} {path} failed with HTTP {exc.code}: {body}") from exc
+        text = exc.read().decode("utf-8", "replace")
+        raise SystemExit(f"{method} {path} failed with HTTP {exc.code}: {text}") from exc
 
 
 def main() -> int:

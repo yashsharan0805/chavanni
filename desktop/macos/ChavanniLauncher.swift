@@ -203,7 +203,16 @@ final class ChavanniAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
                 .filter { $0.processIdentifier != myPID }
             if !others.isEmpty {
-                _ = runPythonSync(arguments: ["start", "--reopen-only"], timeoutSeconds: 15.0)
+                let res = runPythonSync(arguments: ["start", "--reopen-only"], timeoutSeconds: 15.0)
+                if res.exitCode != 0 {
+                    let errText = String(data: res.stderr, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    showCalmAlert(
+                        title: "Could not open Chavanni",
+                        message: errText.isEmpty ? "Could not open Chavanni in your browser." : errText,
+                        offerOpenLogs: false
+                    )
+                }
                 exit(0)
             }
         }

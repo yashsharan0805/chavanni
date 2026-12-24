@@ -1,23 +1,24 @@
 import React, { useMemo } from "react";
 import type { components } from "../../api/schema";
 import { InfoTip } from "../common/InfoTip";
+import { Card } from "../ui";
 
 type LookThroughResponse = components["schemas"]["LookThroughResponse"];
 
 function overlapCellStyle(pct: number, isSelf: boolean): string {
   if (isSelf) {
-    return "bg-[var(--cv-surface-sunken)] text-[var(--cv-ink-muted)]";
+    return "bg-surface-sunken text-ink-muted";
   }
   if (pct >= 40) {
-    return "font-semibold text-[var(--cv-loss)] bg-[var(--cv-loss-soft)]";
+    return "font-semibold text-loss bg-loss-soft";
   }
   if (pct >= 20) {
-    return "font-semibold text-[var(--cv-warning)] bg-[var(--cv-warning-soft)]";
+    return "font-semibold text-warning bg-warning-soft";
   }
   if (pct > 0) {
-    return "text-[var(--cv-accent)] bg-[var(--cv-accent-soft)]/50";
+    return "text-accent bg-accent-soft/50";
   }
-  return "text-[var(--cv-ink-muted)]";
+  return "text-ink-muted";
 }
 
 /** SEBI Feb-2026 Pairwise Overlap Matrix Heatmap. */
@@ -49,27 +50,27 @@ export const OverlapMatrix: React.FC<{ data: LookThroughResponse }> = ({ data })
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[15px] font-semibold flex items-center gap-1.5">
+        <h2 className="text-lg font-semibold flex items-center gap-1.5">
           <span>Mutual Fund Pairwise Overlap Matrix (SEBI Σ min(wA, wB))</span>
           <InfoTip term="SEBI_OVERLAP" />
         </h2>
-        <div className="flex items-center gap-2 text-[11px] text-[var(--cv-ink-muted)]">
+        <div className="flex items-center gap-2 text-xs text-ink-muted">
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--cv-accent-soft)] border border-[var(--cv-rule)]" />
+            <span className="w-2.5 h-2.5 rounded-swatch bg-accent-soft border border-rule" />
             &lt;20%
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--cv-warning-soft)] border border-[var(--cv-warning)]/40" />
+            <span className="w-2.5 h-2.5 rounded-swatch bg-warning-soft border border-warning/40" />
             20–39%
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-[2px] bg-[var(--cv-loss-soft)] border border-[var(--cv-loss)]/40" />
+            <span className="w-2.5 h-2.5 rounded-swatch bg-loss-soft border border-loss/40" />
             ≥40% high
           </span>
         </div>
       </div>
 
-      <div className="cv-card overflow-x-auto" tabIndex={0}>
+      <Card className="overflow-x-auto" tabIndex={0}>
         <table className="cv-ledger-table">
           <thead>
             <tr>
@@ -98,7 +99,7 @@ export const OverlapMatrix: React.FC<{ data: LookThroughResponse }> = ({ data })
                   return (
                     <td
                       key={sb.instrument_id}
-                      className={`num transition-colors ${overlapCellStyle(pctNum, isSelf)}`}
+                      className={`num motion-colors ${overlapCellStyle(pctNum, isSelf)}`}
                       title={
                         isSelf
                           ? `Disclosed equity holdings sum: ${cell?.pct || "0"}%`
@@ -108,7 +109,7 @@ export const OverlapMatrix: React.FC<{ data: LookThroughResponse }> = ({ data })
                       }
                     >
                       {isSelf ? (
-                        <span className="text-[11px]">Self ({cell?.pct ?? "100"}%)</span>
+                        <span className="text-xs">Self ({cell?.pct ?? "100"}%)</span>
                       ) : cell ? (
                         `${cell.pct}%`
                       ) : (
@@ -121,7 +122,7 @@ export const OverlapMatrix: React.FC<{ data: LookThroughResponse }> = ({ data })
             ))}
           </tbody>
         </table>
-      </div>
+      </Card>
     </section>
   );
 };

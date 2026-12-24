@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from chavanni.cli.start import start_mode_config
+from chavanni.core import install_kind
 from chavanni.core.config import Config
 from chavanni.core.db.backup import write_checked_backup
 from chavanni.core.db.connect import SCHEMA_VERSION, connect_rw, write_tx
@@ -219,7 +220,7 @@ def test_oversized_upload_returns_413_without_buffering(tmp_path: Path, monkeypa
             assert "too large" in res.json()["detail"].lower()
 
 
-def test_restore_safety_refusals(tmp_path: Path) -> None:
+def test_restore_safety_refusals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = _make_cfg(tmp_path)
     backup_path = cfg.backups_dir / "daily" / "chavanni-2026-01-01.db"
     backup_path.parent.mkdir(parents=True, exist_ok=True)
@@ -294,6 +295,26 @@ def test_restore_safety_refusals(tmp_path: Path) -> None:
                 )
                 assert r_ext.status_code == 409
                 assert "another chavanni process" in r_ext.json()["detail"].lower()
+                # The Compose setup always has a scheduler container, so give its command.
+                monkeypatch.setenv("CHAVANNI_IN_DOCKER", "1")
+                r_docker = client.post(
+                    "/api/backup/restore",
+                    json={"kind": "daily", "name": backup_path.name, "confirm": True},
+                    headers=headers,
+                )
+                assert r_docker.status_code == 409
+                assert "docker compose stop scheduler" in r_docker.json()["detail"]
+                # The desktop app has neither a separate scheduler nor a `chavanni` command.
+                monkeypatch.delenv("CHAVANNI_IN_DOCKER")
+                monkeypatch.setattr(install_kind, "SOURCE_ROOT", tmp_path)
+                r_app = client.post(
+                    "/api/backup/restore",
+                    json={"kind": "daily", "name": backup_path.name, "confirm": True},
+                    headers=headers,
+                )
+                assert r_app.status_code == 409
+                assert "AI app" in r_app.json()["detail"]
+                assert "`" not in r_app.json()["detail"]
             finally:
                 release_ev.set()
                 holder.join(timeout=5)

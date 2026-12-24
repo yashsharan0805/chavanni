@@ -71,7 +71,7 @@ def latest_nse_ca_ok(conn: sqlite3.Connection) -> tuple[date | None, str | None]
 def corporate_actions_sync_enabled(conn: sqlite3.Connection) -> bool:
     from chavanni.core.settings import get_app_settings
 
-    return get_app_settings(conn).get(SYNC_CORPORATE_ACTIONS_ENABLED_KEY, "false") == "true"
+    return get_app_settings(conn).get(SYNC_CORPORATE_ACTIONS_ENABLED_KEY, "true") == "true"
 
 
 def sync_corporate_actions_data(
@@ -83,8 +83,8 @@ def sync_corporate_actions_data(
 ) -> dict[str, Any]:
     """Run NSE PR + conditional BSE bhavcopy sync, then built-in proposer if enabled.
 
-    - Enforces opt-in consent (`sched_sync_corporate_actions_enabled == 'true'`) unless bypassed
-      explicitly in tests.
+    - Enforces `sched_sync_corporate_actions_enabled == 'true'` (on by default; respects explicit
+      `'false'` opt-out) unless bypassed explicitly in tests.
     - Keeps NSE and BSE outcomes independent: if BSE fails after NSE succeeds, NSE rows stay
       committed and the proposer still runs over NSE observations before raising a clear error so
       Data Health surfaces `feed_error`.
@@ -121,7 +121,14 @@ def sync_corporate_actions_data(
     from chavanni.core.settings import get_app_settings
 
     proposer_on = get_app_settings(conn).get(BUILTIN_CA_PROPOSER_ENABLED_KEY, "true") == "true"
-    if proposer_on and (nse_result is not None or (bse_result is not None and not bse_result.get("skipped"))):
+    has_cached_feed = (
+        conn.execute("SELECT 1 FROM corporate_action_feed LIMIT 1").fetchone() is not None
+    )
+    if proposer_on and (
+        nse_result is not None
+        or (bse_result is not None and not bse_result.get("skipped"))
+        or has_cached_feed
+    ):
         try:
             from chavanni.core.extensions.corporate_action_proposer import (
                 run_corporate_action_proposer,

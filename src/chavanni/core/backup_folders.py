@@ -10,20 +10,22 @@ of the other installation are left untouched.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import logging
 import os
 import re
-import shlex
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from chavanni.core.install_kind import restore_command
 from chavanni.core.installation import installation_id
-from chavanni.core.permissions import PRIVATE_DIR_MODE, PRIVATE_FILE_MODE
+from chavanni.core.permissions import PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, open_private_lock_file
 
 if TYPE_CHECKING:
     from chavanni.core.config import Config
@@ -32,10 +34,18 @@ log = logging.getLogger(__name__)
 
 MARKER_FILENAME = ".chavanni-backup-folder"
 MARKER_FORMAT = 1
+# Written while copies in the folder are encrypted. Versions without encryption do not know this
+# format and stop, instead of putting readable copies beside the encrypted ones.
+MARKER_FORMAT_ENCRYPTED = 2
 COPY_META_SUFFIX = ".chavanni-copy.json"
 COPY_META_FORMAT = 1
 SECOND_DAILY_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})(?:-\d+)?\.db$")
 SECOND_MONTHLY_RE = re.compile(r"^chavanni-(\d{4}-\d{2})(?:-\d+)?\.db$")
+# A statement still being saved in imports/ (`statement_files.store_statement`).
+STATEMENT_TEMP_RE = re.compile(r"^\.[0-9a-f]{12}-[a-z0-9_]{8}$")
+ENCRYPTED_COPY_EXTENSION = ".chavanni-backup"
+ENCRYPTED_DAILY_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})(?:-\d+)?\.chavanni-backup$")
+ENCRYPTED_MONTHLY_RE = re.compile(r"^chavanni-(\d{4}-\d{2})(?:-\d+)?\.chavanni-backup$")
 SECOND_DAILY_BASE_RE = re.compile(r"^chavanni-(\d{4}-\d{2}-\d{2})\.db$")
 SECOND_MONTHLY_BASE_RE = re.compile(r"^chavanni-(\d{4}-\d{2})\.db$")
 ALLOWED_BACKUP_KINDS = frozenset(
@@ -49,6 +59,25 @@ class SecondBackupError(RuntimeError):
 
 class SecondBackupConfirmRequired(SecondBackupError):
     """Saving this folder needs the user's explicit confirmation to mark/claim it."""
+
+
+class BackupBusyError(RuntimeError):
+    """A backup is running, so the files it reads or writes must not be changed now."""
+
+
+@contextmanager
+def no_backup_running(config: Config) -> Iterator[None]:
+    """Hold the backup job's own lock, so a running backup never sees a half-made change."""
+    config.ensure_dirs()
+    fh = open_private_lock_file(config.locks_dir / "backup.lock", "w")
+    try:
+        try:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise BackupBusyError("A backup is running. Try again when it has finished.") from exc
+        yield
+    finally:
+        fh.close()
 
 
 def marker_path(folder: Path) -> Path:
@@ -66,22 +95,34 @@ def read_marker(folder: Path) -> dict[str, Any] | None:
         return None
     if (
         not isinstance(data, dict)
-        or data.get("format") != MARKER_FORMAT
+        or data.get("format") not in (MARKER_FORMAT, MARKER_FORMAT_ENCRYPTED)
         or data.get("app") != "chavanni"
         or not isinstance(data.get("installation_id"), str)
     ):
         return None
+    if data["format"] == MARKER_FORMAT_ENCRYPTED and not isinstance(data.get("encryption_id"), str):
+        return None
     return data
 
 
-def write_marker(folder: Path, install_id: str) -> None:
-    """Write/refresh the folder marker; only called when the user saves and confirms the setting."""
-    payload = {
-        "format": MARKER_FORMAT,
+def marker_encryption_id(folder: Path) -> str | None:
+    """The id of the passphrase this folder's copies use, or None when they are not encrypted."""
+    info = read_marker(folder)
+    if info is None or info["format"] != MARKER_FORMAT_ENCRYPTED:
+        return None
+    return str(info["encryption_id"])
+
+
+def write_marker(folder: Path, install_id: str, *, encryption_id: str | None = None) -> None:
+    """Write/refresh the folder marker, saying whether copies in it are encrypted."""
+    payload: dict[str, object] = {
+        "format": MARKER_FORMAT if encryption_id is None else MARKER_FORMAT_ENCRYPTED,
         "app": "chavanni",
         "installation_id": install_id,
         "created_at": datetime.now(UTC).isoformat(),
     }
+    if encryption_id is not None:
+        payload["encryption_id"] = encryption_id
     target = marker_path(folder)
     tmp = folder / f".{MARKER_FILENAME}.{os.getpid()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE)
@@ -138,9 +179,13 @@ def _folder_on_same_drive(folder: Path, config: Config) -> bool:
 
 
 def configure_second_backup_folder(
-    config: Config, value: str, *, confirm: bool
+    config: Config, value: str, *, confirm: bool, encryption_id: str | None = None
 ) -> tuple[str, str | None]:
-    """Validate a setting save and mark the folder only when the user explicitly confirms it."""
+    """Validate a setting save and mark the folder only when the user explicitly confirms it.
+
+    `encryption_id` is the saved backup passphrase's id. A folder already marked as encrypted keeps
+    its own id: if that is not the saved passphrase's, its backups ask for the passphrase again.
+    """
     from pathlib import Path as _Path
 
     if config.sample_mode:
@@ -183,6 +228,7 @@ def configure_second_backup_folder(
     now_id = installation_id(config)
     marker = marker_path(path)
     info = read_marker(path)
+    keep_id = marker_encryption_id(path) or encryption_id
     try:
         if marker.exists() or marker.is_symlink():
             if info is None:
@@ -191,21 +237,23 @@ def configure_second_backup_folder(
                         f"{path} contains {MARKER_FILENAME}, but it is not a valid Chavanni marker. "
                         "Confirm to mark this folder for this installation."
                     )
-                write_marker(path, now_id)
+                write_marker(path, now_id, encryption_id=keep_id)
             elif info["installation_id"] != now_id:
                 if not confirm:
                     raise SecondBackupConfirmRequired(
                         f"{path} belongs to another Chavanni installation. Its copies will be kept. "
                         "Choose 'Use this folder for this installation' to mark it for this installation."
                     )
-                write_marker(path, now_id)
+                write_marker(path, now_id, encryption_id=keep_id)
+            elif keep_id != marker_encryption_id(path):
+                write_marker(path, now_id, encryption_id=keep_id)
         else:
             if not confirm:
                 raise SecondBackupConfirmRequired(
                     f"{path} has no Chavanni marker. Confirm to mark this folder for this installation "
                     f"(saving the setting again later also marks a new drive)."
                 )
-            write_marker(path, now_id)
+            write_marker(path, now_id, encryption_id=keep_id)
     except OSError as exc:
         raise SecondBackupError(
             f"Could not write the Chavanni marker file in {path}: {exc.strerror or exc}. "
@@ -256,7 +304,7 @@ def copy_meta_path(db_path: Path) -> Path:
     return db_path.with_name(db_path.name + COPY_META_SUFFIX)
 
 
-def _file_sha256(path: Path) -> str:
+def file_sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
         while chunk := fh.read(1 << 20):
@@ -265,22 +313,29 @@ def _file_sha256(path: Path) -> str:
 
 
 def write_second_copy_metadata(
-    db_path: Path, install_id: str, kind: str, date_label: str | None = None
+    db_path: Path,
+    install_id: str,
+    kind: str,
+    date_label: str | None = None,
+    *,
+    encryption_id: str | None = None,
 ) -> None:
     """Record that this installation wrote `db_path`, with its content hash."""
     if date_label is None:
         m = SECOND_DAILY_RE.match(db_path.name)
         date_label = m.group(1) if m else db_path.stem.removeprefix("chavanni-")
-    payload = {
+    payload: dict[str, object] = {
         "format": COPY_META_FORMAT,
         "installation_id": install_id,
         "kind": kind,
         "date": date_label,
         "name": db_path.name,
         "size": db_path.stat().st_size,
-        "sha256": _file_sha256(db_path),
+        "sha256": file_sha256(db_path),
         "written_at": datetime.now(UTC).isoformat(),
     }
+    if encryption_id is not None:
+        payload["encryption_id"] = encryption_id
     meta = copy_meta_path(db_path)
     tmp = meta.with_name(f".{meta.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE_MODE)
@@ -312,28 +367,39 @@ def read_second_copy_metadata(db_path: Path) -> dict[str, Any] | None:
     return data
 
 
-def is_own_second_copy(db_path: Path, install_id: str) -> bool:
+def looks_own(db_path: Path, install_id: str) -> bool:
+    """Whether metadata and size say this installation wrote the file, without reading it."""
     info = read_second_copy_metadata(db_path)
-    if info is None or info["installation_id"] != install_id:
-        return False
     try:
-        if info.get("size") != db_path.stat().st_size:
-            return False
-        return _file_sha256(db_path) == info["sha256"]
+        return (
+            info is not None
+            and info["installation_id"] == install_id
+            and info.get("size") == db_path.stat().st_size
+        )
     except OSError:
         return False
 
 
-def _choose_dest_path(subdir: Path, date_label: str, install_id: str) -> Path:
-    base = subdir / f"chavanni-{date_label}.db"
+def is_own_second_copy(db_path: Path, install_id: str) -> bool:
+    if not looks_own(db_path, install_id):
+        return False
+    info = read_second_copy_metadata(db_path)
+    try:
+        return info is not None and file_sha256(db_path) == info["sha256"]
+    except OSError:
+        return False
+
+
+def choose_copy_path(
+    subdir: Path, date_label: str, install_id: str, extension: str = ".db"
+) -> Path:
+    """Where to write a copy: never over a file this installation did not write."""
+    base = subdir / f"chavanni-{date_label}{extension}"
     if not base.exists() or is_own_second_copy(base, install_id):
-        if base.exists() and not is_own_second_copy(base, install_id):
-            pass  # fall through to alternate below
-        else:
-            return base
+        return base
     n = 2
     while True:
-        candidate = subdir / f"chavanni-{date_label}-{n}.db"
+        candidate = subdir / f"chavanni-{date_label}-{n}{extension}"
         if not candidate.exists():
             return candidate
         if is_own_second_copy(candidate, install_id):
@@ -355,7 +421,7 @@ def write_second_copy(
         raise SecondBackupError("Not available with sample data.")
     ensure_second_folder_ready(folder, config)
     subdir = ensure_second_subdir(folder, kind, config)
-    dest = _choose_dest_path(subdir, date_label, install_id)
+    dest = choose_copy_path(subdir, date_label, install_id)
     writer(conn, dest)
     write_second_copy_metadata(dest, install_id, kind, date_label)
     return dest
@@ -366,8 +432,17 @@ def prune_own_copies(
     pattern: re.Pattern[str],
     keep: int,
     install_id: str,
+    *,
+    check_kept: bool = True,
 ) -> list[Path]:
-    """Remove old copies only when this app wrote them (matching metadata and content hash)."""
+    """Remove old copies only when this app wrote them (matching metadata and content hash).
+
+    A damaged copy does not count towards `keep`. With `check_kept=False` only the copies about to
+    be removed are read in full, so a cloud drive does not have to download the others every night.
+    Then a copy damaged without a change in size still counts, which can cost older copies but
+    never the one just written.
+    """
+    counts = is_own_second_copy if check_kept else looks_own
     removed: list[Path] = []
     try:
         candidates = sorted(
@@ -377,7 +452,7 @@ def prune_own_copies(
                 if p.is_file()
                 and not p.is_symlink()
                 and pattern.match(p.name)
-                and is_own_second_copy(p, install_id)
+                and counts(p, install_id)
             ),
             key=lambda p: p.name,
             reverse=True,
@@ -385,6 +460,8 @@ def prune_own_copies(
     except OSError:
         return removed
     for old in candidates[keep:]:
+        if not check_kept and not is_own_second_copy(old, install_id):
+            continue
         try:
             old.unlink()
             copy_meta_path(old).unlink(missing_ok=True)
@@ -429,7 +506,7 @@ def list_backup_files(config: Config) -> list[dict[str, object]]:
                 or datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat(),
                 "path": str(path),
                 "restore_command": (
-                    f"uv run chavanni restore {shlex.quote(str(restore_path))}"
+                    restore_command(restore_path)
                     if verified and restore_path is not None
                     else None
                 ),

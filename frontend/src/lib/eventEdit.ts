@@ -9,6 +9,8 @@
  * accept those grouped values too.
  */
 
+import { manualFieldPlan } from "./manualEntry.ts";
+
 /** PATCH /api/events/{id}. Fields left out keep their current value. */
 export interface EventEditPayload {
   event_type?: string;
@@ -211,6 +213,32 @@ export function changedEventFields(
 }
 
 /**
+ * Changed fields for PATCH /api/events/{id}, omitting fields hidden by the shared per-kind/event
+ * field plan so amount-only and custom-valuation edits never submit stale price/quantity/fee edits.
+ */
+export function editEventChanges(
+  original: EventFormValues,
+  draft: EventFormValues,
+  instrumentKind?: string | null
+): Partial<EventFormValues> {
+  const out = changedEventFields(original, draft);
+  const evType = (draft.event_type || original.event_type).trim().toUpperCase();
+  const kind = (instrumentKind ?? "").trim().toLowerCase();
+  const plan = manualFieldPlan(kind, evType);
+  if (!plan.showQuantity) delete out.quantity;
+  if (!plan.showPrice) delete out.price;
+  if (plan.mode !== "units") delete out.fees;
+  if (!(kind === "epf" && evType === "CONTRIBUTION")) {
+    delete out.employee_amount;
+    delete out.employer_amount;
+  }
+  if (!(kind === "epf" && evType === "OPENING_LOT")) {
+    delete out.taxable_corpus;
+  }
+  return out;
+}
+
+/**
  * Strip a leading rupee sign and valid digit grouping ("1,20,000.50", "120,000.50") into the
  * plain decimal the API takes. Anything else is returned unchanged so the API's error message is
  * shown exactly as an API client would get it.
@@ -350,7 +378,7 @@ export function eventEditHint(
   draft: EventFormValues,
   instrumentKind?: string | null
 ): string | null {
-  const changed = changedEventFields(original, draft);
+  const changed = editEventChanges(original, draft, instrumentKind);
   if (Object.keys(changed).length === 0) return null;
   // Same order as the API parses numeric fields: quantity, amount, fees, price.
   for (const field of ["quantity", "amount", "fees", "price"] as const) {
@@ -359,13 +387,25 @@ export function eventEditHint(
     const checked = checkPlainDecimal(text, field);
     if (!checked.ok) return checked.error;
   }
-  if (instrumentKind === "fixed_deposit" || instrumentKind === "savings_account") {
+  const evType = (draft.event_type || original.event_type).trim().toUpperCase();
+  const typeChanged = evType !== original.event_type.trim().toUpperCase();
+  const kind = (instrumentKind ?? "").trim().toLowerCase();
+  const plan = manualFieldPlan(kind, evType);
+  if (kind === "fixed_deposit" || kind === "savings_account") {
     return isPositive(toDec(changed.amount ?? original.amount))
       ? null
       : `Enter a ${instrumentKind === "fixed_deposit" ? "fixed-deposit" : "savings-account"} amount greater than zero.`;
   }
-  const evType = (draft.event_type || original.event_type).trim().toUpperCase();
-  const typeChanged = evType !== original.event_type.trim().toUpperCase();
+  if (plan.mode === "amount") {
+    return null;
+  }
+  if (plan.mode === "custom_valuation") {
+    const qty = toDec(changed.quantity ?? original.quantity);
+    if (!isPositive(qty)) {
+      return "Enter the number of units this stated value is for. A custom asset is counted in units; for a one-off asset such as a plot, enter 1.";
+    }
+    return null;
+  }
   const isBuySell = evType === "BUY" || evType === "SELL";
   const isCashValue = PRICED_CASH_VALUE_TYPES.has(evType);
   const changedQty = changed.quantity !== undefined;
@@ -431,8 +471,11 @@ export function eventEditSavedMessage(
   original: EventFormValues,
   draft: EventFormValues,
   eventId: number,
-  instrumentName: string
+  instrumentName: string,
+  instrumentKind?: string | null
 ): string {
-  if (Object.keys(changedEventFields(original, draft)).length === 0) return "No changes";
+  if (Object.keys(editEventChanges(original, draft, instrumentKind)).length === 0) {
+    return "No changes";
+  }
   return `Updated transaction #${eventId} (${instrumentName}).`;
 }

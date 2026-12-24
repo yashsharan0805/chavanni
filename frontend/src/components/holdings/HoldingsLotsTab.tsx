@@ -6,6 +6,7 @@ import { LedgerTable } from "../common/LedgerTable";
 import { QualityBadge } from "../common/QualityBadge";
 import { Money } from "../money/Money";
 import { accountNameWithOwner } from "../../lib/pan";
+import { Badge } from "../ui";
 
 type LotDto = components["schemas"]["LotDto"];
 
@@ -23,9 +24,9 @@ export const HoldingsLotsTab: React.FC<{
         cell: ({ row }) =>
           row.original.acq_date ?? (
             <span>
-              <span className="text-[var(--cv-ink-muted)]">Unknown</span>
+              <span className="text-ink-muted">Unknown</span>
               {row.original.recorded_on && (
-                <span className="block text-[10.5px] text-[var(--cv-ink-muted)]">
+                <span className="block text-xs text-ink-muted">
                   held by {row.original.recorded_on}
                 </span>
               )}
@@ -65,7 +66,7 @@ export const HoldingsLotsTab: React.FC<{
         header: "Cost basis",
         cell: ({ row }) =>
           row.original.remaining_cost === null ? (
-            <span className="text-[var(--cv-ink-muted)]">—</span>
+            <span className="text-ink-muted">—</span>
           ) : (
             <Money value={row.original.remaining_cost} privacy={privacy} />
           ),
@@ -83,21 +84,15 @@ export const HoldingsLotsTab: React.FC<{
         cell: ({ row }) =>
           row.original.term_status === null ? (
             <span
-              className="text-[11px] text-[var(--cv-ink-muted)]"
+              className="text-xs text-ink-muted"
               title={row.original.rule_note ? "Needs a price and a known cost" : "Needs the purchase date"}
             >
               Unknown
             </span>
           ) : (
-            <span
-              className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[2px] border whitespace-nowrap ${
-                row.original.term_status === "LTCG"
-                  ? "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]"
-                  : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]"
-              }`}
-            >
+            <Badge tone={row.original.term_status === "LTCG" ? "gain" : "neutral"}>
               {row.original.term_status} · {row.original.holding_days}d
-            </span>
+            </Badge>
           ),
       },
     ],

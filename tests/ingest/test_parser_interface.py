@@ -19,6 +19,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
     [
         ("cdsl_dpc9_multicolumn.dpc9", "cdsl_dpc9"),
         ("cdsl_udiff_sot_soh.csv", "cdsl_csv"),
+        ("cdsl_udiff_iso_sot.csv", "cdsl_csv"),
+        ("cdsl_udiff_iso_soh.csv", "cdsl_csv"),
         ("chavanni_universal.csv", "chavanni_csv"),
         ("zerodha_tradebook_sample.csv", "zerodha"),
         ("zerodha_tradebook_overlapping.csv", "zerodha"),

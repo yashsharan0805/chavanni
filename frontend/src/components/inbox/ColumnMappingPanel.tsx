@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson } from "../../lib/api";
 import type { ColumnMappingPlan } from "../../lib/inbox";
+import { Button, Callout, Checkbox, Field, Input, Select } from "../ui";
 
 interface InstrumentChoice {
   isin?: string | null;
@@ -268,34 +269,35 @@ export const ColumnMappingPanel: React.FC<{
 
   if (!plan && loading) {
     return (
-      <div className="mt-3 p-3 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[12px] text-[var(--cv-ink-muted)]">
+      <Callout className="mt-3">
         {slow
           ? "Still reading the columns, or waiting for another file to finish…"
           : "Reading the columns…"}
-      </div>
+      </Callout>
     );
   }
   if (!plan || !draft) {
     return (
-      <div className="mt-3 p-3 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-2">
-        <div role="alert">{error ?? "Could not read the columns of this file."}</div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => queuePlan(sheetRef.current, draftRef.current, { keepSheet: true })}
-            className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-          >
-            Try again
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)]"
-          >
-            Close
-          </button>
-        </div>
-      </div>
+      <Callout
+        tone="error"
+        className="mt-3"
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => queuePlan(sheetRef.current, draftRef.current, { keepSheet: true })}
+            >
+              Try again
+            </Button>
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        }
+      >
+        {error ?? "Could not read the columns of this file."}
+      </Callout>
     );
   }
 
@@ -390,79 +392,60 @@ export const ColumnMappingPanel: React.FC<{
       ref={sectionRef}
       tabIndex={-1}
       aria-label="Match the columns yourself"
-      className="mt-3 p-3.5 sm:p-4 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] space-y-5"
+      className="mt-3 p-3.5 sm:p-4 rounded-box border border-rule-strong bg-surface space-y-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="text-[14px] font-semibold">Match the columns yourself</h3>
-          <p className="text-[12px] text-[var(--cv-ink-muted)]">
+          <h3 className="text-md font-semibold">Match the columns yourself</h3>
+          <p className="text-sm text-ink-muted">
             {fileName}. Nothing is written to the ledger until you review the normal preview.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]"
-        >
+        <Button variant="ghost" size="sm" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
 
       <fieldset className="border-0 p-0 m-0 min-w-0 space-y-5">
       {plan.sheets.length > 1 && (
-        <label className="block max-w-[420px]">
-          <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-            Which sheet should I read?
-          </span>
-          <select
-                        aria-label="Which sheet should I read?"
+        <Field label="Which sheet should I read?" className="max-w-md">
+          <Select
+            label="Which sheet should I read?"
             value={sheet}
-            onChange={(e) => {
-              const next = e.target.value;
+            onValueChange={(next) => {
               setSheet(next);
               sheetRef.current = next;
               queuePlan(next, null);
             }}
-            className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[13px]"
-          >
-            <option value="">Choose a sheet…</option>
-            {plan.sheets.map((s) => (
-              <option key={s.name} value={s.name}>
-                {s.name}
-                {s.hidden ? " (hidden)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={[
+              { value: "", label: "Choose a sheet…" },
+              ...plan.sheets.map((s) => ({
+                value: s.name,
+                label: `${s.name}${s.hidden ? " (hidden)" : ""}`,
+              })),
+            ]}
+          />
+        </Field>
       )}
 
       {plan.hidden_sheet_notice && (
-        <div
-          role="note"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
-        >
-          {plan.hidden_sheet_notice}
+        <div role="note">
+          <Callout tone="warning">{plan.hidden_sheet_notice}</Callout>
         </div>
       )}
       {plan.formula_notice && (
-        <div
-          role="note"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
-        >
-          {plan.formula_notice}
+        <div role="note">
+          <Callout tone="warning">{plan.formula_notice}</Callout>
         </div>
       )}
       {plan.nps_notice && (
-        <div
-          role="note"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)]"
-        >
-          {plan.nps_notice}
+        <div role="note">
+          <Callout tone="warning">{plan.nps_notice}</Callout>
         </div>
       )}
 
       {plan.columns.length === 0 ? (
-        <div className="text-[12px] text-[var(--cv-ink-muted)]">
+        <div className="text-sm text-ink-muted">
           {plan.sheet_question
             ? "Choose which sheet to read to see its columns."
             : "No column headings were found."}
@@ -470,46 +453,39 @@ export const ColumnMappingPanel: React.FC<{
       ) : (
         <>
           <div className="space-y-2.5">
-            <h4 className="text-[13px] font-semibold">Columns</h4>
+            <h4 className="text-base font-semibold">Columns</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {plan.columns.map((c) => (
-                <label
+                <div
                   key={c.index}
-                  className="block p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
+                  className="block p-2.5 rounded-box border border-rule bg-surface-raised"
                 >
-                  <span className="block text-[12px] font-semibold break-words">
+                  <span className="block text-sm font-semibold break-words">
                     {c.name}
                   </span>
-                  <span className="block text-[11px] text-[var(--cv-ink-muted)] mt-0.5">
+                  <span className="block text-xs text-ink-muted mt-0.5">
                     What this column means
                   </span>
-                  <select
-                                        aria-label={`Meaning for ${c.name}`}
+                  <Select
+                    label={`Meaning for ${c.name}`}
+                    size="sm"
                     value={draft.fields[c.index] ?? "ignore"}
-                    onChange={(e) => setField(c.index, e.target.value)}
-                    className="mt-2 w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-                  >
-                    {FIELD_OPTIONS.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onValueChange={(value) => setField(c.index, value)}
+                    className="mt-2"
+                    options={FIELD_OPTIONS.map(([value, label]) => ({ value, label }))}
+                  />
+                </div>
               ))}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block">
-              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                What kind of holdings are in this file?
-              </span>
-              <select
-                                aria-label="What kind of holdings are in this file?"
+            <Field label="What kind of holdings are in this file?">
+              <Select
+                label="What kind of holdings are in this file?"
                 value={draft.kind ?? ""}
-                onChange={(e) => {
-                  const next = e.target.value || null;
+                onValueChange={(value) => {
+                  const next = value || null;
                   const current = draftRef.current ?? draft;
                   const instruments: Record<string, InstrumentChoice> = {};
                   for (const [key, value] of Object.entries(current.instruments)) {
@@ -517,174 +493,158 @@ export const ColumnMappingPanel: React.FC<{
                   }
                   refresh({ ...current, kind: next, instruments });
                 }}
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
-              >
-                <option value="">Choose…</option>
-                <option value="shares_etf">Shares or ETFs</option>
-                <option value="mutual_fund">Mutual funds</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                Account name
-              </span>
-              <input
-                                type="text"
+                options={[
+                  { value: "", label: "Choose…" },
+                  { value: "shares_etf", label: "Shares or ETFs" },
+                  { value: "mutual_fund", label: "Mutual funds" },
+                ]}
+              />
+            </Field>
+            <Field label="Account name">
+              <Input
+                type="text"
                 aria-label="Account name"
                 value={draft.account_name}
                 onChange={(e) =>
                   refresh({ ...(draftRef.current ?? draft), account_name: e.target.value }, 350)
                 }
                 placeholder="For example Groww, or my folio"
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
               />
-            </label>
+            </Field>
           </div>
 
           {amountQuestion.needed && (
-            <label className="block max-w-[460px]">
-              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                The amount is:
-              </span>
-              <select
-                                aria-label="The amount is"
+            <Field label="The amount is:" className="max-w-md">
+              <Select
+                label="The amount is"
                 value={draft.amount_basis ?? ""}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   refresh({
                     ...(draftRef.current ?? draft),
-                    amount_basis: e.target.value || null,
+                    amount_basis: value || null,
                   })
                 }
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
-              >
-                <option value="">Choose…</option>
-                <option value="before_charges">Before charges</option>
-                <option value="after_charges">After charges</option>
-              </select>
+                options={[
+                  { value: "", label: "Choose…" },
+                  { value: "before_charges", label: "Before charges" },
+                  { value: "after_charges", label: "After charges" },
+                ]}
+              />
               {amountQuestion.reason && (
-                <span className="block mt-1 text-[11px] text-[var(--cv-warning)]">
+                <span className="block text-xs text-warning">
                   {amountQuestion.reason}
                 </span>
               )}
-            </label>
+            </Field>
           )}
 
           {creditQuestion.needed && (
-            <label className="flex items-start gap-2 text-[12px]">
-              <input
-                                type="checkbox"
-                aria-label="Negative charges are credits"
-                checked={draft.charges_are_credits}
-                onChange={(e) =>
-                  refresh({
-                    ...(draftRef.current ?? draft),
-                    charges_are_credits: e.target.checked,
-                  })
-                }
-                className="mt-0.5"
-              />
-              <span>
-                Negative charges are credits
-                {creditQuestion.reason ? (
-                  <span className="block text-[11px] text-[var(--cv-warning)]">
-                    {creditQuestion.reason}
-                  </span>
-                ) : null}
-              </span>
-            </label>
+            <Checkbox
+              aria-label="Negative charges are credits"
+              checked={draft.charges_are_credits}
+              onCheckedChange={(checked) =>
+                refresh({
+                  ...(draftRef.current ?? draft),
+                  charges_are_credits: checked,
+                })
+              }
+              label="Negative charges are credits"
+              description={
+                creditQuestion.reason ? (
+                  <span className="text-warning">{creditQuestion.reason}</span>
+                ) : undefined
+              }
+            />
           )}
 
           {(dateQuestion.needed || dateQuestion.value) && (
-            <label className="block max-w-[460px]">
-              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                How are dates written in this file?
-              </span>
-              <select
-                                aria-label="Date order"
+            <Field label="How are dates written in this file?" className="max-w-md">
+              <Select
+                label="Date order"
                 value={draft.date_order ?? ""}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   refresh({
                     ...(draftRef.current ?? draft),
-                    date_order: e.target.value || null,
+                    date_order: value || null,
                   })
                 }
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
-              >
-                <option value="">Choose the date order…</option>
-                <option value="dmy">Day / Month / Year (10/04/2026 is 10 Apr 2026)</option>
-                <option value="mdy">Month / Day / Year (04/10/2026 is 10 Apr 2026)</option>
-              </select>
+                options={[
+                  { value: "", label: "Choose the date order…" },
+                  { value: "dmy", label: "Day / Month / Year (10/04/2026 is 10 Apr 2026)" },
+                  { value: "mdy", label: "Month / Day / Year (04/10/2026 is 10 Apr 2026)" },
+                ]}
+              />
               {dateQuestion.reason && (
-                <span className="block mt-1 text-[11px] text-[var(--cv-warning)]">
+                <span className="block text-xs text-warning">
                   {dateQuestion.reason}
                 </span>
               )}
-            </label>
+            </Field>
           )}
 
           {typeQuestion.needed && (
-            <label className="block max-w-[460px]">
-              <span className="text-[12px] font-semibold text-[var(--cv-ink-muted)]">
-                How do we tell a buy from a sell?
-              </span>
-              <select
-                                aria-label="How do we tell a buy from a sell?"
+            <Field label="How do we tell a buy from a sell?" className="max-w-md">
+              <Select
+                label="How do we tell a buy from a sell?"
                 value={draft.type_source ?? ""}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   refresh({
                     ...(draftRef.current ?? draft),
-                    type_source: e.target.value || null,
+                    type_source: value || null,
                   })
                 }
-                className="mt-2 w-full px-2.5 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px]"
-              >
-                <option value="">Choose…</option>
-                <option value="quantity_sign">
-                  The sign of the Quantity column (a negative quantity is a sell)
-                </option>
-                <option value="buy_sell_columns">
-                  Separate Buy and Sell quantity columns
-                </option>
-                <option value="all_purchases">All rows are purchases</option>
-              </select>
-            </label>
+                options={[
+                  { value: "", label: "Choose…" },
+                  {
+                    value: "quantity_sign",
+                    label: "The sign of the Quantity column (a negative quantity is a sell)",
+                  },
+                  { value: "buy_sell_columns", label: "Separate Buy and Sell quantity columns" },
+                  { value: "all_purchases", label: "All rows are purchases" },
+                ]}
+              />
+            </Field>
           )}
 
           {plan.questions.words.length > 0 && (
             <div className="space-y-2.5">
-              <h4 className="text-[13px] font-semibold">Words in the type column</h4>
+              <h4 className="text-base font-semibold">Words in the type column</h4>
               <div className="space-y-2.5">
                 {plan.questions.words.map((w) => (
                   <div
                     key={w.word}
-                    className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-1.5"
+                    className="p-2.5 rounded-box border border-rule bg-surface-raised space-y-1.5"
                   >
-                    <label className="block">
-                      <span className="block text-[12px] font-semibold">
-                        What does “{w.word}” mean? ({w.count} row
-                        {w.count === 1 ? "" : "s"})
-                      </span>
-                      <select
-                                                aria-label={`Meaning of ${w.word}`}
+                    <Field
+                      label={
+                        <>
+                          What does “{w.word}” mean? ({w.count} row
+                          {w.count === 1 ? "" : "s"})
+                        </>
+                      }
+                    >
+                      <Select
+                        label={`Meaning of ${w.word}`}
+                        size="sm"
                         value={draft.words[w.word] ?? ""}
-                        onChange={(e) => {
-                          const value = e.target.value;
+                        onValueChange={(value) => {
                           const current = draftRef.current ?? draft;
                           const words = { ...current.words };
                           if (value) words[w.word] = value;
                           else delete words[w.word];
                           refresh({ ...current, words });
                         }}
-                        className="block mt-2 w-full max-w-[420px] px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-                      >
-                        {!w.restricted && <option value="">Choose a meaning…</option>}
-                        {w.allowed.includes("buy") && <option value="buy">Buy</option>}
-                        {w.allowed.includes("sell") && <option value="sell">Sell</option>}
-                        <option value="leave_out">Leave these rows out</option>
-                      </select>
-                    </label>
+                        className="max-w-md"
+                        options={[
+                          ...(!w.restricted ? [{ value: "", label: "Choose a meaning…" }] : []),
+                          ...(w.allowed.includes("buy") ? [{ value: "buy", label: "Buy" }] : []),
+                          ...(w.allowed.includes("sell") ? [{ value: "sell", label: "Sell" }] : []),
+                          { value: "leave_out", label: "Leave these rows out" },
+                        ]}
+                      />
+                    </Field>
                     {w.restricted && (
-                      <div className="text-[11px] text-[var(--cv-ink-muted)]">{w.note}</div>
+                      <div className="text-xs text-ink-muted">{w.note}</div>
                     )}
                   </div>
                 ))}
@@ -694,32 +654,36 @@ export const ColumnMappingPanel: React.FC<{
 
           {statusColumns.length > 0 && (
             <div className="space-y-2.5">
-              <h4 className="text-[13px] font-semibold">Order status columns</h4>
+              <h4 className="text-base font-semibold">Order status columns</h4>
               {statusColumns.map((col) => (
                 <div
                   key={col.column_index}
-                  className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-2.5"
+                  className="p-2.5 rounded-box border border-rule bg-surface-raised space-y-2.5"
                 >
-                  <div className="text-[12px] font-semibold">{col.column}</div>
+                  <div className="text-sm font-semibold">{col.column}</div>
                   {col.words.map((w) => (
-                    <label key={w.word} className="block">
-                      <span className="block text-[12px]">
-                        What does “{w.word}” mean in {col.column}? ({w.count} row
-                        {w.count === 1 ? "" : "s"})
-                      </span>
-                      <select
-                                                aria-label={`Meaning of status ${w.word} in ${col.column}`}
+                    <Field
+                      key={w.word}
+                      label={
+                        <>
+                          What does “{w.word}” mean in {col.column}? ({w.count} row
+                          {w.count === 1 ? "" : "s"})
+                        </>
+                      }
+                    >
+                      <Select
+                        label={`Meaning of status ${w.word} in ${col.column}`}
+                        size="sm"
                         value={draft.status_words[col.column]?.[w.word] ?? ""}
-                        onChange={(e) =>
-                          setStatusMeaning(col.column, w.word, e.target.value)
-                        }
-                        className="block mt-2 w-full max-w-[420px] px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-                      >
-                        <option value="">Choose a meaning…</option>
-                        <option value="use">Use these rows</option>
-                        <option value="leave_out">Leave these rows out</option>
-                      </select>
-                    </label>
+                        onValueChange={(value) => setStatusMeaning(col.column, w.word, value)}
+                        className="max-w-md"
+                        options={[
+                          { value: "", label: "Choose a meaning…" },
+                          { value: "use", label: "Use these rows" },
+                          { value: "leave_out", label: "Leave these rows out" },
+                        ]}
+                      />
+                    </Field>
                   ))}
                 </div>
               ))}
@@ -728,7 +692,7 @@ export const ColumnMappingPanel: React.FC<{
 
           {plan.questions.instruments.length > 0 && (
             <div className="space-y-2.5">
-              <h4 className="text-[13px] font-semibold">Instruments</h4>
+              <h4 className="text-base font-semibold">Instruments</h4>
               <div className="space-y-2.5">
                 {plan.questions.instruments.map((q) => {
                   const current = draft.instruments[q.key];
@@ -753,22 +717,19 @@ export const ColumnMappingPanel: React.FC<{
                   return (
                     <div
                       key={q.key}
-                      className="p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] space-y-2.5"
+                      className="p-2.5 rounded-box border border-rule bg-surface-raised space-y-2.5"
                     >
-                      <div className="text-[12px] font-semibold">
+                      <div className="text-sm font-semibold">
                         Which instrument is “{q.label}”? ({q.count} row
                         {q.count === 1 ? "" : "s"})
                       </div>
                       {q.candidates.length > 0 && (
-                        <label className="block">
-                          <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                            Closest matches in your catalogue
-                          </span>
-                          <select
-                                                        aria-label={`Instrument for ${q.label}`}
+                        <Field label="Closest matches in your catalogue">
+                          <Select
+                            label={`Instrument for ${q.label}`}
+                            size="sm"
                             value={selectedValue}
-                            onChange={(e) => {
-                              const value = e.target.value;
+                            onValueChange={(value) => {
                               const currentDraft = draftRef.current ?? draft;
                               const instruments = { ...currentDraft.instruments };
                               if (!value) {
@@ -806,37 +767,38 @@ export const ColumnMappingPanel: React.FC<{
                               }
                               refresh({ ...currentDraft, instruments });
                             }}
-                            className="block mt-2 w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px]"
-                          >
-                            <option value="">Choose an instrument…</option>
-                            {q.candidates.map((c) => (
-                              <option key={`${c.isin ?? c.name}`} value={candidateValue(c)}>
-                                {c.name}
-                                {c.ticker ? ` (${c.ticker})` : ""}
-                                {c.isin ? ` · ${c.isin}` : ""}
-                              </option>
-                            ))}
-                            <option value="__new__">Enter an ISIN instead…</option>
-                          </select>
-                        </label>
+                            options={[
+                              { value: "", label: "Choose an instrument…" },
+                              ...q.candidates.map((c) => ({
+                                value: candidateValue(c),
+                                label: `${c.name}${c.ticker ? ` (${c.ticker})` : ""}${c.isin ? ` · ${c.isin}` : ""}`,
+                              })),
+                              { value: "__new__", label: "Enter an ISIN instead…" },
+                            ]}
+                          />
+                        </Field>
                       )}
-                      <label className="block">
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                          {q.candidates.length > 0
+                      <Field
+                        label={
+                          q.candidates.length > 0
                             ? "Or enter its ISIN"
-                            : "Enter its ISIN (a new instrument is saved with that ISIN)"}
-                        </span>
-                        <input
-                                                    type="text"
-                          aria-label={`ISIN for ${q.label}`}
-                          value={chosenIsin}
-                          onChange={(e) =>
-                            setInstrumentIsin(q.key, q.label, q.source, e.target.value)
-                          }
-                          placeholder="For example INF123A01010"
-                          className="block mt-2 w-full max-w-[260px] px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] font-mono-code text-[12px]"
-                        />
-                      </label>
+                            : "Enter its ISIN (a new instrument is saved with that ISIN)"
+                        }
+                      >
+                        <div className="max-w-64">
+                          <Input
+                            type="text"
+                            size="sm"
+                            mono
+                            aria-label={`ISIN for ${q.label}`}
+                            value={chosenIsin}
+                            onChange={(e) =>
+                              setInstrumentIsin(q.key, q.label, q.source, e.target.value)
+                            }
+                            placeholder="For example INF123A01010"
+                          />
+                        </div>
+                      </Field>
                     </div>
                   );
                 })}
@@ -847,8 +809,8 @@ export const ColumnMappingPanel: React.FC<{
       )}
 
       {plan.left_out.length > 0 && (
-        <div className="text-[12px] text-[var(--cv-ink-muted)]">
-          <span className="font-semibold text-[var(--cv-ink)]">Left out: </span>
+        <div className="text-sm text-ink-muted">
+          <span className="font-semibold text-ink">Left out: </span>
           {plan.left_out
             .map(
               (r) => `${r.reason} (${r.count} row${r.count === 1 ? "" : "s"})`
@@ -860,12 +822,12 @@ export const ColumnMappingPanel: React.FC<{
 
       {plan.sample_rows.length > 0 && (
         <div className="space-y-1.5">
-          <h4 className="text-[13px] font-semibold">First rows as Chavanni reads them</h4>
+          <h4 className="text-base font-semibold">First rows as Chavanni reads them</h4>
           <div
             tabIndex={0}
             role="region"
             aria-label="First rows as Chavanni reads them (scrollable table)"
-            className="border border-[var(--cv-rule)] rounded-[2px] overflow-x-auto"
+            className="border border-rule rounded-box overflow-x-auto"
           >
             <table className="cv-ledger-table">
               <thead>
@@ -898,85 +860,82 @@ export const ColumnMappingPanel: React.FC<{
       )}
 
       {plan.errors.length > 0 && (
-        <div
-          role="alert"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-1"
+        <Callout
+          tone="error"
+          title={
+            <>
+              Fix these before importing ({plan.error_count} error
+              {plan.error_count === 1 ? "" : "s"})
+            </>
+          }
         >
-          <div className="font-semibold">
-            Fix these before importing ({plan.error_count} error
-            {plan.error_count === 1 ? "" : "s"})
-          </div>
-          <ul className="list-disc pl-5 space-y-0.5">
+          <ul className="list-disc pl-5 space-y-0.5 text-sm">
             {plan.errors.map((e, idx) => (
               <li key={idx}>{e}</li>
             ))}
           </ul>
           {plan.error_count > plan.errors.length && (
-            <div>and {plan.error_count - plan.errors.length} more errors.</div>
+            <div className="text-sm">and {plan.error_count - plan.errors.length} more errors.</div>
           )}
-        </div>
+        </Callout>
       )}
 
       {!stalePlan && plan.missing.length > 0 && (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-warning)] bg-[var(--cv-warning-soft)] text-[12px] text-[var(--cv-warning)] space-y-1"
-        >
-          <div className="font-semibold">Still needed</div>
-          <ul className="list-disc pl-5 space-y-0.5">
-            {plan.missing.map((m, idx) => (
-              <li key={idx}>{m}</li>
-            ))}
-          </ul>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          <Callout tone="warning" title="Still needed">
+            <ul className="list-disc pl-5 space-y-0.5 text-sm">
+              {plan.missing.map((m, idx) => (
+                <li key={idx}>{m}</li>
+              ))}
+            </ul>
+          </Callout>
         </div>
       )}
 
       {error && (
-        <div
-          ref={errorRef}
-          tabIndex={-1}
-          role="alert"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[12px] text-[var(--cv-error)] space-y-2"
-        >
-          <div>{error}</div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => queuePlan(sheetRef.current, draftRef.current, { keepSheet: true })}
-            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[var(--cv-ink)] disabled:opacity-50"
+        <div ref={errorRef} tabIndex={-1} className="outline-none">
+          <Callout
+            tone="error"
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={loading}
+                onClick={() => queuePlan(sheetRef.current, draftRef.current, { keepSheet: true })}
+              >
+                Try again
+              </Button>
+            }
           >
-            Try again
-          </button>
+            {error}
+          </Callout>
         </div>
       )}
 
       {plan.saved_mapping && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[12px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-box border border-rule bg-surface-raised text-sm">
           <span>Saved mapping for these columns is filled in. Change anything you need.</span>
-          <button
-            type="button"
+          <Button
+            variant="danger-quiet"
+            size="sm"
             disabled={busy || loading || previewBusy}
             onClick={() => void deleteSaved()}
-            className="px-2.5 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] disabled:opacity-50"
           >
             Delete saved mapping
-          </button>
+          </Button>
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
+        <Button
+          variant="primary"
           disabled={!plan.can_preview || busy || loading || previewBusy}
           onClick={() => void continueToPreview()}
-          className="px-4 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold disabled:opacity-50"
         >
           {busy ? "Reading…" : "Continue to preview"}
-        </button>
+        </Button>
         {loading && (
-          <span className="text-[12px] text-[var(--cv-ink-muted)]">
+          <span className="text-sm text-ink-muted">
             {slow
               ? "Still reading the columns, or waiting for another file to finish…"
               : "Checking the columns…"}

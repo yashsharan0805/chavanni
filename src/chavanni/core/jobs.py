@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from chavanni.core.backup_encryption import encryption_state, write_encrypted_copies
 from chavanni.core.backup_folders import (
     SECOND_DAILY_RE,
     SECOND_MONTHLY_RE,
@@ -21,7 +22,7 @@ from chavanni.core.backup_folders import (
 )
 from chavanni.core.clock import today_ist
 from chavanni.core.config import Config
-from chavanni.core.db.backup import BackupError, write_checked_backup
+from chavanni.core.db.backup import write_checked_backup
 from chavanni.core.db.connect import connect_rw, write_tx
 from chavanni.core.feeds.amfi import sync_amfi_nav
 from chavanni.core.feeds.benchmark import sync_nifty_benchmark
@@ -100,6 +101,7 @@ def backup_database(conn: sqlite3.Connection, config: Config) -> dict[str, objec
             "error": None,
             **previous,
         }
+        encryption = None
         try:
             data_root = config.data_dir.resolve()
             resolved = folder.resolve()
@@ -113,28 +115,34 @@ def backup_database(conn: sqlite3.Connection, config: Config) -> dict[str, objec
                     "subfolder of them. Choose a separate folder or drive."
                 )
             ensure_second_folder_ready(folder, config)
-            daily_second = write_second_copy(
-                conn,
-                folder,
-                config,
-                install_id,
-                "daily",
-                today.isoformat(),
-                write_checked_backup,
-            )
-            # The folder can vanish between the daily and monthly copy: check its marker again.
-            ensure_second_folder_ready(folder, config)
-            monthly_second = write_second_copy(
-                conn,
-                folder,
-                config,
-                install_id,
-                "monthly",
-                today.strftime("%Y-%m"),
-                write_checked_backup,
-            )
-            prune_own_copies(folder / "daily", SECOND_DAILY_RE, 14, install_id)
-            prune_own_copies(folder / "monthly", SECOND_MONTHLY_RE, 12, install_id)
+            encryption = encryption_state(conn, config, folder)
+            if encryption.enabled:
+                daily_second, monthly_second = write_encrypted_copies(
+                    conn, folder, config, encryption, today
+                )
+            else:
+                daily_second = write_second_copy(
+                    conn,
+                    folder,
+                    config,
+                    install_id,
+                    "daily",
+                    today.isoformat(),
+                    write_checked_backup,
+                )
+                # The folder can vanish between the daily and monthly copy: check its marker again.
+                ensure_second_folder_ready(folder, config)
+                monthly_second = write_second_copy(
+                    conn,
+                    folder,
+                    config,
+                    install_id,
+                    "monthly",
+                    today.strftime("%Y-%m"),
+                    write_checked_backup,
+                )
+                prune_own_copies(folder / "daily", SECOND_DAILY_RE, 14, install_id)
+                prune_own_copies(folder / "monthly", SECOND_MONTHLY_RE, 12, install_id)
             try:
                 st = daily_second.stat()
                 modified = datetime.fromtimestamp(st.st_mtime, tz=UTC).isoformat()
@@ -153,12 +161,14 @@ def backup_database(conn: sqlite3.Connection, config: Config) -> dict[str, objec
                     "modified_at": modified,
                 }
             )
-        except (SecondBackupError, OSError, BackupError, sqlite3.Error) as exc:
+        except Exception as exc:  # noqa: BLE001 - the local backup is done and must still count
             message = redact_text(str(exc) or type(exc).__name__)
             second_summary = {
                 "path": str(folder),
                 "status": "failed",
                 "error": message,
+                # Lets Settings drop this message once the passphrase is entered.
+                "passphrase_needed": encryption is not None and encryption.problem is not None,
                 **previous,
             }
             log.warning("Second backup folder %s failed: %s", folder, message)
@@ -318,6 +328,18 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
             """
         ).fetchone()
         is not None
+        or conn.execute(
+            """
+            SELECT 1 FROM mf_portfolio_holdings h
+            JOIN ledger_events le ON le.instrument_id = h.scheme_id
+            WHERE h.is_hedged = 0
+              AND (upper(trim(h.holding_isin)) LIKE 'INE%' OR upper(trim(h.holding_isin)) LIKE 'IN9%')
+              AND substr(upper(trim(h.holding_isin)), 8, 2) = '01'
+              AND (h.market_cap IS NULL OR trim(h.market_cap) = '')
+            LIMIT 1
+            """
+        ).fetchone()
+        is not None
     )
     if needs_eq_meta:
         try:
@@ -347,25 +369,24 @@ def _sync_all(conn: sqlite3.Connection, config: Config) -> dict[str, object]:
         except Exception as exc:
             out["sync_historical_nav"] = _error_summary(exc)
 
-    needs_hist_eq = (
+    holds_listed = (
         conn.execute(
             """
             SELECT 1 FROM instruments i
             JOIN ledger_events le ON le.instrument_id = i.id
             WHERE i.kind IN ('equity', 'etf', 'sgb')
               AND i.ticker IS NOT NULL AND trim(i.ticker) != ''
-              AND (SELECT count(*) FROM prices p WHERE p.instrument_id = i.id) < 5
             LIMIT 1
             """
         ).fetchone()
         is not None
     )
-    if needs_hist_eq:
+    if holds_listed:
         try:
             out["sync_historical_equity"] = _call_part(
                 conn,
                 "sync_historical_equity",
-                lambda: sync_historical_equity_prices(conn, min_existing_points=5),
+                lambda: sync_historical_equity_prices(conn, only_gaps=True),
             )
         except Exception as exc:
             out["sync_historical_equity"] = _error_summary(exc)
@@ -396,10 +417,108 @@ def _run_sync_corporate_actions(conn: sqlite3.Connection, _cfg: Config) -> dict[
     return sync_corporate_actions_data(conn)
 
 
-def _run_propose_corporate_actions(conn: sqlite3.Connection, _cfg: Config) -> dict[str, object]:
-    from chavanni.core.extensions.corporate_action_proposer import run_corporate_action_proposer
+def _extract_proposer_counts(prop_res: dict[str, object]) -> dict[str, int]:
+    submitted_p = int(prop_res.get("proposals_submitted") or 0)
+    submitted_n = int(prop_res.get("notices_submitted") or 0)
+    has_created = "proposals_created" in prop_res or "notices_created" in prop_res
+    return {
+        "feed_rows_scanned": int(prop_res.get("feed_rows_scanned") or 0),
+        "proposals_submitted": submitted_p,
+        "notices_submitted": submitted_n,
+        "proposals_created": (
+            int(prop_res.get("proposals_created") or 0) if has_created else submitted_p
+        ),
+        "notices_created": (
+            int(prop_res.get("notices_created") or 0) if has_created else submitted_n
+        ),
+        "proposals_deduplicated": int(prop_res.get("proposals_deduplicated") or 0),
+        "notices_deduplicated": int(prop_res.get("notices_deduplicated") or 0),
+    }
 
-    return run_corporate_action_proposer(conn)
+
+def _run_propose_corporate_actions(conn: sqlite3.Connection, cfg: Config) -> dict[str, object]:
+    from chavanni.core.extensions.corporate_action_proposer import run_corporate_action_proposer
+    from chavanni.core.feeds.corporate_actions_sync import (
+        BUILTIN_CA_PROPOSER_ENABLED_KEY,
+        corporate_actions_sync_enabled,
+    )
+    from chavanni.core.settings import get_app_settings
+
+    if get_app_settings(conn).get(BUILTIN_CA_PROPOSER_ENABLED_KEY, "true") != "true":
+        return {
+            "skipped": True,
+            "reason": "Built-in corporate-action proposer is off in Settings -> Extensions.",
+            "feed_rows_scanned": 0,
+            "proposals_submitted": 0,
+            "notices_submitted": 0,
+            "proposals_created": 0,
+            "notices_created": 0,
+            "proposals_deduplicated": 0,
+            "notices_deduplicated": 0,
+            "sync_skipped": True,
+            "sync_ok": None,
+            "sync_error": None,
+        }
+
+    if not corporate_actions_sync_enabled(conn):
+        prop_res = run_corporate_action_proposer(conn)
+        return {
+            **prop_res,
+            **_extract_proposer_counts(prop_res),
+            "sync_skipped": True,
+            "sync_ok": None,
+            "sync_error": None,
+            "sync_reason": (
+                "Corporate-action data sync is off in Settings -> Sync & Backups."
+            ),
+        }
+
+    # Sync is enabled: run sync-corporate-actions first via run_job so locking, job_runs,
+    # coverage checked_through, and Data Health stay authoritative.
+    try:
+        sync_run = run_job(cfg, "sync-corporate-actions")
+    except Exception as exc:
+        if (
+            isinstance(exc, RuntimeError)
+            and not hasattr(exc, "partial_summary")
+            and "already running" in str(exc).lower()
+        ):
+            raise
+        partial = getattr(exc, "partial_summary", None)
+        if isinstance(partial, dict) and partial.get("proposer_error"):
+            raise
+        prop_res = partial.get("proposer") if isinstance(partial, dict) else None
+        if not isinstance(prop_res, dict) or prop_res.get("skipped"):
+            prop_res = run_corporate_action_proposer(conn)
+        return {
+            "skipped": False,
+            "as_of": prop_res.get("as_of"),
+            **_extract_proposer_counts(prop_res),
+            "sync_skipped": False,
+            "sync_ok": False,
+            "sync_error": str(exc),
+            "nse_error": partial.get("nse_error") if isinstance(partial, dict) else None,
+            "bse_error": partial.get("bse_error") if isinstance(partial, dict) else None,
+            "proposer_error": None,
+            "data_date": partial.get("data_date") if isinstance(partial, dict) else None,
+        }
+
+    sync_res = sync_run.summary if isinstance(sync_run.summary, dict) else {}
+    prop_res = sync_res.get("proposer")
+    if not isinstance(prop_res, dict) or prop_res.get("skipped"):
+        prop_res = run_corporate_action_proposer(conn)
+    return {
+        "skipped": False,
+        "as_of": prop_res.get("as_of"),
+        **_extract_proposer_counts(prop_res),
+        "sync_skipped": False,
+        "sync_ok": True,
+        "sync_error": None,
+        "nse_error": None,
+        "bse_error": None,
+        "proposer_error": None,
+        "data_date": sync_res.get("data_date"),
+    }
 
 
 def _run_evaluate_alerts(conn: sqlite3.Connection, cfg: Config) -> dict[str, object]:
@@ -427,6 +546,12 @@ def _run_deliver_alerts(_conn: sqlite3.Connection, cfg: Config) -> dict[str, obj
     return dict(deliver_due_alerts(cfg, already_locked=True))
 
 
+def _run_plugins(_conn: sqlite3.Connection, cfg: Config) -> dict[str, object]:
+    from chavanni.core.extensions.plugins import run_all_enabled_plugins
+
+    return dict(run_all_enabled_plugins(cfg, already_locked=True))
+
+
 JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {
     "sync-nav": lambda conn, cfg: _sync_nav_with_nps(conn, cfg),
     "sync-nps-nav": lambda conn, _cfg: sync_nps_nav(conn),
@@ -437,6 +562,7 @@ JOBS: dict[str, Callable[[sqlite3.Connection, Config], dict]] = {
     "propose-corporate-actions": _run_propose_corporate_actions,
     "evaluate-alerts": _run_evaluate_alerts,
     "deliver-alerts": _run_deliver_alerts,
+    "run-plugins": _run_plugins,
     "sync-equity-metadata": lambda conn, _cfg: sync_equity_metadata(conn),
     "sync-mf-portfolios": lambda conn, _cfg: sync_mf_portfolios(conn),
     "sync-benchmark": lambda conn, _cfg: sync_nifty_benchmark(conn),
@@ -657,7 +783,7 @@ def run_job(config: Config, job_name: str) -> JobResult:
     """Execute a registered job under non-blocking flock and record job_runs row."""
     if job_name not in JOBS:
         raise KeyError(f"Unknown job '{job_name}'. Available: {', '.join(sorted(JOBS))}")
-    if config.sample_mode and job_name != "backup":
+    if config.sample_mode and job_name not in ("backup", "run-plugins"):
         raise RuntimeError(
             "Feeds and sync jobs do not run for sample data; sample mode makes no network requests."
         )

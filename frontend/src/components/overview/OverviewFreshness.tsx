@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp } from "../ui/icons";
 import React, { useState } from "react";
 import type { components } from "../../api/schema";
 import { lastCheckedLabel, pricesAsOfLabel } from "../../lib/istDate";
@@ -13,22 +13,20 @@ export const OverviewFreshness: React.FC<{
   const freshCount = data.freshness_chips.length - staleChips.length;
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        {/* A label that opens the feed list, so it reads as the section's eyebrow, not a button. */}
         <button
           type="button"
+          aria-expanded={freshnessExpanded}
           onClick={() => setFreshnessExpanded((v) => !v)}
-          className="inline-flex items-center gap-1.5 min-h-[24px] py-1 text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] font-mono-code text-[10px] uppercase tracking-[0.08em]"
+          className="cv-eyebrow inline-flex h-6 items-center gap-1 motion-colors hover:text-ink"
         >
           <span>
             {staleChips.length === 0
               ? `All ${data.freshness_chips.length} feeds fresh`
               : `${freshCount}/${data.freshness_chips.length} feeds fresh`}
           </span>
-          {freshnessExpanded ? (
-            <ChevronUp className="w-3 h-3" />
-          ) : (
-            <ChevronDown className="w-3 h-3" />
-          )}
+          {freshnessExpanded ? <ChevronUp aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
         </button>
 
         {staleChips.map((chip) => (
@@ -40,7 +38,7 @@ export const OverviewFreshness: React.FC<{
                 ? onNavigate("settings", { settingsTab: "system", inboxJob: chip.source_kind })
                 : onNavigate("inbox", { inboxTab: "upload" })
             }
-            className="inline-flex items-center gap-1.5 min-h-[24px] py-1 text-left text-[var(--cv-warning)] text-[11.5px] font-semibold hover:underline underline-offset-2"
+            className="inline-flex items-center gap-1.5 min-h-[24px] py-1 text-left text-warning text-sm font-semibold hover:underline underline-offset-2"
           >
             <AlertTriangle className="w-3 h-3 shrink-0" />
             <span>
@@ -54,7 +52,7 @@ export const OverviewFreshness: React.FC<{
       </div>
 
       {freshnessExpanded && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 border-t border-b border-[var(--cv-rule)] text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2 border-t border-b border-rule text-xs">
           {data.freshness_chips.map((chip) => (
             <button
               key={chip.source_kind}
@@ -66,14 +64,14 @@ export const OverviewFreshness: React.FC<{
               }
               className={`inline-flex items-center gap-1.5 text-left ${
                 chip.stale
-                  ? "text-[var(--cv-warning)] font-semibold"
-                  : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                  ? "text-warning font-semibold"
+                  : "text-ink-muted hover:text-ink"
               }`}
             >
               {chip.stale ? (
                 <AlertTriangle className="w-3 h-3" />
               ) : (
-                <span className="w-1.5 h-1.5 bg-[var(--cv-gain)]" aria-hidden="true" />
+                <span className="w-1.5 h-1.5 bg-gain" aria-hidden="true" />
               )}
               <span>
                 {chip.source_kind.startsWith("sync-")

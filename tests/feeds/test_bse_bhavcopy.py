@@ -322,3 +322,126 @@ def test_bse_gap_fill_does_not_skip_newly_imported_second_bse_only_share(tmp_pat
         ]
     finally:
         conn.close()
+
+
+def test_bse_skips_http_200_html_soft_404_and_retries_historical_html(tmp_path: Path) -> None:
+    db_path = tmp_path / "test.db"
+    migrate(db_path, backup=False)
+    conn = connect_rw(db_path)
+    try:
+        iid = _seed_equity(conn, isin="INE999B01015", symbol="BSEA")
+        record_nse_bhavcopy_membership(
+            conn,
+            [BhavcopyRow(date(2026, 12, 22), "INFY", "EQ", "INE009A01021", Decimal("1500"), Decimal("1490"))],
+        )
+        day21_csv = "\n".join(
+            [
+                "TradDt,FinInstrmId,ISIN,TckrSymb,FinInstrmNm,SctySrs,ClsPric,PrvsClsgPric",
+                "2026-12-21,500001,INE999B01015,BSEA,BSE A Ltd,B,100.00,99.00",
+            ]
+        )
+        day22_csv = "\n".join(
+            [
+                "TradDt,FinInstrmId,ISIN,TckrSymb,FinInstrmNm,SctySrs,ClsPric,PrvsClsgPric",
+                "2026-12-22,500001,INE999B01015,BSEA,BSE A Ltd,B,101.00,100.00",
+            ]
+        )
+        serve_day21_csv = False
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            u = str(req.url)
+            if "20261223" in u:
+                # Unpublished today: HTTP 200 HTML SPA fallback with text/html header.
+                return httpx.Response(
+                    200,
+                    headers={"content-type": "text/html; charset=utf-8"},
+                    content=b"<!DOCTYPE html><html><head><title>BSE</title></head></html>",
+                )
+            if "20261222" in u:
+                return httpx.Response(200, text=day22_csv)
+            if "20261221" in u:
+                if not serve_day21_csv:
+                    # Transient HTML with BOM + leading whitespace and generic content-type.
+                    return httpx.Response(
+                        200,
+                        headers={"content-type": "application/octet-stream"},
+                        content=b"\xef\xbb\xbf  \n  <!DOCTYPE html><html><body>Busy</body></html>",
+                    )
+                return httpx.Response(200, text=day21_csv)
+            return httpx.Response(404)
+
+        client = httpx.Client(transport=httpx.MockTransport(handler))
+        res1 = sync_bse_bhavcopy(conn, client, as_of=date(2026, 12, 23), gap_fill_days=3)
+        assert res1["skipped"] is False
+        assert res1["data_date"] == "2026-12-22"
+        assert res1["days_processed"] == ["2026-12-22"]
+        assert res1["gap_errors"] == []
+
+        # Second sync after 2026-12-21 CSV becomes available must retry and backfill it
+        # (transient HTML was NOT cached in no_data_days).
+        serve_day21_csv = True
+        res2 = sync_bse_bhavcopy(conn, client, as_of=date(2026, 12, 23), gap_fill_days=3)
+        assert "2026-12-21" in res2["days_processed"]
+        px = conn.execute(
+            "SELECT as_of, price FROM prices WHERE instrument_id = ? ORDER BY as_of",
+            (iid,),
+        ).fetchall()
+        assert [(r["as_of"], r["price"]) for r in px] == [
+            ("2026-12-21", "100.00"),
+            ("2026-12-22", "101.00"),
+        ]
+    finally:
+        conn.close()
+
+
+def test_bse_html_error_status_and_exhaustion_and_malformed_csv(tmp_path: Path) -> None:
+    db_path = tmp_path / "test.db"
+    migrate(db_path, backup=False)
+    conn = connect_rw(db_path)
+    try:
+        _seed_equity(conn, isin="INE999B01015", symbol="BSEA")
+        record_nse_bhavcopy_membership(
+            conn,
+            [BhavcopyRow(date(2026, 12, 22), "INFY", "EQ", "INE009A01021", Decimal("1500"), Decimal("1490"))],
+        )
+
+        # Non-200 HTML (e.g. 403/503) must still raise RuntimeError, not be skipped as soft-404.
+        client_403 = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    403,
+                    headers={"content-type": "text/html"},
+                    content=b"<html><body>Forbidden</body></html>",
+                )
+            )
+        )
+        with pytest.raises(RuntimeError, match="HTTP 403"):
+            sync_bse_bhavcopy(conn, client_403, as_of=date(2026, 12, 23), max_lookback_days=3)
+
+        # All-HTML lookback exhaustion raises RuntimeError.
+        client_all_html = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    200,
+                    headers={"content-type": "text/html"},
+                    content=b"<!DOCTYPE html><html><body>Not found</body></html>",
+                )
+            )
+        )
+        with pytest.raises(RuntimeError, match="Could not download BSE bhavcopy"):
+            sync_bse_bhavcopy(conn, client_all_html, as_of=date(2026, 12, 23), max_lookback_days=3)
+
+        # Non-HTML CSV with missing required columns still raises ValueError.
+        client_bad_csv = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    200,
+                    headers={"content-type": "text/csv"},
+                    text="Foo,Bar\n1,2\n",
+                )
+            )
+        )
+        with pytest.raises(ValueError, match="missing required column"):
+            sync_bse_bhavcopy(conn, client_bad_csv, as_of=date(2026, 12, 23), max_lookback_days=3)
+    finally:
+        conn.close()

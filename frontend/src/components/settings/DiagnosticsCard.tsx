@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronRight, Download, FileText, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileText, RefreshCw } from "../ui/icons";
 import React, { useCallback, useState } from "react";
 import type { components } from "../../api/schema";
 import { apiJson, dataModeHeaders } from "../../lib/api";
+import { Button, Card } from "../ui";
 
 type DiagnosticsResponse = components["schemas"]["DiagnosticsResponse"];
 
@@ -74,25 +75,23 @@ export const DiagnosticsCard: React.FC = () => {
   };
 
   return (
-    <div className="cv-card p-5 space-y-3 text-[13px]">
+    <Card className="p-5 space-y-3 text-base">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1 max-w-2xl">
-          <h2 className="text-[15px] font-semibold flex items-center gap-1.5">
-            <FileText className="w-4 h-4 text-[var(--cv-accent)]" />
+          <h2 className="text-md font-semibold flex items-center gap-1.5">
+            <FileText className="w-4 h-4 text-accent" />
             <span>Diagnostics &amp; Logs</span>
           </h2>
-          <p className="text-[12px] text-[var(--cv-ink-muted)] leading-relaxed">
+          <p className="text-sm text-ink-muted leading-relaxed">
             Inspect recent server and scheduler logs or download a plain-text diagnostics report
             for troubleshooting. PANs, PRANs, tokens, cookies, passphrases, recovery keys, and
             home directory paths are automatically redacted.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
+          <Button
             aria-expanded={expanded}
             onClick={toggleLogs}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[12px] font-semibold hover:border-[var(--cv-accent)]"
           >
             {expanded ? (
               <ChevronDown className="w-3.5 h-3.5" />
@@ -100,23 +99,22 @@ export const DiagnosticsCard: React.FC = () => {
               <ChevronRight className="w-3.5 h-3.5" />
             )}
             <span>{expanded ? "Hide recent logs" : "View recent logs"}</span>
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
+            icon={<Download />}
             disabled={downloading}
             onClick={downloadDiagnostics}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[12px] font-semibold disabled:opacity-50"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>{downloading ? "Preparing…" : "Download diagnostics (.txt)"}</span>
-          </button>
+            {downloading ? "Preparing…" : "Download diagnostics (.txt)"}
+          </Button>
         </div>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-[2px] border border-[var(--cv-error)]/50 bg-[var(--cv-error-soft)] px-2.5 py-1.5 text-[12px] text-[var(--cv-error)] break-words"
+          className="rounded-box border border-error/50 bg-error-soft px-2.5 py-1.5 text-sm text-error break-words"
         >
           {error}
         </div>
@@ -124,11 +122,11 @@ export const DiagnosticsCard: React.FC = () => {
 
       {expanded && (
         <div className="space-y-2.5 pt-1">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] px-3 py-2 text-[11.5px] text-[var(--cv-ink-muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-box border border-rule bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
             {data ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>
-                  <strong className="text-[var(--cv-ink)]">Chavanni</strong> v{data.app_version}
+                  <strong className="text-ink">Chavanni</strong> v{data.app_version}
                 </span>
                 <span>
                   Schema v{data.schema_version}
@@ -144,21 +142,18 @@ export const DiagnosticsCard: React.FC = () => {
             ) : (
               <span>{loading ? "Loading environment details…" : "Logs not loaded."}</span>
             )}
-            <button
-              type="button"
+            <Button size="sm" icon={<RefreshCw className={loading ? "animate-spin" : undefined} />}
               disabled={loading}
               onClick={fetchDiagnostics}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface)] text-[11.5px] font-semibold text-[var(--cv-ink)] hover:border-[var(--cv-accent)] disabled:opacity-50"
             >
-              <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
-              <span>{data ? "Refresh" : "Retry"}</span>
-            </button>
+              {data ? "Refresh" : "Retry"}
+            </Button>
           </div>
 
           <pre
             tabIndex={0}
             aria-label="Recent diagnostic logs"
-            className="max-h-[300px] overflow-auto rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-sunken)] p-3 font-mono-code text-[11.5px] leading-relaxed text-[var(--cv-ink)] whitespace-pre-wrap break-words"
+            className="max-h-[300px] overflow-auto rounded-box border border-rule bg-surface-sunken p-3 font-mono-code text-xs leading-relaxed text-ink whitespace-pre-wrap break-words"
           >
             {loading && !data
               ? "Loading recent logs…"
@@ -168,7 +163,7 @@ export const DiagnosticsCard: React.FC = () => {
           </pre>
 
           {data && (
-            <div className="text-[11px] text-[var(--cv-ink-muted)]">
+            <div className="text-xs text-ink-muted">
               Showing {data.lines.length} of {data.total_available} available line
               {data.total_available === 1 ? "" : "s"}
               {data.truncated ? " (download diagnostics for up to 1,000 lines)" : ""}.
@@ -176,6 +171,6 @@ export const DiagnosticsCard: React.FC = () => {
           )}
         </div>
       )}
-    </div>
+    </Card>
   );
 };

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import os
 import shutil
 import struct
@@ -23,7 +24,6 @@ from chavanni.core.db.full_backup import (
     PassphraseError,
     create_full_backup_bytes,
     create_full_backup_file,
-    decrypt_payload,
     recover_restore_journal,
     restore_full_backup,
 )
@@ -335,15 +335,15 @@ def test_backup_size_limit_matches_make_and_restore_and_failed_verify_is_not_rep
         conn.close()
     monkeypatch.setattr(fb, "MAX_TAR_PAYLOAD_BYTES", 1000)
     with pytest.raises(fb.RestoreError, match="too large|limit|max"):
-        decrypt_payload(data, PASS)
+        fb.verify_full_backup(io.BytesIO(data), PASS)
         # parse size check too
     monkeypatch.setattr(fb, "MAX_TAR_PAYLOAD_BYTES", 200 * 1024 * 1024)
 
     # Verification failure before reporting success leaves no destination file.
-    def broken_verify(_data: bytes, _pass: str) -> None:
+    def broken_verify(_fh: object, _pass: str) -> None:
         raise fb.BackupError("backup failed its read-back check")
 
-    monkeypatch.setattr(fb, "verify_full_backup_bytes", broken_verify, raising=False)
+    monkeypatch.setattr(fb, "verify_full_backup", broken_verify)
     bad = tmp_path / "unverified.chavanni-backup"
     conn = connect_rw(cfg.db_path)
     try:
@@ -616,6 +616,29 @@ def test_last_good_second_copy_comes_from_history_and_folder_vanishing_mid_job_w
     assert not folder2.exists()
 
 
+def test_size_limit_counts_the_database_and_cut_or_extended_files_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _cfg(tmp_path, "ends")
+    conn = connect_rw(cfg.db_path)
+    try:
+        data = create_full_backup_bytes(cfg, conn, PASS)
+        with monkeypatch.context() as patch:
+            # No statements at all: the database alone is over the limit restore accepts.
+            patch.setattr(fb, "MAX_TAR_PAYLOAD_BYTES", 10_000)
+            with pytest.raises(fb.BackupError, match="too large"):
+                create_full_backup_file(cfg, conn, PASS, tmp_path / "large.chavanni-backup")
+        assert not (tmp_path / "large.chavanni-backup").exists()
+    finally:
+        conn.close()
+    fb.verify_full_backup(io.BytesIO(data), PASS)
+    end_marker = 13 + 12 + 16  # record header, nonce, authentication tag
+    with pytest.raises(RestoreError, match="before its end marker"):
+        fb.verify_full_backup(io.BytesIO(data[:-end_marker]), PASS)
+    with pytest.raises(RestoreError, match="after the end marker"):
+        fb.verify_full_backup(io.BytesIO(data + b"x"), PASS)
+
+
 def test_web_full_backup_errors_are_clean_and_header_parameters_are_strict(
     tmp_path: Path,
 ) -> None:
@@ -636,7 +659,7 @@ def test_web_full_backup_errors_are_clean_and_header_parameters_are_strict(
         ">16sIIII", b"0" * 16, 2**20, 32, 1, 65536
     ) + b"0" * 32
     with pytest.raises(fb.RestoreError, match="header"):
-        decrypt_payload(crafted, PASS)
+        fb.verify_full_backup(io.BytesIO(crafted), PASS)
 
     client = _client(cfg)
     hdrs = {"Origin": "https://localhost"}

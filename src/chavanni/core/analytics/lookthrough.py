@@ -482,6 +482,28 @@ def _fund_opens_lookthrough(asset_class: str) -> bool:
     return asset_class not in ("gold", "debt", "unknown")
 
 
+def equity_market_cap_eligibility(
+    ledger: Ledger, holdings_list: list[HoldingSummary]
+) -> tuple[int, int]:
+    """Return (eligible_count, unpriced_count) for holdings eligible for equity market-cap mix."""
+    eligible = 0
+    unpriced = 0
+    for h in holdings_list:
+        if h.kind == "equity":
+            if not _is_company_share(h):
+                continue
+        elif h.kind in ("etf", "mutual_fund"):
+            asset_class, _source, _detail = _fund_asset_class(ledger, h)
+            if not _fund_opens_lookthrough(asset_class) or asset_class == "other":
+                continue
+        else:
+            continue
+        eligible += 1
+        if h.market_value is None:
+            unpriced += 1
+    return eligible, unpriced
+
+
 def _classify_disclosure_row(row: MfHoldingRow, *, fund_is_equity: bool = True) -> str:
     """Return 'share', 'trust', 'not_share' or 'unidentified' for one listed disclosure row."""
     if row.is_hedged:

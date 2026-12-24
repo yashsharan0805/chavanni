@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import shlex
 import stat
+import sys
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from chavanni.core import install_kind
 from chavanni.core.analytics.data_health import build_data_health
 from chavanni.core.backup_folders import marker_path, read_marker
 from chavanni.core.config import Config
@@ -315,3 +318,35 @@ def test_settings_mcp_command_names_the_project_folder(tmp_path: Path) -> None:
     project = Path(__file__).resolve().parents[2]
     assert (project / "pyproject.toml").is_file()
     assert command == f"uv run --directory {project} chavanni mcp"
+
+
+@pytest.mark.parametrize(
+    ("in_docker", "mcp_command", "restore"),
+    [
+        (
+            "1",
+            "docker compose --project-directory /path/to/chavanni exec -T web chavanni mcp",
+            "docker compose run --rm web chavanni restore ",
+        ),
+        ("0", f"{shlex.quote(sys.executable)} -I -B -m chavanni mcp", None),
+    ],
+    ids=["docker", "desktop app"],
+)
+def test_settings_shows_commands_that_work_for_this_kind_of_install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    in_docker: str,
+    mcp_command: str,
+    restore: str | None,
+) -> None:
+    monkeypatch.setenv("CHAVANNI_IN_DOCKER", in_docker)
+    monkeypatch.setattr(install_kind, "SOURCE_ROOT", tmp_path)
+    cfg = _cfg(tmp_path)
+    assert run_job(cfg, "backup").status == "ok"
+    client = _client(cfg)
+    summary = client.get("/api/settings/summary").json()
+    assert summary["mcp_stdio_command"] == mcp_command
+    assert shlex.join(summary["mcp_stdio_argv"]) == mcp_command
+    if restore is not None:
+        assert summary["backups"][0]["restore_command"].startswith(restore)
+    assert client.get("/api/auth/status").json()["is_desktop_app"] is (in_docker == "0")

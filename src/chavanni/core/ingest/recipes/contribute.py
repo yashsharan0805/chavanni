@@ -32,6 +32,7 @@ from chavanni.core.ingest.parsers.mapped_columns import (
 from chavanni.core.ingest.parsers.status_columns import (
     status_word_suggestion as _status_word_suggestion,
 )
+from chavanni.core.ingest.parsers.status_columns import unicode_words
 from chavanni.core.ingest.recipes.schema import (
     PAN_SHAPED_RE,
     RECIPE_ID_RE,
@@ -50,6 +51,24 @@ _MASKED_TAIL_RE = re.compile(
 )
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _SAFE_WORD_TOKEN_RE = re.compile(r"^[A-Za-z][A-Za-z /_-]{0,39}$")
+# What brokers write in a type or status column. Anything else there can be personal, such as the
+# name in "Transfer to ...".
+_BROKER_WORDS = frozenset(
+    """
+    buy bought purchase purchased sell sold sale sip stp swp redemption redeem redeemed subscription
+    subscribed allotment allotted transfer transferred in out switch switched dividend idcw payout
+    reinvest reinvested reinvestment bonus split demerger merger rights issue ipo fpo ofs nfo buyback
+    back tender offer gift pledge pledged unpledge credit credited debit debited deposit withdrawal
+    charge charges fee fees tax stt interest opening closing balance order trade transaction
+    systematic investment withdrawal plan lumpsum lump sum additional fresh new initial partial
+    partially full fully market limit stop loss off normal regular delivery intraday margin cnc mis
+    nrml equity future futures option options derivative derivatives corporate action adjustment
+    conversion consolidation maturity matured reversal reversed rejected cancelled canceled open
+    pending complete completed executed filled expired failed processed success successful traded
+    placed received confirmed settled done ok closed accepted approved active to from by of for on and via not no yes units shares stock
+    fund funds mutual bond bonds gold physical demat remat
+    """.split()
+)
 _SAFE_SHEET_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 _-]{0,59}$")
 
 _INDIAN_GROUPING_RE = re.compile(r"\d{1,2},\d{2},\d{3}(?:\.\d+)?")
@@ -112,6 +131,7 @@ class SafeContributionSpec:
     status_words: dict[str, dict[str, str]]
     style: DetectedStyle
     explicit_sheet: str | None = None
+    left_out_words: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +225,23 @@ def _validate_safe_token(token: str, *, label: str) -> str:
             "to be safely exported in a recipe."
         )
     return cleaned
+
+
+def _personal_word_error(label: str, word: str) -> str:
+    return (
+        f"{label} '{word}' is not a word brokers usually write, so it could be personal. "
+        "It can't be exported in a shared recipe."
+    )
+
+
+def _may_be_personal(word: str, meaning: str) -> bool:
+    """Whether a type or status word can say something about the owner's own transactions."""
+    if _status_word_suggestion(word) is not None:
+        return False
+    parts = unicode_words(word)
+    if len(parts) == 1 and meaning not in ("use", "leave_out"):
+        return False  # The broker's own word for a purchase or sale, in any language.
+    return any(len(p) > 1 and p not in _BROKER_WORDS for p in parts)
 
 
 def _validate_meta_text(value: str, *, label: str, max_len: int, required: bool = True) -> str:
@@ -400,6 +437,7 @@ def extract_safe_contribution_spec(
     )
     charges_are_credits = bool(stored_mapping.get("charges_are_credits", False))
 
+    left_out_words = 0
     words: dict[str, str] = {}
     raw_words = stored_mapping.get("words")
     if isinstance(raw_words, Mapping):
@@ -414,6 +452,11 @@ def extract_safe_contribution_spec(
                 raise ContributionUnsafeError(
                     f"Restricted type word '{clean_k}' can only map to 'leave_out'."
                 )
+            if _may_be_personal(clean_k, clean_v):
+                if clean_v != "leave_out":
+                    raise ContributionUnsafeError(_personal_word_error("Type word", clean_k))
+                left_out_words += 1
+                continue
             words[clean_k] = clean_v
 
     # Map status_words keys from table.columns back to raw_columns if needed.
@@ -445,6 +488,11 @@ def extract_safe_contribution_spec(
                     raise ContributionUnsafeError(
                         f"Closed status word '{clean_w}' cannot be mapped to 'use'."
                     )
+                if _may_be_personal(clean_w, clean_m):
+                    if clean_m != "leave_out":
+                        raise ContributionUnsafeError(_personal_word_error("Status word", clean_w))
+                    left_out_words += 1
+                    continue
                 clean_map[clean_w] = clean_m
             if clean_map:
                 status_words.setdefault(target_col, {}).update(clean_map)
@@ -477,6 +525,7 @@ def extract_safe_contribution_spec(
         status_words=status_words,
         style=style,
         explicit_sheet=explicit_sheet,
+        left_out_words=left_out_words,
     )
 
 
@@ -541,6 +590,12 @@ def _render_recipe_toml(
         lines.append(f"amount_basis = {_toml_quote(spec.amount_basis)}")
     lines.append(f"charges_are_credits = {'true' if spec.charges_are_credits else 'false'}")
 
+    if spec.left_out_words:
+        lines.append("")
+        lines.append(
+            f"# {spec.left_out_words} word(s) for rows to leave out are not listed, "
+            "as they could be personal."
+        )
     if spec.words:
         lines.append("")
         lines.append("[words]")

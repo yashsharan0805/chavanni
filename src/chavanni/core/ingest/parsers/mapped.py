@@ -22,6 +22,7 @@ from chavanni.core.ingest.accounts import (
     normalize_reported_account,
 )
 from chavanni.core.ingest.instrument_kind import instrument_kind_for_row
+from chavanni.core.ingest.instrument_names import fuller_name
 from chavanni.core.ingest.models import (
     MAX_FIELD_CHARS,
     AppliedRecipe,
@@ -334,7 +335,11 @@ def _evaluate(
                 'Use "Match the columns yourself" to say whether these rows are trades or '
                 "left out."
             )
-    status_columns = list(status_result.columns)
+    # A column the recipe or the saved mapping gives status words for is one, whatever its heading.
+    status_columns = sorted(
+        {*status_result.columns}
+        | {idx for idx, heading in enumerate(columns) if supplied_status_raw.get(heading)}
+    )
     strict_scan = {
         idx for idx, field_name in enumerate(fields) if field_name not in ("ignore", "name")
     }
@@ -640,6 +645,17 @@ def _evaluate(
             entry.isin and entry.isin != clean_isin
             for entry in index.by_name.get(_norm_key(name), [])
         )
+
+    def _best_name(kind: str, entry: _CatalogueEntry, isin: str | None, *names: str) -> str:
+        """The stored name, or the file's when the stored one is only a ticker or placeholder."""
+        for name in names:
+            if isin and _name_conflicts(name, isin):
+                continue
+            better = fuller_name(kind, entry.name, name, (entry.ticker, entry.isin))
+            if better is not None:
+                return better
+        return entry.name
+
     supplied_instruments_raw = (
         mapping.get("instruments") if isinstance(mapping.get("instruments"), Mapping) else {}
     )
@@ -1279,7 +1295,7 @@ def _evaluate(
                     amfi_code=existing.amfi_code,
                     ticker=existing.ticker or safe_row_ticker or None,
                     exchange=existing.exchange,
-                    name=existing.name,
+                    name=_best_name(kind, existing, clean_isin, row_name),
                     amc=existing.amc,
                     category=existing.category,
                     sub_category=existing.sub_category,
@@ -1410,7 +1426,9 @@ def _evaluate(
                         amfi_code=base_existing.amfi_code,
                         ticker=instrument_ticker,
                         exchange=base_existing.exchange,
-                        name=base_existing.name,
+                        name=_best_name(
+                            kind, base_existing, base_existing.isin, spec_name, row_name
+                        ),
                         amc=base_existing.amc,
                         category=base_existing.category,
                         sub_category=base_existing.sub_category,
@@ -1465,6 +1483,14 @@ def _evaluate(
             )
         if not provisional and instrument.instrument_key not in events_instruments:
             events_instruments[instrument.instrument_key] = instrument
+        elif not provisional:
+            # A later row can give the full name that an earlier row left out.
+            first = events_instruments[instrument.instrument_key]
+            better_name = fuller_name(
+                first.kind, first.name, instrument.name, (first.ticker, first.isin)
+            )
+            if better_name is not None:
+                events_instruments[instrument.instrument_key] = replace(first, name=better_name)
         txn_id = _cell(row, txn_col) if txn_col is not None else ""
         records.append(
             {

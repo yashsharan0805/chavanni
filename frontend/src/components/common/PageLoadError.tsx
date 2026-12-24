@@ -1,5 +1,6 @@
 import React from "react";
 import { RightPanel } from "../shell/RightPanel";
+import { Button, Card } from "../ui";
 
 interface PageLoadErrorBoundaryProps {
   /** Changing this value clears a previous load error (for example when the user switches tabs). */
@@ -40,25 +41,21 @@ export class PageLoadErrorBoundary extends React.Component<
   render() {
     if (!this.state.error) return this.props.children;
     const message = (
-      <div
+      <Card
         role="alert"
-        className={`cv-card p-6 space-y-3 text-center ${this.props.panel ? "" : "max-w-xl mx-auto"}`}
+        className={`p-6 space-y-3 text-center ${this.props.panel ? "" : "max-w-xl mx-auto"}`}
       >
-        <h2 className="text-[17px] font-semibold text-[var(--cv-ink)]">
+        <h2 className="text-lg font-semibold text-ink">
           This page could not be loaded
         </h2>
-        <p className="text-[13px] text-[var(--cv-ink-muted)] leading-relaxed">
+        <p className="text-base text-ink-muted leading-relaxed">
           An update may have replaced the app files while this tab was open. Reload to get the
           latest version.
         </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="inline-flex items-center justify-center px-4 py-2 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold"
-        >
+        <Button variant="primary" onClick={() => window.location.reload()}>
           Reload page
-        </button>
-      </div>
+        </Button>
+      </Card>
     );
     if (!this.props.panel) return message;
     return (

@@ -66,8 +66,9 @@ _CAP_RED_RE = re.compile(
 # Purely routine clauses that can be skipped ONLY when the entire purpose consists of them.
 _ROUTINE_CLAUSE_RE = re.compile(
     r"^(?:"
-    r"(?:INTERIM|FINAL|SPECIAL|ANNUAL)?\s*DIVIDEND\b.*"
-    r"|DIV\b.*"
+    # NSE shortens these: "INTDIV - RS 3 PER SH", "INT DIV - RE 1", "SPLDIV-1.50/INTDIV-1.50".
+    # A second number can belong to another action it shortened too.
+    r"(?:INT|INTERIM|FIN|FINAL|SPL|SPECIAL|ANN|ANNUAL)?[\s.-]*DIV(?:IDEND)?\b\D*(?:\d+(?:\.\d+)?)?\D*"
     r"|AGM\b.*"
     r"|EGM\b.*"
     r"|ANNUAL\s+GENERAL\s+MEETING\b.*"
@@ -83,7 +84,7 @@ _ROUTINE_CLAUSE_RE = re.compile(
     r")$",
     re.IGNORECASE,
 )
-_CLAUSE_SPLIT_RE = re.compile(r"\s*(?:/|;|,|\band\b|\+)\s*", re.IGNORECASE)
+_CLAUSE_SPLIT_RE = re.compile(r"\s*(?:/|;|,|&|\band\b|\+)\s*", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +126,8 @@ def _is_purely_routine_purpose(purpose: str) -> bool:
         or _CAP_RED_RE.search(text)
     ):
         return False
-    clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(text) if c.strip()]
+    # "RS 5/-" is an amount, not the end of a clause.
+    clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(text.replace("/-", " ")) if c.strip()]
     if not clauses:
         return True
     return all(_ROUTINE_CLAUSE_RE.match(c) is not None for c in clauses)

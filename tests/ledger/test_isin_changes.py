@@ -42,6 +42,7 @@ from chavanni.core.ledger.isin_history import resolve_isin_id
 from chavanni.core.ledger_export import export_ledger_archive
 from chavanni.core.tax.gains import realized_gains
 from tests.support.corporate_action_world import PAN_A, World
+from tests.support.statement_import_helpers import zerodha_file
 
 TODAY = date(2026, 12, 10)
 ORIGIN = {"Origin": "https://localhost"}
@@ -898,6 +899,32 @@ def test_data_health_suggests_and_confirms_an_isin_link_without_linking_automati
     assert (holding.instrument_id, holding.units, holding.cost_basis) == (new, D(10), D(1000))
     health2 = build_data_health(ledger2, world.conn, world.cfg, today=TODAY)
     assert not [it for it in health2["items"] if it["code"] == "isin_link_suggestion"]
+
+
+def test_file_with_the_old_isin_is_not_moved_to_the_new_one_by_its_ticker(world: World) -> None:
+    """A purchase from before a face-value split keeps the ISIN in the file.
+
+    The catalogue already has the new ISIN with the same ticker, as after the first price update.
+    Counting the 10 old shares as 10 new ones gave a value that was wrong by the split factor and
+    said to be exact.
+    """
+
+    def update_prices(day: str) -> None:
+        row = BhavcopyRow(date.fromisoformat(day), "ALPHA", "EQ", "INE000A01012", D("110"), D("100"))
+        _upsert_latest(world.conn, [row])
+
+    update_prices("2026-12-08")
+    raw = zerodha_file([("ALPHA", "INE000A01011", "2021-06-01", "buy", "10", "1100.00", "T1")])
+    (account,) = preview_import(world.conn, raw, "tradebook.csv").unconfirmed_accounts
+    confirmed = {account.account_key: PAN_A}
+    preview = preview_import(world.conn, raw, "tradebook.csv", pan_confirmations=confirmed)
+    commit_import(world.conn, world.cfg, preview, raw, pan_confirmations=confirmed)
+    update_prices("2026-12-09")
+    ledger = load_ledger(world.conn, as_of=TODAY)
+    (holding,) = compute_holdings(ledger)
+    assert (holding.isin, holding.units, holding.market_value) == ("INE000A01011", D(10), None)
+    health = build_data_health(ledger, world.conn, world.cfg, today=TODAY)
+    assert [it["code"] for it in health["items"]].count("isin_link_suggestion") == 1
 
 
 # ---------------------------------------------------------------------------------------

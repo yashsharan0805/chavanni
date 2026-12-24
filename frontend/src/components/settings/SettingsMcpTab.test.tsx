@@ -124,6 +124,21 @@ describe("SettingsMcpTab", () => {
     );
 
     expect(screen.getByText(/Privacy note:/)).toBeTruthy();
+    expect(screen.getByText("Issue API & MCP token")).toBeTruthy();
+    expect(screen.getByText(/Local stdio MCP does not need a token/i)).toBeTruthy();
+    const appsDoc = screen.getByRole("link", { name: /Connected apps & API docs/i });
+    expect(appsDoc.getAttribute("href")).toBe(
+      "https://github.com/shantanugoel/chavanni/blob/main/docs/extending/connected-apps.md"
+    );
+    expect(appsDoc.getAttribute("target")).toBe("_blank");
+    expect(appsDoc.getAttribute("rel")).toBe("noopener noreferrer");
+    const mcpDoc = screen.getByRole("link", { name: /CLI & MCP docs/i });
+    expect(mcpDoc.getAttribute("href")).toBe(
+      "https://github.com/shantanugoel/chavanni/blob/main/docs/cli-and-mcp.md"
+    );
+    expect(mcpDoc.getAttribute("target")).toBe("_blank");
+    expect(mcpDoc.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(screen.getByText("No token required")).toBeTruthy();
     expect(screen.getByText("Active")).toBeTruthy();
     expect(screen.getByText("Paused")).toBeTruthy();
     expect(screen.getByText("Expired")).toBeTruthy();
@@ -149,5 +164,49 @@ describe("SettingsMcpTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(onResume).toHaveBeenCalledWith(2));
+  });
+
+  it("shows API & MCP wording for the empty token list and newly created token", () => {
+    render(
+      <SettingsMcpTab
+        summary={null}
+        mcpTokens={[]}
+        pans={[]}
+        tokenLabel=""
+        setTokenLabel={vi.fn()}
+        createdToken={{
+          id: 11,
+          label: "My App",
+          token_prefix: "chv_abcdefgh",
+          token: "chv_abcdefgh_secret",
+          expires_at: null,
+          permissions: ["read"],
+          auto_apply_cas: false,
+          allowed_pans: null,
+        }}
+        setCreatedToken={vi.fn()}
+        tokenExpiry="365"
+        setTokenExpiry={vi.fn()}
+        tokenPanIds={[]}
+        setTokenPanIds={vi.fn()}
+        confirmRevokeId={null}
+        setConfirmRevokeId={vi.fn()}
+        copiedKey={null}
+        copyFailedKey={null}
+        copyText={vi.fn()}
+        httpConfigSnippet="{}"
+        stdioConfigSnippet="{}"
+        onCreateMcpToken={vi.fn()}
+        onRevokeMcpToken={vi.fn()}
+        onUpdatePreferences={vi.fn()}
+        setErrMsg={vi.fn()}
+        setStatusMsg={vi.fn()}
+      />
+    );
+
+    expect(
+      screen.getByText(/No API & MCP tokens issued yet\. Create one above for connected apps or remote MCP clients\./)
+    ).toBeTruthy();
+    expect(screen.getByText(/Copy your new API & MCP Bearer token now/)).toBeTruthy();
   });
 });

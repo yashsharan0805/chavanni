@@ -199,7 +199,7 @@ def validate_rule_config(rule_id: str, raw_config: Mapping[str, Any]) -> dict[st
                     "Date window start must be on or before end within the Indian financial year (Apr–Mar)."
                 )
         return {
-            "min_headroom_inr": str(min_val.normalize()),
+            "min_headroom_inr": format(min_val.normalize(), "f"),
             "window_start_mmdd": start_mmdd,
             "window_end_mmdd": end_mmdd,
         }
@@ -251,12 +251,20 @@ def validate_rule_config(rule_id: str, raw_config: Mapping[str, Any]) -> dict[st
         scope = str(raw_config.get("scope", "family")).strip()
         if scope not in ("family", "per_pan"):
             raise AlertValidationError("scope must be 'family' or 'per_pan'.")
-        return {"max_pct": str(pct.normalize()), "scope": scope}
+        return {"max_pct": format(pct.normalize(), "f"), "scope": scope}
 
     if rule_id == "corporate_action_review":
         return {}
 
     raise AlertValidationError(f"Unknown alert rule '{rule_id}'.")
+
+
+def _plain_number(value: object) -> object:
+    """`2E+1`, as earlier versions saved 20, is 20."""
+    try:
+        return format(Decimal(str(value)), "f")
+    except (InvalidOperation, ValueError):
+        return value
 
 
 def list_alert_rules(conn: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -274,6 +282,9 @@ def list_alert_rules(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 cfg = {}
         except ValueError:
             cfg = {}
+        for key in ("min_headroom_inr", "max_pct"):
+            if key in cfg:
+                cfg[key] = _plain_number(cfg[key])
         out.append(
             {
                 "rule_id": rid,
@@ -765,6 +776,8 @@ def _eval_holding_concentration(
             )
             continue
 
+        # Alerts the owner dismissed are found by this key, so it keeps the form it always had.
+        limit_key = str(max_pct.normalize())
         for h in h_list:
             mv = h.market_value
             if mv is None or mv <= 0:
@@ -778,14 +791,14 @@ def _eval_holding_concentration(
                 out.append(
                     AlertInput(
                         source=BUILTIN_SOURCE,
-                        dedup_key=f"holding_concentration:{scope_key}:inst:{h.instrument_id}:gt{max_pct}",
+                        dedup_key=f"holding_concentration:{scope_key}:inst:{h.instrument_id}:gt{limit_key}",
                         rule_id="holding_concentration",
                         severity=severity,
-                        title=f"Holding above {max_pct}% limit: {h_name}",
+                        title=f"Holding above {max_pct:f}% limit: {h_name}",
                         body=(
                             f"{h_name} is {pct:.1f}% of {scope_label} "
                             f"(₹{_fmt_inr(mv)} of ₹{_fmt_inr(total_value)}), above your "
-                            f"{max_pct}% threshold."
+                            f"{max_pct:f}% threshold."
                         ),
                         link=link,
                         figure_unknown=False,
@@ -812,6 +825,14 @@ def _extract_review_ops(payload_json: str) -> list[dict[str, Any]]:
                 if isinstance(entry, dict) and isinstance(entry.get("operations"), list):
                     ops.extend(op for op in entry["operations"] if isinstance(op, dict))
     return ops
+
+
+def _is_unverified_plugin(producer: str) -> bool:
+    """Whether `producer` is a plugin the user uploaded, whose text must never reach a webhook."""
+    from chavanni.core.extensions.plugins import discover_bundled_plugins
+
+    kind, _, rest = producer.partition(":")
+    return kind == "plugin" and rest.partition("@")[0] not in discover_bundled_plugins()
 
 
 def _eval_corporate_action_review(
@@ -859,6 +880,7 @@ def _eval_corporate_action_review(
                 body=body,
                 link="/inbox?tab=review",
                 figure_unknown=False,
+                inbox_only=_is_unverified_plugin(str(row["producer"])),
             )
         )
     return out
@@ -905,7 +927,7 @@ def evaluate_alert_rules(
                     dict(r)
                     for r in ro.execute(
                         """
-                        SELECT id, kind, producer_label, title, summary, payload_json, created_at
+                        SELECT id, kind, producer, producer_label, title, summary, payload_json, created_at
                         FROM review_items
                         WHERE state = 'pending'
                         ORDER BY id ASC

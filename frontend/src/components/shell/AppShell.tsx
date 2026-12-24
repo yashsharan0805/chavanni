@@ -9,19 +9,18 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
-  Monitor,
-  Moon,
   MoreHorizontal,
   PieChart,
   RefreshCw,
   Search,
   Settings,
-  Sun,
-} from "lucide-react";
+} from "../ui/icons";
 import React, { useEffect, useRef, useState } from "react";
 import { ASSET_BUCKETS } from "../../lib/buckets";
 import { panOptionLabel } from "../../lib/pan";
 import { BrandMark } from "../common/BrandMark";
+import { ThemeMenu } from "../common/ThemePicker";
+import { Badge, Button, IconButton, SegmentedControl, Select, Spinner } from "../ui";
 
 export type NavTab =
   | "overview"
@@ -32,8 +31,6 @@ export type NavTab =
   | "reconcile"
   | "overlap"
   | "settings";
-
-export type ThemeMode = "system" | "light" | "dark";
 
 export interface PanOption {
   pan: string;
@@ -60,8 +57,6 @@ export interface AppShellProps {
   onOpenBankAccounts: () => void;
   privacy: boolean;
   onTogglePrivacy: () => void;
-  themeMode: ThemeMode;
-  onCycleTheme: () => void;
   onLogout: () => void;
   dataMode?: "real" | "sample";
   sampleMode?: boolean;
@@ -115,7 +110,6 @@ const NAV_GROUPS: Array<{
 const FLAT_NAV = NAV_GROUPS.flatMap((g) => g.items);
 
 const SCOPE_TABS = new Set<NavTab>(["overview", "holdings", "health", "tax", "reconcile", "overlap"]);
-const SCOPE_BUTTONS = [...ASSET_BUCKETS, { id: "bank", label: "Bank accounts" }] as const;
 
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
@@ -129,8 +123,6 @@ export const AppShell: React.FC<AppShellProps> = ({
   onOpenBankAccounts,
   privacy,
   onTogglePrivacy,
-  themeMode,
-  onCycleTheme,
   onLogout,
   dataMode = "real",
   sampleMode = dataMode === "sample",
@@ -196,22 +188,47 @@ export const AppShell: React.FC<AppShellProps> = ({
     onPrefetchPanChoices,
   ]);
 
-  const bucketIntentProps = (bucketId: string) => ({
-    onPointerEnter: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.pointerType === "mouse") {
-        scheduleIntent(`bucket:${bucketId}`, () => onPrefetchBucket?.(bucketId));
-      }
+  // The asset filter is drawn by the chosen theme, so hover and focus are read on its group and
+  // matched to a bucket through the data-bucket mark inside each segment.
+  const activeBucketRef = useRef<string | null>(null);
+  const leaveBucket = () => {
+    const id = activeBucketRef.current;
+    if (!id) return;
+    activeBucketRef.current = null;
+    clearIntent(`bucket:${id}`);
+    onCancelPrefetchBucket?.(id);
+  };
+  const enterBucket = (target: EventTarget) => {
+    const id = (target as HTMLElement)
+      .closest("button, label, [role=radio]")
+      ?.querySelector<HTMLElement>("[data-bucket]")?.dataset.bucket;
+    if (id && id === activeBucketRef.current) return;
+    leaveBucket();
+    if (!id) return;
+    activeBucketRef.current = id;
+    scheduleIntent(`bucket:${id}`, () => onPrefetchBucket?.(id));
+  };
+  const bucketIntentProps = {
+    onPointerOver: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === "mouse") enterBucket(e.target);
     },
-    onPointerLeave: () => {
-      clearIntent(`bucket:${bucketId}`);
-      onCancelPrefetchBucket?.(bucketId);
-    },
-    onFocus: () => scheduleIntent(`bucket:${bucketId}`, () => onPrefetchBucket?.(bucketId)),
-    onBlur: () => {
-      clearIntent(`bucket:${bucketId}`);
-      onCancelPrefetchBucket?.(bucketId);
-    },
-  });
+    onPointerLeave: leaveBucket,
+    onFocus: (e: React.FocusEvent<HTMLElement>) => enterBucket(e.target),
+    onBlur: leaveBucket,
+  };
+  const chooseBucket = (id: string) => {
+    clearIntent(`bucket:${id}`);
+    onSelectBucket(id);
+  };
+  const bucketItems = ASSET_BUCKETS.map((b) => ({
+    value: b.id as string,
+    label: (
+      <span data-bucket={b.id} className="inline-flex items-center gap-1">
+        {b.label}
+        {loading && selectedBucket === b.id && <Spinner className="size-2.5" />}
+      </span>
+    ),
+  }));
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -238,8 +255,6 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
   }, [moreOpen]);
 
-  const ThemeIcon =
-    themeMode === "light" ? Sun : themeMode === "dark" ? Moon : Monitor;
 
   const showScopeBar = SCOPE_TABS.has(activeTab);
 
@@ -247,16 +262,19 @@ export const AppShell: React.FC<AppShellProps> = ({
   const mobileMoreTabs: NavTab[] = ["reconcile", "overlap", "settings"];
 
   return (
-    <div className="min-h-screen flex bg-[var(--cv-surface)] text-[var(--cv-ink)]">
+    <div
+      className="min-h-screen flex bg-surface text-ink"
+      style={{ "--cv-top-bar": sampleMode ? "88px" : "53px" } as React.CSSProperties}
+    >
       {/* Desktop & Tablet Left Rail: contents spine at xl, 60px at md */}
-      <aside aria-label="Left navigation rail" className="hidden md:flex md:flex-col md:w-[60px] xl:w-[188px] shrink-0 border-r border-[var(--cv-rule)] bg-[var(--cv-rail)] sticky top-0 h-screen">
-        <div className="h-[52px] px-3.5 flex items-center gap-2.5 border-b border-[var(--cv-rule)]">
+      <aside aria-label="Left navigation rail" className="cv-rail hidden md:flex md:flex-col md:w-[60px] xl:w-[188px] shrink-0 border-r border-rule bg-rail sticky top-0 h-screen">
+        <div className="h-header px-3.5 flex items-center gap-2.5 border-b border-rule">
           <BrandMark size={30} />
           <div className="hidden xl:block min-w-0">
-            <div className="font-serif-display text-[20px] font-semibold leading-none tracking-tight text-[var(--cv-ink)]">
+            <div className="cv-wordmark font-serif-display text-xl font-semibold leading-none tracking-tight text-ink">
               Chavanni
             </div>
-            <div className="text-[7px] uppercase tracking-[0.18em] font-semibold text-[var(--cv-ink-muted)] mt-1.5 font-mono-code">
+            <div className="cv-tagline text-2xs label-case tracking-caps font-semibold text-ink-muted mt-1.5 font-label">
               Wealth passbook
             </div>
           </div>
@@ -277,24 +295,25 @@ export const AppShell: React.FC<AppShellProps> = ({
                     : item.label
                 }
                 onClick={() => onSelectTab(item.id)}
-                className={`relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-[13px] transition-colors ${
+                aria-current={active ? "page" : undefined}
+                className={`cv-nav-item relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-base motion-colors ${
                   active
-                    ? "text-[var(--cv-ink)] font-semibold"
-                    : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+                    ? "text-ink font-semibold"
+                    : "text-ink-muted hover:text-ink"
                 }`}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-[var(--cv-accent)]"
+                    className="cv-nav-mark absolute left-0 top-1.5 bottom-1.5 w-[2px] bg-indicator"
                   />
                 )}
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <span className="hidden xl:inline font-mono-code text-[9px] text-[var(--cv-ink-muted)] w-4 shrink-0" aria-hidden="true">
+                  <span className="cv-nav-index hidden xl:inline font-mono-figure text-2xs text-ink-muted w-4 shrink-0" aria-hidden="true">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-                  <Icon className="w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
-                  <span className="hidden xl:inline truncate font-serif-display text-[14px]">
+                  <Icon className="cv-nav-icon w-4 h-4 shrink-0 xl:hidden" aria-hidden="true" />
+                  <span className="cv-nav-label hidden xl:inline truncate font-serif-display text-md">
                     {item.label}
                   </span>
                   <span className="sr-only xl:hidden">{item.label}</span>
@@ -302,19 +321,19 @@ export const AppShell: React.FC<AppShellProps> = ({
                 {badge && badge.count > 0 && (
                   <>
                     <span
-                      className={`hidden xl:inline font-mono-code text-[10px] shrink-0 ${
+                      className={`hidden xl:inline font-mono-figure text-2xs shrink-0 ${
                         badge.tone === "warning"
-                          ? "text-[var(--cv-warning)]"
-                          : "text-[var(--cv-accent)]"
+                          ? "text-warning"
+                          : "text-accent"
                       }`}
                     >
                       {badge.count > 99 ? "99+" : badge.count}
                     </span>
                     <span
-                      className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-[2px] text-[9px] font-semibold ${
+                      className={`absolute top-0.5 right-0.5 xl:hidden inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-badge text-2xs font-semibold ${
                         badge.tone === "warning"
-                          ? "bg-[var(--cv-warning-soft)] text-[var(--cv-warning)]"
-                          : "bg-[var(--cv-accent-soft)] text-[var(--cv-accent)]"
+                          ? "bg-warning-soft text-warning"
+                          : "bg-accent-soft text-accent"
                       }`}
                     >
                       {badge.count > 99 ? "99+" : badge.count}
@@ -329,31 +348,29 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        <div className="p-2.5 border-t border-[var(--cv-rule)] space-y-1.5 hidden xl:block">
+        <div className="p-2.5 border-t border-rule space-y-1.5 hidden xl:block">
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              className="flex-1 flex items-center justify-between px-2 py-1 border border-[var(--cv-rule)] bg-transparent text-[11px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] hover:border-[var(--cv-rule-strong)] transition-colors"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Search className="w-3 h-3" />
-                <span>Quick jump</span>
+            <Button size="sm" className="flex-1" onClick={onOpenCommandPalette}>
+              <span className="flex flex-1 items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <Search />
+                  <span>Quick jump</span>
+                </span>
+                <kbd className="cv-kbd">⌘K</kbd>
               </span>
-              <kbd className="cv-kbd">⌘K</kbd>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenShortcuts}
+            </Button>
+            <IconButton
+              label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              aria-label="Keyboard shortcuts"
-              className="p-1.5 border border-[var(--cv-rule)] bg-transparent text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              variant="secondary"
+              size="sm"
+              onClick={onOpenShortcuts}
             >
-              <Keyboard className="w-3.5 h-3.5" />
-            </button>
+              <Keyboard />
+            </IconButton>
           </div>
-          <div className="px-1 font-mono-code text-[9px] tracking-[0.03em] text-[var(--cv-ink-muted)]">
-            Saved here · 20 Dec
+          <div className="px-1 font-mono-figure text-2xs tracking-wide text-ink-muted">
+            Saved locally
           </div>
         </div>
       </aside>
@@ -361,21 +378,20 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Main Column + Optional Push Right Panel */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Contextual Top Bar + permanent sample strip */}
-        <header className="sticky top-0 z-30 bg-[var(--cv-surface)] border-b border-[var(--cv-rule-strong)]">
+        <header className="cv-topbar sticky top-0 z-(--z-chrome) bg-surface border-b border-rule-strong">
         <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 sm:px-6 xl:grid-cols-[auto_minmax(0,1fr)_auto] xl:gap-x-3">
-          <div className="col-start-1 row-start-1 flex min-h-[52px] min-w-0 items-center gap-2.5">
+          <div className="col-start-1 row-start-1 flex min-h-header min-w-0 items-center gap-2.5">
             <div className="md:hidden shrink-0">
               <BrandMark size={24} />
             </div>
 
             {showScopeBar ? (
               <>
-                <span className="font-mono-code text-[9px] uppercase tracking-[0.14em] font-semibold text-[var(--cv-ink-muted)] hidden lg:inline">
+                <span className="cv-scope-label font-label text-2xs label-case tracking-label font-semibold text-ink-muted hidden lg:inline">
                   Scope
                 </span>
-                <select
-                  aria-label="PAN scope"
-                  value={selectedPan}
+                <span
+                  className="inline-flex min-w-0"
                   onPointerEnter={(e) => {
                     if (e.pointerType === "mouse") {
                       scheduleIntent("pan", () => onPrefetchPanChoices?.());
@@ -390,26 +406,29 @@ export const AppShell: React.FC<AppShellProps> = ({
                     clearIntent("pan");
                     onCancelPrefetchPanChoices?.();
                   }}
-                  onChange={(e) => {
-                    clearIntent("pan");
-                    onSelectPan(e.target.value);
-                  }}
-                  className="min-w-0 max-w-[170px] xl:max-w-[200px] truncate text-[13px] font-medium px-0.5 py-0.5 rounded-none border-0 border-b border-[var(--cv-rule-strong)] bg-transparent text-[var(--cv-ink)]"
                 >
-                  <option value="">Family (All PANs)</option>
-                  {pans.map((p) => (
-                    <option key={p.pan_id} value={p.pan_id}>
-                      {panOptionLabel(p)}
-                    </option>
-                  ))}
-                </select>
+                  <Select
+                    label="PAN scope"
+                    appearance="plain"
+                    value={selectedPan}
+                    onValueChange={(next) => {
+                      clearIntent("pan");
+                      onSelectPan(next);
+                    }}
+                    options={[
+                      { value: "", label: "Family (All PANs)" },
+                      ...pans.map((p) => ({ value: p.pan_id, label: panOptionLabel(p) })),
+                    ]}
+                    className="max-w-44"
+                  />
+                </span>
               </>
             ) : (
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--cv-ink)]">
+              <div className="flex items-center gap-2 text-base font-semibold text-ink">
                 <span>
                   {FLAT_NAV.find((n) => n.id === activeTab)?.label || "Chavanni"}
                 </span>
-                <span className="hidden sm:inline text-[12px] font-normal text-[var(--cv-ink-muted)]">
+                <span className="hidden sm:inline text-sm font-normal text-ink-muted">
                   · Household-wide
                 </span>
               </div>
@@ -418,111 +437,77 @@ export const AppShell: React.FC<AppShellProps> = ({
 
           {showScopeBar && (
             <div
-              className="col-span-full row-start-2 flex flex-wrap items-center gap-1 pb-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:gap-x-3 xl:py-1"
+              className="col-span-full row-start-2 flex min-w-0 items-center gap-1 pb-1.5 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:gap-x-2 xl:py-1"
               role="group"
               aria-label="Asset type"
               aria-busy={loading ? true : undefined}
             >
-              {SCOPE_BUTTONS.map(({ id, label }) => {
-                const isBank = id === "bank";
-                const pressed = isBank ? bankAccountsActive : !bankAccountsActive && selectedBucket === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={pressed}
-                    {...(isBank ? {} : bucketIntentProps(id))}
-                    onClick={() => {
-                      clearIntent();
-                      if (isBank) onOpenBankAccounts();
-                      else onSelectBucket(id);
-                    }}
-                    className={`border px-2 py-1 text-[12px] whitespace-nowrap transition-colors xl:px-0 xl:py-0.5 xl:border-x-0 xl:border-t-0 xl:border-b-2 ${
-                      pressed
-                        ? "border-[var(--cv-accent)] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold xl:bg-transparent xl:text-[var(--cv-ink)]"
-                        : "border-[var(--cv-rule)] bg-[var(--cv-surface-raised)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)] xl:border-transparent xl:bg-transparent"
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {label}
-                      {loading && pressed && !isBank && (
-                        <span
-                          aria-hidden="true"
-                          className="inline-block w-2.5 h-2.5 rounded-full border-2 border-current border-t-transparent animate-spin"
-                        />
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
+              <div className="min-w-0" {...bucketIntentProps}>
+                <SegmentedControl
+                  label="Asset filters"
+                  size="sm"
+                  value={bankAccountsActive ? "" : selectedBucket}
+                  onValueChange={chooseBucket}
+                  items={bucketItems}
+                />
+              </div>
+              <Button
+                size="sm"
+                variant={bankAccountsActive ? "primary" : undefined}
+                aria-pressed={bankAccountsActive}
+                className="shrink-0 whitespace-nowrap"
+                onClick={() => {
+                  leaveBucket();
+                  clearIntent();
+                  onOpenBankAccounts();
+                }}
+              >
+                Bank accounts
+              </Button>
             </div>
           )}
 
           <div className="col-start-2 row-start-1 flex items-center gap-1.5 xl:col-start-3">
             {loading && (
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border border-[var(--cv-accent)]/40 bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] text-[11px] font-semibold"
-              >
-                <RefreshCw className="w-3 h-3 animate-spin" />
+              <Badge role="status" aria-live="polite" tone="accent">
+                <RefreshCw className="animate-spin" />
                 <span className="hidden sm:inline">Updating…</span>
-              </span>
+              </Badge>
             )}
 
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={onOpenCommandPalette}
               title="Quick jump & search (Ctrl/⌘K)"
               aria-label="Search ⌘K, open quick jump command palette"
-              className="inline-flex items-center gap-1.5 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
+              icon={<Search />}
             >
-              <Search className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Search…</span>
               <kbd className="cv-kbd hidden lg:inline-flex">⌘K</kbd>
-            </button>
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              size="sm"
               onClick={onTogglePrivacy}
               title="Toggle privacy masking (shortcut: P)"
               aria-pressed={privacy}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[12px] transition-colors ${
-                privacy
-                  ? "border-[var(--cv-accent)] bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] font-semibold"
-                  : "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-              }`}
+              icon={privacy ? <EyeOff /> : <Eye />}
             >
-              {privacy ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{privacy ? "Masked" : "Privacy"}</span>
-            </button>
+              <span className="sr-only sm:not-sr-only">{privacy ? "Masked" : "Privacy"}</span>
+            </Button>
 
-            <button
-              type="button"
-              onClick={onCycleTheme}
-              title={`Theme: ${themeMode} (click to switch)`}
-              aria-label={`Theme: ${themeMode}`}
-              className="inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-            >
-              <ThemeIcon className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline capitalize">{themeMode}</span>
-            </button>
+            <ThemeMenu />
 
-            <button
-              type="button"
-              onClick={onLogout}
-              title="Sign out"
-              aria-label="Sign out"
-              className="inline-flex items-center gap-1 px-1.5 py-1 text-[12px] text-[var(--cv-ink-muted)] hover:text-[var(--cv-loss)]"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </button>
+            <IconButton label="Sign out" size="sm" onClick={onLogout}>
+              <LogOut />
+            </IconButton>
           </div>
 
           {loading && (
             <div
               aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-[2px] bg-[var(--cv-accent)] animate-pulse"
+              className="absolute inset-x-0 bottom-0 h-[2px] bg-indicator animate-pulse"
             />
           )}
         </div>
@@ -530,27 +515,26 @@ export const AppShell: React.FC<AppShellProps> = ({
           <div
             role="status"
             aria-label="Sample data"
-            className="px-3 sm:px-6 py-1.5 border-t border-[var(--cv-gold)]/50 bg-[var(--cv-gold-soft)] text-[12px] text-[var(--cv-ink)] flex items-center justify-between gap-2"
+            className="px-3 sm:px-6 py-1.5 border-t border-highlight/50 bg-highlight-soft text-sm text-ink flex items-center justify-between gap-2"
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className="inline-flex shrink-0 items-center font-mono-code text-[9px] font-semibold uppercase tracking-[0.14em] text-[var(--cv-gold)]">
+              <span className="inline-flex shrink-0 items-center font-label text-2xs font-semibold label-case tracking-label text-highlight">
                 Sample data
               </span>
-              <span className="hidden sm:inline text-[12px] text-[var(--cv-ink-muted)]">
+              <span className="hidden sm:inline text-sm text-ink-muted">
                 Made-up numbers. Your ledger is unchanged; feeds do not run.
               </span>
-              <span className="sm:hidden truncate text-[11.5px] text-[var(--cv-ink-muted)]">
+              <span className="sm:hidden truncate text-sm text-ink-muted">
                 Made-up numbers · your ledger is unchanged
               </span>
             </div>
-            <button
-              type="button"
+            <Button
+              size="sm"
               title="Leave sample data and delete the sample database"
               onClick={() => void onLeaveSample?.()}
-              className="shrink-0 px-2 py-0.5 border border-[var(--cv-rule-strong)] bg-transparent text-[12px] font-semibold hover:border-[var(--cv-accent)]"
             >
               Leave
-            </button>
+            </Button>
           </div>
         )}
         </header>
@@ -566,7 +550,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Bottom Tab Bar (<768px) */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-[var(--cv-surface-raised)] border-t border-[var(--cv-rule-strong)] flex items-center justify-around h-14 px-0.5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-(--z-chrome) bg-surface-raised border-t border-rule-strong flex items-center justify-around h-14 px-0.5"
       >
         {mobilePrimaryTabs.map((tabId) => {
           const item = FLAT_NAV.find((n) => n.id === tabId)!;
@@ -586,8 +570,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onSelectTab(item.id);
                 setMoreOpen(false);
               }}
-              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1 text-[11px] ${
-                active ? "text-[var(--cv-accent)] font-semibold" : "text-[var(--cv-ink-muted)]"
+              className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1 text-xs ${
+                active ? "text-accent font-semibold" : "text-ink-muted"
               }`}
             >
               <span className="inline-flex items-center justify-center" aria-hidden="true">
@@ -597,10 +581,10 @@ export const AppShell: React.FC<AppShellProps> = ({
               {badge && badge.count > 0 && (
                 <>
                   <span
-                    className={`absolute top-0.5 right-1 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-[9px] leading-none font-semibold ${
+                    className={`absolute top-0.5 right-1 inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-2xs leading-none font-semibold ${
                       badge.tone === "warning"
-                        ? "bg-[var(--cv-warning)] text-[var(--cv-warning-ink)]"
-                        : "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)]"
+                        ? "bg-warning text-warning-ink"
+                        : "bg-accent text-accent-ink"
                     }`}
                   >
                     {badge.count > 99 ? "99+" : badge.count}
@@ -620,10 +604,10 @@ export const AppShell: React.FC<AppShellProps> = ({
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
-            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-[11px] ${
+            className={`flex flex-col items-center justify-center gap-0.5 px-2 py-1 text-xs ${
               mobileMoreTabs.includes(activeTab)
-                ? "text-[var(--cv-accent)] font-semibold"
-                : "text-[var(--cv-ink-muted)]"
+                ? "text-accent font-semibold"
+                : "text-ink-muted"
             }`}
           >
             <MoreHorizontal className="w-4 h-4" />
@@ -634,7 +618,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               ref={moreMenuRef}
               role="menu"
               aria-label="More screens"
-              className="absolute bottom-14 right-0 w-48 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] shadow-[var(--cv-shadow-raised)] p-1.5"
+              className="absolute bottom-14 right-0 w-48 rounded-popup border border-rule-strong bg-surface-raised shadow-raised p-1.5"
             >
               {mobileMoreTabs.map((tabId) => {
                 const item = FLAT_NAV.find((n) => n.id === tabId)!;
@@ -649,10 +633,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                       onSelectTab(item.id);
                       setMoreOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2 px-3 py-2 text-[13px] rounded-[2px] ${
+                    className={`w-full flex items-center gap-2 px-3 py-2 text-base rounded-item ${
                       active
-                        ? "bg-[var(--cv-accent-soft)] text-[var(--cv-accent)] font-semibold"
-                        : "hover:bg-[var(--cv-surface-sunken)]"
+                        ? "bg-accent-soft text-accent font-semibold"
+                        : "hover:bg-surface-hover"
                     }`}
                   >
                     <Icon className="w-4 h-4" />

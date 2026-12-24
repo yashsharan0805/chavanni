@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Download, Plus, Upload } from "lucide-react";
+import { Download, Plus, Upload } from "../components/ui/icons";
 import type { components } from "../api/schema";
 import { HoldingsEventsTab } from "../components/holdings/HoldingsEventsTab";
 import { HoldingsLotsTab } from "../components/holdings/HoldingsLotsTab";
@@ -10,6 +10,7 @@ import type { EventEditPayload } from "../lib/eventEdit";
 import type { HoldingsSubTab } from "../lib/holdingsPanel";
 import { BankAccountsTab } from "../components/holdings/BankAccountsTab";
 import NpsPanel from "../components/nps/NpsPanel";
+import { Button, Callout, Tabs, buttonClass } from "../components/ui";
 
 type RecentEventDto = components["schemas"]["RecentEventDto"];
 type LotDto = components["schemas"]["LotDto"];
@@ -98,52 +99,32 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
     <div className="space-y-4">
       <h1 className="sr-only">Holdings</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 border border-[var(--cv-rule)] rounded-[2px] bg-[var(--cv-surface-raised)] p-1 shadow-[var(--cv-shadow-card)]">
-          {(["positions", "lots", "events", "bank"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              aria-pressed={subTab === t}
-              onClick={() => onSelectSubTab(t)}
-              className={`px-3 py-1 rounded-[2px] text-[13px] transition-colors ${
-                subTab === t
-                  ? "bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold"
-                  : "text-[var(--cv-ink-muted)] hover:text-[var(--cv-ink)]"
-              }`}
-            >
-              {t === "positions"
-                ? `Positions (${holdings.length})`
-                : t === "lots"
-                ? `Open lots (${lots.length})`
-                : t === "events" ? `Ledger events (${events.length})` : "Bank accounts"}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="Holdings views"
+          value={subTab}
+          onValueChange={onSelectSubTab}
+          items={[
+            { value: "positions", label: `Positions (${holdings.length})` },
+            { value: "lots", label: `Open lots (${lots.length})` },
+            { value: "events", label: `Ledger events (${events.length})` },
+            { value: "bank", label: "Bank accounts" },
+          ]}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenManualPanel}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] bg-[var(--cv-accent)] hover:bg-[var(--cv-accent-hover)] text-[var(--cv-accent-ink)] text-[13px] font-semibold transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add transaction / asset</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenInbox()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import CAS / Excel</span>
-          </button>
+          <Button variant="primary" icon={<Plus />} onClick={onOpenManualPanel}>
+            Add transaction / asset
+          </Button>
+          <Button icon={<Upload />} onClick={() => onOpenInbox()}>
+            Import CAS / Excel
+          </Button>
           <a
             href="/api/export/ledger.zip"
             download={sampleMode ? "chavanni_sample_ledger.zip" : "chavanni_ledger.zip"}
             title="Complete importable ledger archive: portfolio, history, corporate actions, tax-class choices and settings"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className={buttonClass("secondary", "md")}
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download />
             <span>Full ledger archive</span>
           </a>
           <a
@@ -154,20 +135,17 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
             }
             download={sampleMode ? "chavanni_sample_ledger.csv" : "chavanni_ledger.csv"}
             title="Current ledger events as CSV"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[2px] border border-[var(--cv-rule-strong)] bg-[var(--cv-surface-raised)] text-[13px] hover:border-[var(--cv-accent)]"
+            className={buttonClass("secondary", "md")}
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download />
             <span>Export CSV</span>
           </a>
         </div>
       </div>
 
       {notice && (
-        <div
-          role="status"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold"
-        >
-          {notice}
+        <div role="status">
+          <Callout tone="success">{notice}</Callout>
         </div>
       )}
       {subTab !== "bank" && (bucket === "all" || bucket === "nps") && (
@@ -175,20 +153,12 @@ export const HoldingsPage: React.FC<HoldingsPageProps> = ({
       )}
 
       {actionMsg && (
-        <div
-          role="status"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-gain)] bg-[var(--cv-gain-soft)] text-[var(--cv-gain)] text-[13px] font-semibold"
-        >
-          {actionMsg}
+        <div role="status">
+          <Callout tone="success">{actionMsg}</Callout>
         </div>
       )}
       {actionErr && (
-        <div
-          role="alert"
-          className="p-2.5 rounded-[2px] border border-[var(--cv-error)] bg-[var(--cv-error-soft)] text-[var(--cv-error)] text-[13px]"
-        >
-          {actionErr}
-        </div>
+        <Callout tone="error">{actionErr}</Callout>
       )}
       {deleteShortfall && (
         <ShortfallNotice

@@ -53,7 +53,7 @@ export const Money: React.FC<MoneyProps> = ({
   if (value === null || value === undefined || value === "") {
     return (
       <span
-        className={`text-[var(--cv-ink-muted)] whitespace-nowrap ${className}`}
+        className={`text-ink-muted whitespace-nowrap ${className}`}
         title="Price or value unavailable"
       >
         —
@@ -63,7 +63,7 @@ export const Money: React.FC<MoneyProps> = ({
 
   const num = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(num)) {
-    return <span className={`text-[var(--cv-ink-muted)] whitespace-nowrap ${className}`}>—</span>;
+    return <span className={`text-ink-muted whitespace-nowrap ${className}`}>—</span>;
   }
 
   const symbol = currency === "USD" ? "$" : "₹";
@@ -79,13 +79,13 @@ export const Money: React.FC<MoneyProps> = ({
 
   const toneClass =
     neutralZero && isZero
-      ? "text-[var(--cv-ink-muted)]"
+      ? "text-ink-muted"
       : signed
       ? isPos
-        ? "text-[var(--cv-gain)]"
+        ? "text-gain"
         : isNeg
-        ? "text-[var(--cv-loss)]"
-        : "text-[var(--cv-ink-muted)]"
+        ? "text-loss"
+        : "text-ink-muted"
       : "";
 
   const lineClass = wrapPct ? "inline-flex flex-wrap gap-x-1.5" : "whitespace-nowrap";
@@ -102,7 +102,7 @@ export const Money: React.FC<MoneyProps> = ({
   const arrow = showArrow ? (isPos ? "▲ " : isNeg ? "▼ " : "") : "";
 
   if (privacy) {
-    const privacyClass = wrapPct ? "font-mono-code" : "inline-block font-mono-code";
+    const privacyClass = wrapPct ? "font-mono-figure" : "inline-block font-mono-figure";
     return (
       <span
         className={`${privacyClass} ${lineClass} ${toneClass} ${className}`}
@@ -143,7 +143,7 @@ export const ReturnBadge: React.FC<ReturnBadgeProps> = ({
     if (leftOutNote) {
       return (
         <span
-          className="text-[12px] text-[var(--cv-warning)] whitespace-nowrap"
+          className="text-sm text-warning whitespace-nowrap"
           title={leftOutNote}
           aria-label={`${kind} left out. ${leftOutNote}`}
         >
@@ -151,16 +151,16 @@ export const ReturnBadge: React.FC<ReturnBadgeProps> = ({
         </span>
       );
     }
-    return <span className="text-[var(--cv-ink-muted)] whitespace-nowrap">—</span>;
+    return <span className="text-ink-muted whitespace-nowrap">—</span>;
   }
   const num = Number(ratePct);
   const pos = num > 0;
   const neg = num < 0;
   const tone = pos
-    ? "text-[var(--cv-gain)]"
+    ? "text-gain"
     : neg
-    ? "text-[var(--cv-loss)]"
-    : "text-[var(--cv-ink-muted)]";
+    ? "text-loss"
+    : "text-ink-muted";
   const glyph = pos ? "▲ " : neg ? "▼ " : "";
   const sign = pos ? "+" : neg ? "−" : "";
   const subLabel = kind === "TWR" ? "portfolio" : "your money";
@@ -174,7 +174,7 @@ export const ReturnBadge: React.FC<ReturnBadgeProps> = ({
         {annualised ? " p.a." : ""}
       </span>
       {!compact && (
-        <span className="text-[11px] text-[var(--cv-ink-muted)] whitespace-nowrap">
+        <span className="text-xs text-ink-muted whitespace-nowrap">
           {kind} · {subLabel}
         </span>
       )}

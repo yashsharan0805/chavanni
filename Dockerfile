@@ -3,9 +3,10 @@
 FROM node:22-slim AS frontend-builder
 WORKDIR /build/frontend
 RUN corepack enable && corepack prepare pnpm@12.29.0 --activate
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --allow-build=esbuild
 COPY frontend/ ./
+COPY THIRD_PARTY_NOTICES.md /build/
 RUN pnpm build
 
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS python-builder

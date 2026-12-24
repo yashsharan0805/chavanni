@@ -430,3 +430,145 @@ def test_overview_api_accepts_five_year_period(tmp_path: Path) -> None:
         r = client.get("/api/overview?period=5Y")
         assert r.status_code == 200
         assert "twr_series" in r.json()
+
+
+def test_overview_market_cap_eligibility_excludes_debt_etf_and_unknown_fund(tmp_path: Path) -> None:
+    from chavanni.core.db.connect import write_tx
+
+    cfg, client = _auth_client(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    now = "2026-12-23T00:00:00Z"
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Self', 1, ?)",
+            (now,),
+        )
+        acc_id = int(
+            conn.execute(
+                """
+                INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, created_at)
+                VALUES ('demat', 'Zerodha', 'Z1', 'ABCDE1234F', 'single', ?)
+                """,
+                (now,),
+            ).lastrowid
+        )
+        debt_etf = int(
+            conn.execute(
+                """
+                INSERT INTO instruments (kind, isin, ticker, exchange, name, category, sub_category, currency)
+                VALUES ('etf', 'INF732E01037', 'LIQUIDBEES', 'NSE', 'Nippon India ETF Liquid BeES',
+                        'Exchange Traded Funds (ETFs)', 'Debt ETF', 'INR')
+                """
+            ).lastrowid
+        )
+        generic_debt_etf = int(
+            conn.execute(
+                """
+                INSERT INTO instruments (kind, isin, ticker, exchange, name, category, sub_category, currency)
+                VALUES ('etf', 'INF740KA1EU7', 'LIQUIDADD', 'NSE', 'DSP NIFTY 1D Rate Liquid ETF',
+                        'Other Scheme', 'Other ETFs', 'INR')
+                """
+            ).lastrowid
+        )
+        unknown_mf = int(
+            conn.execute(
+                """
+                INSERT INTO instruments (kind, isin, exchange, name, category, sub_category, currency)
+                VALUES ('mutual_fund', 'INF000A01005', 'AMFI', 'Mystery Opportunities Fund', NULL, NULL, 'INR')
+                """
+            ).lastrowid
+        )
+        for idx, (inst_id, qty, px) in enumerate(
+            ((debt_etf, "10", "1000"), (generic_debt_etf, "5", "1000"), (unknown_mf, "20", "100"))
+        ):
+            conn.execute(
+                """
+                INSERT INTO ledger_events (
+                    event_type, account_id, instrument_id, trade_date,
+                    quantity, price, amount, fees, source_kind, dedup_key, occurrence_index, created_at
+                ) VALUES ('BUY', ?, ?, '2026-12-01', ?, ?, ?, '0', 'manual', ?, 0, ?)
+                """,
+                (acc_id, inst_id, qty, px, str(Decimal(qty) * Decimal(px)), f"k_{idx}", now),
+            )
+            if inst_id != generic_debt_etf:
+                conn.execute(
+                    "INSERT INTO prices (instrument_id, as_of, source, price, currency) VALUES (?, '2026-12-22', 'test', ?, 'INR')",
+                    (inst_id, px),
+                )
+    conn.close()
+
+    with client:
+        ov = client.get("/api/overview").json()
+
+    assert ov["market_cap_mix"] == []
+    assert ov["market_cap_eligible_count"] == 0
+    assert ov["market_cap_unpriced_count"] == 0
+
+
+def test_overview_market_cap_eligibility_counts_unpriced_and_missing_disclosure(tmp_path: Path) -> None:
+    from chavanni.core.db.connect import write_tx
+
+    cfg, client = _auth_client(tmp_path)
+    conn = connect_rw(cfg.db_path)
+    now = "2026-12-23T00:00:00Z"
+    with write_tx(conn):
+        conn.execute(
+            "INSERT INTO pans (pan, label, is_primary, created_at) VALUES ('ABCDE1234F', 'Self', 1, ?)",
+            (now,),
+        )
+        acc_id = int(
+            conn.execute(
+                """
+                INSERT INTO accounts (kind, institution, external_id, owner_pan, holding_pattern, created_at)
+                VALUES ('demat', 'Zerodha', 'Z1', 'ABCDE1234F', 'single', ?)
+                """,
+                (now,),
+            ).lastrowid
+        )
+        eq_mf = int(
+            conn.execute(
+                """
+                INSERT INTO instruments (kind, isin, exchange, name, category, sub_category, currency)
+                VALUES ('mutual_fund', 'INF879O01027', 'AMFI', 'Sample Equity Flexi Cap',
+                        'Equity Scheme', 'Flexi Cap Fund', 'INR')
+                """
+            ).lastrowid
+        )
+        unpriced_stock = int(
+            conn.execute(
+                """
+                INSERT INTO instruments (kind, isin, ticker, exchange, name, currency)
+                VALUES ('equity', 'INE002A01018', 'RELIANCE', 'NSE', 'Reliance Industries Ltd', 'INR')
+                """
+            ).lastrowid
+        )
+        conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date,
+                quantity, price, amount, fees, source_kind, dedup_key, occurrence_index, created_at
+            ) VALUES ('BUY', ?, ?, '2026-12-01', '100', '50', '5000', '0', 'manual', 'k_mf', 0, ?)
+            """,
+            (acc_id, eq_mf, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO ledger_events (
+                event_type, account_id, instrument_id, trade_date,
+                quantity, price, amount, fees, source_kind, dedup_key, occurrence_index, created_at
+            ) VALUES ('BUY', ?, ?, '2026-12-01', '2', '2500', '5000', '0', 'manual', 'k_eq', 0, ?)
+            """,
+            (acc_id, unpriced_stock, now),
+        )
+        conn.execute(
+            "INSERT INTO prices (instrument_id, as_of, source, price, currency) VALUES (?, '2026-12-22', 'amfi_nav', '52', 'INR')",
+            (eq_mf,),
+        )
+    conn.close()
+
+    with client:
+        ov = client.get("/api/overview").json()
+
+    assert ov["market_cap_mix"] == []
+    assert ov["market_cap_eligible_count"] == 2
+    assert ov["market_cap_unpriced_count"] == 1

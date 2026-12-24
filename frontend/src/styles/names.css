@@ -1,0 +1,246 @@
+/*
+ * The names screens and components use as Tailwind classes. theme.css loads them for the app, and each
+ * file in src/systems loads them again beside its own, so both sets sort together in one sheet.
+ */
+@theme {
+  /* Spacing: every p-, m-, gap-, w-, h- step is 4px (half-steps are 2px). */
+  --spacing: 4px;
+  /* The top bar's height; panels and sticky columns start below it (h-header, top-header). */
+  --spacing-header: calc(var(--spacing) * 13);
+
+  --font-weight-normal: 400;
+
+  /* Letter spacing for running text. The spacing of labels is named below. */
+  --tracking-tight: -0.025em;
+  --tracking-snug: -0.015em;
+  --tracking-normal: 0em;
+
+  /* Line height, for text set outside the type scale's own pairs. */
+  --leading-none: 1;
+  --leading-display: 1.15;
+  --leading-tight: 1.25;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+
+  /* Corners that are the same in every theme: a colour swatch, and dots and round avatars. */
+  --radius-swatch: 2px;
+  --radius-full: 9999px;
+  --shadow-thumb: 0 1px 2px rgb(0 0 0 / 0.25);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Stacking, lowest first. Use as z-(--z-dialog); Tailwind makes no z-* names from these.
+     Inside a ledger table: body cells, header, the corner cell. */
+  --z-sticky-cell: 2;
+  --z-sticky-head: 3;
+  --z-sticky-corner: 4;
+  /* Content lifted over a decoration (the sign-in screen's rings), and a list dropped from a field. */
+  --z-lifted: 10;
+  /* The top bar and the phone tab bar. */
+  --z-chrome: 20;
+  /* The scrim behind the slide-over panel, which covers the chrome below it, then the panel. */
+  --z-scrim: 30;
+  --z-panel: 40;
+  /* Dialogs and the quick-jump palette, over everything on the page. */
+  --z-dialog: 50;
+  /* Selects, menus and popovers, which can open from inside a dialog. */
+  --z-popover: 60;
+  /* Tips, over the popover that holds their trigger. */
+  --z-tooltip: 70;
+}
+
+/* Roles as class names. "inline" writes the role itself into each class, so a part of the page that
+   carries its own data-look (a theme preview, the gallery) shows its own theme. */
+@theme inline {
+  --font-sans: var(--cv-font-text);
+  --font-display: var(--cv-font-display);
+  --font-mono: var(--cv-font-code);
+  --font-label: var(--cv-font-label);
+  --font-weight-semibold: var(--cv-weight-strong);
+
+  /* Type scale (px, with its line height). Body text in dense tables is base. A theme with its own
+     scale sets --cv-text-* and --cv-lead-*; the rest take the sizes here. */
+  --text-sm: var(--cv-text-sm, 12px);
+  --text-sm--line-height: var(--cv-lead-sm, 18px);
+  --text-base: var(--cv-text-base, 13px);
+  --text-base--line-height: var(--cv-lead-base, 20px);
+  --text-md: var(--cv-text-md, 14px);
+  --text-md--line-height: var(--cv-lead-md, 22px);
+  --text-lg: var(--cv-text-lg, 16px);
+  --text-lg--line-height: var(--cv-lead-lg, 24px);
+  --text-xl: var(--cv-text-xl, 20px);
+  --text-xl--line-height: var(--cv-lead-xl, 28px);
+  --text-2xl: var(--cv-text-2xl, 24px);
+  --text-2xl--line-height: var(--cv-lead-2xl, 32px);
+  --text-3xl: var(--cv-text-3xl, 32px);
+  --text-3xl--line-height: var(--cv-lead-3xl, 40px);
+  --text-4xl: var(--cv-text-4xl, 40px);
+  --text-4xl--line-height: var(--cv-lead-4xl, 48px);
+  --text-5xl: var(--cv-text-5xl, 48px);
+  --text-5xl--line-height: var(--cv-lead-5xl, 56px);
+
+  --text-2xs: var(--cv-text-2xs);
+  --text-2xs--line-height: 14px;
+  --text-xs: var(--cv-text-xs);
+  --text-xs--line-height: 16px;
+
+  /* Spacing of labels, scaled by the theme: full for spaced capitals, none for sentence case. label
+     is for the wider-spaced ones that name a whole area (the hero, the top bar, the sign-in screen). */
+  --tracking-wide: calc(0.025em * var(--cv-label-spread));
+  --tracking-wider: calc(0.05em * var(--cv-label-spread));
+  --tracking-caps: calc(0.08em * var(--cv-label-spread));
+  --tracking-label: calc(0.13em * var(--cv-label-spread));
+
+  --radius-control: var(--cv-radius-control);
+  --radius-field: var(--cv-radius-field);
+  --radius-card: var(--cv-radius-card);
+  --radius-box: var(--cv-radius-box);
+  --radius-popup: var(--cv-radius-popup);
+  --radius-item: var(--cv-radius-item);
+  --radius-track: var(--cv-radius-track);
+  --radius-badge: var(--cv-radius-badge);
+  /* Tick boxes and key caps are too small for a big corner. */
+  --radius-check: min(var(--cv-radius-item), 4px);
+
+  --shadow-card: var(--cv-shadow-card);
+  --shadow-button: var(--cv-shadow-button);
+  --shadow-raised: var(--cv-shadow-raised);
+  --shadow-overlay: var(--cv-shadow-overlay);
+  /* Rules drawn as inset shadows, so they add no width: a pressed segment's ring, the selected
+     row's accent mark, a sticky column's edge. */
+  --shadow-ring: inset 0 0 0 1px var(--cv-rule-strong);
+  --shadow-mark: inset 3px 0 0 var(--cv-indicator);
+  --shadow-edge: inset -1px 0 0 var(--cv-rule);
+
+  --color-surface: var(--cv-surface);
+  --color-rail: var(--cv-rail);
+  --color-surface-raised: var(--cv-surface-raised);
+  --color-surface-sunken: var(--cv-surface-sunken);
+  --color-surface-hover: var(--cv-surface-hover);
+  --color-surface-track: var(--cv-surface-track);
+  --color-ink: var(--cv-ink);
+  --color-ink-muted: var(--cv-ink-muted);
+  --color-rule: var(--cv-rule);
+  --color-rule-strong: var(--cv-rule-strong);
+  --color-rule-control: var(--cv-rule-control);
+  --color-rule-button: var(--cv-rule-button);
+  --color-primary: var(--cv-primary);
+  --color-primary-hover: var(--cv-primary-hover);
+  --color-primary-edge: var(--cv-primary-edge);
+  --color-primary-ink: var(--cv-primary-ink);
+  --color-button: var(--cv-button);
+  --color-button-hover: var(--cv-button-hover);
+  --color-accent: var(--cv-accent);
+  --color-accent-hover: var(--cv-accent-hover);
+  --color-accent-ink: var(--cv-accent-ink);
+  --color-accent-soft: var(--cv-accent-soft);
+  --color-indicator: var(--cv-indicator);
+  --color-focus: var(--cv-focus);
+  --color-check: var(--cv-check);
+  --color-check-edge: var(--cv-check-edge);
+  --color-check-ink: var(--cv-check-ink);
+  --color-highlight: var(--cv-highlight);
+  --color-highlight-soft: var(--cv-highlight-soft);
+  --color-gain: var(--cv-gain);
+  --color-gain-soft: var(--cv-gain-soft);
+  --color-loss: var(--cv-loss);
+  --color-loss-soft: var(--cv-loss-soft);
+  --color-loss-ink: var(--cv-loss-ink);
+  --color-warning: var(--cv-warning);
+  --color-warning-ink: var(--cv-warning-ink);
+  --color-warning-soft: var(--cv-warning-soft);
+  --color-error: var(--cv-error);
+  --color-error-soft: var(--cv-error-soft);
+  --color-scrim: var(--cv-scrim);
+  --color-chart-main: var(--cv-chart-main);
+  --color-chart-compare: var(--cv-chart-compare);
+  --color-chart-1: var(--cv-chart-1);
+  --color-chart-2: var(--cv-chart-2);
+  --color-chart-3: var(--cv-chart-3);
+  --color-chart-4: var(--cv-chart-4);
+  --color-chart-5: var(--cv-chart-5);
+  --color-chart-6: var(--cv-chart-6);
+  --color-brand: var(--cv-brand);
+  --color-brand-ink: var(--cv-brand-ink);
+  --color-brand-ink-muted: var(--cv-brand-ink-muted);
+  --color-brand-ink-subtle: var(--cv-brand-ink-subtle);
+  --color-brand-line: var(--cv-brand-line);
+  --color-brand-icon: var(--cv-brand-icon);
+  --color-seal: var(--cv-seal);
+  --color-seal-ring: var(--cv-seal-ring);
+  --color-seal-ink: var(--cv-seal-ink);
+}
+
+/* Small labels: capitals in one theme, as written in another. Pair with a tracking-* class. */
+@utility label-case {
+  text-transform: var(--cv-label-case);
+}
+/* The words on a button. */
+@utility control-text {
+  font-family: var(--cv-font-control);
+  text-transform: var(--cv-control-case);
+  letter-spacing: var(--cv-control-tracking);
+}
+/* The main button's surface: the fill, its edge, and the theme's finish over it (glass, a glow). */
+@utility primary-finish {
+  background-color: var(--cv-primary);
+  background-image: var(--cv-primary-finish);
+  background-origin: border-box;
+  border-color: var(--cv-primary-edge);
+  color: var(--cv-primary-ink);
+  box-shadow: var(--cv-shadow-button);
+  @media (hover: hover) {
+    &:hover:not([data-disabled], [aria-busy="true"]) {
+      background-color: var(--cv-primary-hover);
+      background-image: var(--cv-primary-finish-hover);
+    }
+  }
+  @media (forced-colors: active) {
+    background-image: none;
+  }
+}
+
+/* Motion presets. Each names what moves and takes its timing from the tokens, so a change to
+   --cv-duration-* or --ease-out reaches every animation. motion-reduce:transition-none still applies. */
+@utility motion-colors {
+  transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow;
+  transition-duration: var(--cv-duration-fast);
+  transition-timing-function: var(--ease-out);
+}
+/* Buttons: colours plus the 1px press nudge. */
+@utility motion-press {
+  transition-property: color, background-color, border-color, box-shadow, translate;
+  transition-duration: var(--cv-duration-fast);
+  transition-timing-function: var(--ease-out);
+}
+/* Menus, popovers, list boxes: fade and grow from 95%. */
+@utility motion-pop {
+  transition-property: opacity, scale;
+  transition-duration: var(--cv-duration-fast);
+  transition-timing-function: var(--ease-out);
+}
+/* Dialogs and sheets: fade and rise a few pixels. */
+@utility motion-enter {
+  transition-property: opacity, translate;
+  transition-duration: var(--cv-duration-base);
+  transition-timing-function: var(--ease-out);
+}
+/* Backdrops. */
+@utility motion-fade {
+  transition-property: opacity;
+  transition-duration: var(--cv-duration-base);
+  transition-timing-function: var(--ease-out);
+}
+/* Things that travel or fill: a switch thumb, an arrow nudge, a progress bar (scale-x). */
+@utility motion-slide {
+  transition-property: translate, scale;
+  transition-duration: var(--cv-duration-base);
+  transition-timing-function: var(--ease-out);
+}
+/* The tab underline: Base UI gives the active tab's width only in px, so it can't become a scale. */
+@utility motion-underline {
+  transition-property: translate, width;
+  transition-duration: var(--cv-duration-base);
+  transition-timing-function: var(--ease-out);
+}

@@ -8,7 +8,7 @@ export type OverviewNavigate = (
     panId?: string;
     instrumentId?: number;
     inboxTab?: "review" | "upload" | "history";
-    settingsTab?: "family" | "system" | "security" | "mcp";
+    settingsTab?: "family" | "system" | "extensions" | "security" | "mcp";
     inboxJob?: string | null;
   }
 ) => void;
@@ -30,17 +30,16 @@ export function truncLabel(s: string, max = 26): string {
 export function eventTypePillClass(eventType: string): string {
   const t = eventType.toUpperCase();
   if (t === "BUY" || t === "SWITCH_IN" || t === "OPENING_LOT" || t === "SGB_ISSUE" || t === "RSU_VEST") {
-    return "border-[var(--cv-gain)]/40 bg-[var(--cv-gain-soft)] text-[var(--cv-gain)]";
+    return "border-gain/40 bg-gain-soft text-gain";
   }
   if (t === "SELL" || t === "SWITCH_OUT" || t === "REDEMPTION") {
-    return "border-[var(--cv-loss)]/40 bg-[var(--cv-loss-soft)] text-[var(--cv-loss)]";
+    return "border-loss/40 bg-loss-soft text-loss";
   }
   if (t === "DIVIDEND" || t === "DIVIDEND_REINVEST" || t === "INTEREST") {
-    return "border-[var(--cv-gold)]/45 bg-[var(--cv-gold-soft)] text-[var(--cv-gold)]";
+    return "border-highlight/45 bg-highlight-soft text-highlight";
   }
-  return "border-[var(--cv-rule)] bg-[var(--cv-surface)] text-[var(--cv-ink-muted)]";
+  return "border-rule bg-surface text-ink-muted";
 }
 
-export function overviewPalette(): string[] {
-  return [1, 2, 3, 4, 5, 6].map((n) => `var(--cv-chart-${n})`);
-}
+/** Swatch classes for the chart series, in order; index with idx % chartSwatches.length. */
+export const chartSwatches = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-chart-6"] as const;

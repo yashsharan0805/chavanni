@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { showsEventAmount } from "./holdingsPanel";
+import { hidesEventUnitsAndPrice, showsEventAmount } from "./holdingsPanel";
 
 const event = (over: Partial<Parameters<typeof showsEventAmount>[0]> = {}) => ({
   amount: "0.00",
@@ -23,5 +23,19 @@ describe("showsEventAmount", () => {
     expect(showsEventAmount(event({ amount: "100.00", event_type: "TRANSFER_IN" }))).toBe(true);
     // A CAS bonus (stored as BUY at nil cost) and a CDSL bonus row both show "—".
     expect(showsEventAmount(event({ event_type: "BUY", amount: "0.00" }))).toBe(false);
+  });
+});
+
+describe("hidesEventUnitsAndPrice", () => {
+  it.each([
+    ["epf", "CONTRIBUTION", true],
+    ["ppf", "INTEREST", true],
+    ["fixed_deposit", "VALUATION", true],
+    ["equity", "DIVIDEND", true],
+    ["sgb", "INTEREST", true],
+    ["custom", "VALUATION", false],
+    ["equity", "BUY", false],
+  ])("%s %s -> %s", (instrument_kind, event_type, hidden) => {
+    expect(hidesEventUnitsAndPrice({ instrument_kind, event_type })).toBe(hidden);
   });
 });

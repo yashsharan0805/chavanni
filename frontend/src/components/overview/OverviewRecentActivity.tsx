@@ -1,8 +1,24 @@
 import React from "react";
 import type { components } from "../../api/schema";
 import { Money } from "../money/Money";
-import { showsEventAmount } from "../../lib/holdingsPanel";
-import { eventTypePillClass, type OverviewNavigate } from "../../lib/overview";
+import { hidesEventUnitsAndPrice, showsEventAmount } from "../../lib/holdingsPanel";
+import type { OverviewNavigate } from "../../lib/overview";
+import { Badge, Button, Card, type Tone } from "../ui";
+
+/** The same colours the ledger has always used for event types: buys gain, sells loss, income gold. */
+/** "SWITCH_IN" as a person would write it. A theme that sets labels in capitals does so itself. */
+function eventTypeLabel(eventType: string): string {
+  const words = eventType.replace(/_/g, " ").toLowerCase().replace(/\b(sgb|rsu|nps)\b/g, (w) => w.toUpperCase());
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function eventTypeTone(eventType: string): Tone {
+  const t = eventType.toUpperCase();
+  if (t === "BUY" || t === "SWITCH_IN" || t === "OPENING_LOT" || t === "SGB_ISSUE" || t === "RSU_VEST") return "gain";
+  if (t === "SELL" || t === "SWITCH_OUT" || t === "REDEMPTION") return "loss";
+  if (t === "DIVIDEND" || t === "DIVIDEND_REINVEST" || t === "INTEREST") return "highlight";
+  return "neutral";
+}
 
 type OverviewResponse = components["schemas"]["OverviewResponse"];
 
@@ -13,16 +29,12 @@ export const OverviewRecentActivity: React.FC<{
 }> = ({ data, privacy, onNavigate }) => (
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h2 className="text-[15px] font-semibold tracking-tight">Recent activity</h2>
-              <button
-                type="button"
-                onClick={() => onNavigate("holdings")}
-                className="text-[12px] font-semibold text-[var(--cv-accent)] hover:underline"
-              >
+              <h2 className="text-lg font-semibold tracking-tight">Recent activity</h2>
+              <Button variant="link" size="sm" onClick={() => onNavigate("holdings")}>
                 Open full ledger →
-              </button>
+              </Button>
             </div>
-            <div className="cv-card overflow-x-auto" tabIndex={0}>
+            <Card className="overflow-x-auto" tabIndex={0}>
               <table className="cv-ledger-table">
                 <thead>
                   <tr>
@@ -41,27 +53,25 @@ export const OverviewRecentActivity: React.FC<{
                       onClick={() => onNavigate("holdings", { instrumentId: ev.instrument_id })}
                       className="cursor-pointer"
                     >
-                      <td className="font-mono-code text-[12px] whitespace-nowrap">
+                      <td className="font-mono-figure text-sm whitespace-nowrap">
                         {ev.trade_date}
                       </td>
                       <td>
-                        <span
-                          className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-[2px] border whitespace-nowrap ${eventTypePillClass(
-                            ev.event_type
-                          )}`}
-                        >
-                          {ev.event_type}
-                        </span>
+                        <Badge tone={eventTypeTone(ev.event_type)} mono caps>
+                          {eventTypeLabel(ev.event_type)}
+                        </Badge>
                       </td>
                       <td className="font-semibold max-w-[240px] truncate">{ev.instrument_name}</td>
-                      <td className="text-[var(--cv-ink-muted)] text-[12px] whitespace-nowrap">
+                      <td className="text-ink-muted text-sm whitespace-nowrap">
                         {ev.account_label}
                       </td>
                       <td className="num">
                         <span className="inline-flex flex-col items-end">
-                          <span>{Number(ev.quantity).toFixed(3)}</span>
+                          <span>
+                            {hidesEventUnitsAndPrice(ev) ? "—" : Number(ev.quantity).toFixed(3)}
+                          </span>
                           {ev.statement_note && (
-                            <span className="text-[10px] text-[var(--cv-ink-muted)] text-right max-w-[180px] whitespace-normal leading-tight">
+                            <span className="text-2xs text-ink-muted text-right max-w-[180px] whitespace-normal leading-tight">
                               {ev.statement_note}
                             </span>
                           )}
@@ -71,13 +81,13 @@ export const OverviewRecentActivity: React.FC<{
                         {showsEventAmount(ev) ? (
                           <Money value={ev.amount} privacy={privacy} />
                         ) : (
-                          <span className="text-[var(--cv-ink-muted)]">—</span>
+                          <span className="text-ink-muted">—</span>
                         )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Card>
           </section>
   );

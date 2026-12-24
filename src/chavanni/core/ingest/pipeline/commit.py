@@ -40,6 +40,7 @@ from chavanni.core.ingest.depository import (
     stored_settlements_from_states,
 )
 from chavanni.core.ingest.instrument_kind import kind_for_isin
+from chavanni.core.ingest.instrument_names import fuller_name
 from chavanni.core.ingest.models import (
     CommitBlockedError,
     DepositoryGroupPreview,
@@ -70,6 +71,7 @@ from chavanni.core.ingest.pipeline.common import (
     _is_opening_only,
     _RunOutcome,
     _same_day_conflicts,
+    _stored_dedup_keys,
     _user_suppressed_count_for_dedup,
     commit_blockers,
     number_repeated_rows,
@@ -101,6 +103,7 @@ from chavanni.core.ledger_export import (
 )
 from chavanni.core.log_redaction import redact_text_keep_example
 from chavanni.core.secrets import mask_pan
+from chavanni.core.statement_files import store_statement
 
 
 def _upsert_pan(conn: sqlite3.Connection, pan: str, now: str) -> None:
@@ -202,6 +205,13 @@ def _upsert_instrument(
             conn.execute(
                 "UPDATE instruments SET kind = ? WHERE id = ?",
                 (corrected, int(row["id"])),
+            )
+        better_name = fuller_name(
+            inst.kind, row["name"], inst.name, (row["ticker"], inst.ticker, row["isin"], inst.isin)
+        )
+        if better_name is not None:
+            conn.execute(
+                "UPDATE instruments SET name = ? WHERE id = ?", (better_name, int(row["id"]))
             )
         if inst.kind == "nps":
             from chavanni.core.nps import nps_details_from_metadata
@@ -508,12 +518,7 @@ def commit_import(
             extra_summary=extra_summary,
         )
 
-    from chavanni.core.data_mode import guard_sample_write
-
-    config.ensure_dirs()
-    raw_dest = guard_sample_write(config, config.imports_dir / preview.file_sha256)
-    if not raw_dest.exists():
-        raw_dest.write_bytes(raw_bytes)
+    store_statement(conn, config, preview.file_sha256, raw_bytes)
 
     return outcome.result
 
@@ -825,9 +830,13 @@ def _import_transaction(
             instrument_ids[inst_key] = _upsert_instrument(conn, inst, fd_account_id)
 
     active_count_cache: dict[tuple[str, int, str], int] = {}
+    # Kept up to date with the rows written below.
+    stored_keys = {acc_id: _stored_dedup_keys(conn, acc_id) for acc_id in account_ids.values()}
 
     def _occurrences_held(acc_id: int, ev: ParsedEvent) -> int:
         ckey = (preview.source_kind, acc_id, ev.dedup_key)
+        if ev.dedup_key not in stored_keys[acc_id]:
+            return 0
         if ckey not in active_count_cache:
             active_count_cache[ckey] = len(
                 _active_events_for_dedup(conn, preview.source_kind, acc_id, ev.dedup_key)
@@ -1340,7 +1349,8 @@ def _import_transaction(
             origin_of(diff.row_index) if origin_of is not None else None,
         )
         inserted_event_ids[diff.row_index] = eid
-        active_count_cache[ckey] += 1
+        active_count_cache[ckey] = held + 1
+        stored_keys[acc_id].add(ev.dedup_key)
 
         count_new = True
         if is_dep and gkey is not None and not dry_run:

@@ -8,6 +8,7 @@ import {
   type AppServer,
 } from "./fixtures";
 import { HOLDING } from "./testData";
+import { choose } from "./uiChecks";
 
 let server: AppServer;
 
@@ -76,7 +77,7 @@ test("NPS charge form asks which account when two hold the scheme", async ({ pag
   await expect(nps).toBeVisible();
   const open = nps.getByRole("button", { name: "Add or manage NPS" });
   if ((await open.getAttribute("aria-expanded")) !== "true") await open.click();
-  await nps.getByRole("button", { name: "Charge", exact: true }).click();
+  await nps.getByRole("tab", { name: "Charge", exact: true }).click();
   const select = nps.getByLabel("Account") as import("@playwright/test").Locator;
   await expect(select).toBeVisible();
   await expect(select.locator("option", { hasText: "Select account…" })).toHaveCount(1);
@@ -95,7 +96,7 @@ test("at 390px the holding Transactions delete button stays in view without side
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   await page
     .getByTestId("holdings-cards")
     .getByRole("button", { name: `View details for ${HOLDING.name}` })
@@ -134,11 +135,91 @@ test("at 390px the holding Transactions delete button stays in view without side
   }
 });
 
+for (const width of [360, 390]) {
+  test(`at ${width}px a long transaction quality badge wraps without overflowing or overlapping Action buttons`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/api/holdings/*", async (route) => {
+      if (!/\/api\/holdings\/\d+(?:\?|$)/.test(route.request().url())) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const body = (await response.json()) as {
+        events?: Array<{ quality?: Record<string, unknown> | null }>;
+      };
+      if (body.events && body.events.length > 0) {
+        body.events[0].quality = {
+          state: "incomplete",
+          label: "EPF employee amount missing",
+          summary: "EPF employee contribution split is missing.",
+          reasons: [
+            {
+              code: "epf_employee_amount_missing",
+              label: "EPF employee amount missing",
+              detail: "Enter the employee share so taxable EPF interest can be checked.",
+            },
+          ],
+          link_path: null,
+          link_label: null,
+        };
+      }
+      await route.fulfill({
+        response,
+        contentType: "application/json",
+        body: JSON.stringify(body),
+      });
+    });
+    await openApp(page, "/holdings");
+    await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
+    await page
+      .getByTestId("holdings-cards")
+      .getByRole("button", { name: `View details for ${HOLDING.name}` })
+      .click();
+    const panel = page.getByRole("complementary", { name: HOLDING.name });
+    await expect(panel).toBeVisible();
+    const table = panel.locator("table.cv-transactions-table").first();
+    const badge = table.locator(".cv-quality-badge-label", {
+      hasText: /EPF employee amount missing/i,
+    });
+    await expect(badge).toBeVisible();
+    await badge.scrollIntoViewIfNeeded();
+    const badgeMetrics = await badge.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+    }));
+    expect(badgeMetrics.whiteSpace).toBe("normal");
+    expect(badgeMetrics.scrollWidth).toBeLessThanOrEqual(badgeMetrics.clientWidth + 1);
+    const wrapper = table.locator("xpath=..");
+    const dims = await wrapper.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }));
+    expect(dims.scrollWidth).toBeLessThanOrEqual(dims.clientWidth + 1);
+    const row = table.locator("tbody tr").first();
+    const badgeBox = await badge.boundingBox();
+    const editBox = await row.getByRole("button", { name: /^Edit transaction/ }).boundingBox();
+    const delBox = await row.getByRole("button", { name: /^Delete transaction/ }).boundingBox();
+    const wrapperBox = await wrapper.boundingBox();
+    expect(badgeBox).not.toBeNull();
+    expect(editBox).not.toBeNull();
+    expect(delBox).not.toBeNull();
+    expect(wrapperBox).not.toBeNull();
+    if (badgeBox && editBox && delBox && wrapperBox) {
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(editBox.x + 1);
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(delBox.x + 1);
+      expect(delBox.x + delBox.width).toBeLessThanOrEqual(wrapperBox.x + wrapperBox.width + 1);
+    }
+  });
+}
+
 for (const width of [390, 1280]) test(`Transactions fit at ${width}px for every sample holding`, async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width, height: 844 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const holdings = (await page.evaluate(async () => {
     const res = await fetch("/api/holdings");
     return (await res.json()) as Array<{ instrument_id: number; name: string }>;
@@ -183,7 +264,7 @@ test("resizing across 1500px keeps focus, even in a form field, and Esc returns 
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1500, height: 900 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const table = page
     .locator("table.cv-ledger-table")
     .filter({ has: page.getByRole("columnheader", { name: "Unrealized P&L" }) })
@@ -215,7 +296,7 @@ test("opening a second row with the keyboard and pressing Esc returns focus to t
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1600, height: 900 });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const table = page
     .locator("table.cv-ledger-table")
     .filter({ has: page.getByRole("columnheader", { name: "Unrealized P&L" }) })
@@ -277,7 +358,7 @@ test("phone holdings card keeps long names whole beside Locked and shows one sea
     await route.fulfill({ response });
   });
   await openApp(page, "/holdings");
-  await expect(page.getByRole("button", { name: /Positions \(/ })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Positions \(/ })).toBeVisible();
   const cards = page.getByTestId("holdings-cards");
   const card = cards.locator("article").filter({ hasText: longName }).first();
   await expect(card).toBeVisible();
@@ -378,7 +459,7 @@ test("adds a fixed deposit, updates its details, records interest, and imports a
 test("imports an FD snapshot from the shared template and opens it in Fixed/Gold", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openApp(page, "/#inbox?tab=upload");
-  await page.getByLabel("Format override").selectOption("chavanni_csv");
+  await choose(page.getByLabel("Format override"), "Chavanni Universal CSV");
 
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download CSV template" }).click();
@@ -529,7 +610,7 @@ for (const width of [390, 800, 1440]) {
     await header.getByRole("button", { name: "Fixed/Gold", exact: true }).click();
     await expect(bank).toHaveCount(0);
     await expect(bankShortcut).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByRole("button", { name: /^Positions/ })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("tab", { name: /^Positions/ })).toHaveAttribute("aria-selected", "true");
   });
 }
 
@@ -559,7 +640,7 @@ test("uses the bank tab to enter savings and upload a dated FD balance", async (
   await panel.getByRole("button", { name: "Save transaction" }).click();
   await expect(savings).toContainText("506.91");
   await bank.getByRole("button", { name: "Upload FD summary" }).click();
-  await expect(page.getByLabel("Format override")).toHaveValue("chavanni_csv");
+  await expect(page.getByLabel("Format override")).toContainText("Chavanni Universal CSV");
   await expect(page.getByLabel("CAS PDF password", { exact: false })).toHaveCount(0);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download CSV template" }).click();
@@ -584,7 +665,7 @@ test("uses the bank tab to enter savings and upload a dated FD balance", async (
   await page.getByRole("button", { name: "Commit 1 transaction", exact: true }).click();
   await expect(page.getByText(/Committed 1 file: 1 transaction inserted/)).toBeVisible();
   await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("button", { name: "Holdings" }).click();
-  await page.getByRole("main").getByRole("button", { name: "Bank accounts", exact: true }).click();
+  await page.getByRole("main").getByRole("tab", { name: "Bank accounts", exact: true }).click();
   const fd = bank.getByRole("article").filter({ hasText: "Browser Snapshot" });
   await expect(fd).toContainText("Bank balance as of 2026-05-15");
   await expect(fd).toContainText("1,108.32");

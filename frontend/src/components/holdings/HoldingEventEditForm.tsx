@@ -3,7 +3,7 @@ import type { components } from "../../api/schema";
 import { ApiError, type Shortfall } from "../../lib/api";
 import {
   beforeEpfTaxableStart,
-  changedEventFields,
+  editEventChanges,
   eventEditHint,
   eventFormValues,
   type EventEditPayload,
@@ -11,27 +11,9 @@ import {
 } from "../../lib/eventEdit";
 import { ShortfallNotice } from "../common/ShortfallNotice";
 import { editEventTypesForKind } from "../../lib/manualAccounts";
+import { manualFieldPlan } from "../../lib/manualEntry";
 import { makeSaveKey } from "../../lib/saveKey";
-
-const EDIT_EVENT_TYPES = [
-  "OPENING_LOT",
-  "BUY",
-  "SELL",
-  "SWITCH_IN",
-  "SWITCH_IN_MERGER",
-  "SEGREGATION",
-  "SWITCH_OUT",
-  "REDEMPTION",
-  "DIVIDEND",
-  "DIVIDEND_REINVEST",
-  "INTEREST",
-  "CONTRIBUTION",
-  "WITHDRAWAL",
-  "TRANSFER_IN",
-  "TRANSFER_OUT",
-  "SGB_ISSUE",
-  "RSU_VEST",
-];
+import { Button, Field, Input, Select } from "../ui";
 
 
 type HoldingDetailResponse = components["schemas"]["HoldingDetailResponse"];
@@ -69,7 +51,6 @@ export const HoldingEventEditForm: React.FC<{
   onEditEvent,
   setEditingEvId,
 }) => {
-  const unitFieldClass = ["fixed_deposit", "savings_account"].includes(detail.holding.kind ?? "") ? "hidden" : "block space-y-0.5";
   const [saveKey, setSaveKey] = useState(() => makeSaveKey());
   const [baseline, setBaseline] = useState<EventFormValues | null>(null);
   useEffect(() => {
@@ -87,6 +68,7 @@ export const HoldingEventEditForm: React.FC<{
   if (editingEvId === null) return null;
   const original = detail.events.find((e) => e.id === editingEvId);
   const baseValues = baseline ?? (original ? eventFormValues(original) : null);
+  const plan = manualFieldPlan(detail.holding.kind, evDraft.event_type);
   const hint = baseValues ? eventEditHint(baseValues, evDraft, detail.holding.kind) : null;
   return (
                   <form
@@ -97,7 +79,10 @@ export const HoldingEventEditForm: React.FC<{
                       setMutErr(null);
                       setEditShortfall(null);
                       const payload = baseValues
-                        ? { ...changedEventFields(baseValues, evDraft), save_key: saveKey }
+                        ? {
+                            ...editEventChanges(baseValues, evDraft, detail.holding.kind),
+                            save_key: saveKey,
+                          }
                         : { ...evDraft, save_key: saveKey };
                       try {
                         await onEditEvent(editingEvId, payload);
@@ -119,99 +104,88 @@ export const HoldingEventEditForm: React.FC<{
                         setMutBusy(false);
                       }
                     }}
-                    className="p-2.5 rounded-[2px] border border-[var(--cv-accent)] bg-[var(--cv-surface)] space-y-2 text-[12px]"
+                    className="p-2.5 rounded-box border border-accent bg-surface space-y-2 text-sm"
                   >
                     <div className="font-semibold">Edit transaction #{editingEvId}</div>
                     <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
-                      <label className="block space-y-0.5">
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                          Event type
-                        </span>
-                        <select
+                      <Field label="Event type">
+                        <Select
+                          label="Event type"
+                          size="sm"
                           value={evDraft.event_type}
-                          onChange={(e) => setEvDraft({ ...evDraft, event_type: e.target.value })}
-                          className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
-                        >
-                          {editEventTypesForKind(
+                          onValueChange={(v) => setEvDraft({ ...evDraft, event_type: v })}
+                          options={editEventTypesForKind(
                             detail.holding.kind,
-                            evDraft.event_type,
-                            EDIT_EVENT_TYPES,
-                            detail.events.some(
-                              (ev) =>
-                                ev.id === editingEvId &&
-                                ev.event_type === "OPENING_LOT" &&
-                                ev.statement_units != null
+                            baseValues?.event_type ?? evDraft.event_type,
+                            undefined,
+                            Boolean(
+                              original &&
+                                original.event_type === "OPENING_LOT" &&
+                                original.statement_units != null
                             )
-                          ).map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="block space-y-0.5">
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                          Trade date
-                        </span>
-                        <input
+                          ).map((t) => ({ value: t, label: t }))}
+                        />
+                      </Field>
+                      <Field label="Trade date">
+                        <Input
+                          size="sm"
                           type="date"
                           required
                           value={evDraft.trade_date}
                           onChange={(e) => setEvDraft({ ...evDraft, trade_date: e.target.value })}
-                          className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
-                      </label>
-                      <label className={unitFieldClass}>
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">Units</span>
-                        <input
+                      </Field>
+                      {plan.showQuantity && (
+                      <Field label="Units">
+                        <Input
+                          size="sm"
                           type="text"
                           required
                           placeholder="Units"
                           value={evDraft.quantity}
                           onChange={(e) => setEvDraft({ ...evDraft, quantity: e.target.value })}
-                          className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
-                      </label>
-                      <label className={unitFieldClass}>
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">Price</span>
-                        <input
+                      </Field>
+                      )}
+                      {plan.showPrice && (
+                      <Field label="Price">
+                        <Input
+                          size="sm"
                           type="text"
                           required
                           placeholder="Price"
                           value={evDraft.price}
                           onChange={(e) => setEvDraft({ ...evDraft, price: e.target.value })}
-                          className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
-                      </label>
-                      <label className="block space-y-0.5">
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">Amount</span>
-                        <input
+                      </Field>
+                      )}
+                      <Field label={plan.mode === "units" ? "Amount" : plan.amountLabel}>
+                        <Input
+                          size="sm"
                           type="text"
                           required
-                          placeholder="Amount"
+                          placeholder={plan.mode === "units" ? "Amount" : plan.amountPlaceholder}
                           value={evDraft.amount}
                           onChange={(e) => setEvDraft({ ...evDraft, amount: e.target.value })}
-                          className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
-                      </label>
-                      <label className={unitFieldClass}>
-                        <span className="block text-[11px] text-[var(--cv-ink-muted)]">Fees</span>
-                        <input
+                      </Field>
+                      {plan.mode === "units" && (
+                      <Field label="Fees">
+                        <Input
+                          size="sm"
                           type="text"
                           required
                           placeholder="Fees"
                           value={evDraft.fees}
                           onChange={(e) => setEvDraft({ ...evDraft, fees: e.target.value })}
-                          className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                         />
-                      </label>
+                      </Field>
+                      )}
                       {detail.holding.kind === "epf" && evDraft.event_type === "CONTRIBUTION" && (
                         <>
-                          <label className="block space-y-0.5">
-                            <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                              Employee amount (₹)
-                            </span>
-                            <input
+                          <Field label="Employee amount (₹)">
+                            <Input
+                              size="sm"
                               type="text"
                               inputMode="decimal"
                               placeholder="Optional"
@@ -219,14 +193,11 @@ export const HoldingEventEditForm: React.FC<{
                               onChange={(e) =>
                                 setEvDraft({ ...evDraft, employee_amount: e.target.value })
                               }
-                              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                             />
-                          </label>
-                          <label className="block space-y-0.5">
-                            <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                              Employer amount (₹)
-                            </span>
-                            <input
+                          </Field>
+                          <Field label="Employer amount (₹)">
+                            <Input
+                              size="sm"
                               type="text"
                               inputMode="decimal"
                               placeholder="Optional"
@@ -234,10 +205,9 @@ export const HoldingEventEditForm: React.FC<{
                               onChange={(e) =>
                                 setEvDraft({ ...evDraft, employer_amount: e.target.value })
                               }
-                              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                             />
-                          </label>
-                          <p className="col-span-2 text-[11px] text-[var(--cv-ink-muted)]">
+                          </Field>
+                          <p className="col-span-2 text-xs text-ink-muted">
                             Employee + employer must add up to the total amount. Leave both empty
                             if unknown; the interest split will be marked estimated.
                           </p>
@@ -245,11 +215,9 @@ export const HoldingEventEditForm: React.FC<{
                       )}
                       {detail.holding.kind === "epf" && evDraft.event_type === "OPENING_LOT" && (
                         <>
-                          <label className="block space-y-0.5">
-                            <span className="block text-[11px] text-[var(--cv-ink-muted)]">
-                              Part of this balance in the taxable account (₹)
-                            </span>
-                            <input
+                          <Field label="Part of this balance in the taxable account (₹)">
+                            <Input
+                              size="sm"
                               type="text"
                               inputMode="decimal"
                               placeholder="Optional; leave blank if unknown"
@@ -257,10 +225,9 @@ export const HoldingEventEditForm: React.FC<{
                               onChange={(e) =>
                                 setEvDraft({ ...evDraft, taxable_corpus: e.target.value })
                               }
-                              className="w-full px-2 py-1 rounded-[2px] border border-[var(--cv-rule)] bg-[var(--cv-surface-raised)]"
                             />
-                          </label>
-                          <p className="col-span-2 text-[11px] text-[var(--cv-ink-muted)]">
+                          </Field>
+                          <p className="col-span-2 text-xs text-ink-muted">
                             {beforeEpfTaxableStart(evDraft.trade_date)
                               ? "An opening balance before 1 April 2021 is all non-taxable."
                               : "Optional. The part of this opening balance already in the taxable account; leave blank if you don't know, and interest on it will be shown as unknown."}
@@ -269,7 +236,7 @@ export const HoldingEventEditForm: React.FC<{
                       )}
                     </div>
                     {hint && (
-                      <p className="text-[11px] text-[var(--cv-ink-muted)]" aria-live="polite">
+                      <p className="text-xs text-ink-muted" aria-live="polite">
                         {hint}
                       </p>
                     )}
@@ -285,7 +252,7 @@ export const HoldingEventEditForm: React.FC<{
                           try {
                             const payload: EventEditPayload = baseValues
                               ? {
-                                  ...changedEventFields(baseValues, evDraft),
+                                  ...editEventChanges(baseValues, evDraft, detail.holding.kind),
                                   confirm_shortfall: true,
                                   save_key: saveKey,
                                 }
@@ -305,24 +272,19 @@ export const HoldingEventEditForm: React.FC<{
                       />
                     )}
                     <div className="flex items-center gap-2">
-                      <button
-                        type="submit"
-                        disabled={mutBusy}
-                        className="px-2.5 py-1 rounded-[2px] bg-[var(--cv-accent)] text-[var(--cv-accent-ink)] font-semibold disabled:opacity-50"
-                      >
+                      <Button type="submit" variant="primary" size="sm" disabled={mutBusy}>
                         {mutBusy ? "Saving…" : "Save changes"}
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        size="sm"
                         onClick={() => {
                           setMutErr(null);
                           setEditShortfall(null);
                           setEditingEvId(null);
                         }}
-                        className="px-2 py-1 rounded-[2px] border border-[var(--cv-rule)]"
                       >
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   </form>
   );
